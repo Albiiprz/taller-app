@@ -46,6 +46,7 @@ import {
 type Product = InventoryProduct & { price?: number | null; kind?: string | null };
 
 const STEPS: OrdenStep[] = ["citado", "en_taller", "listo", "entregado"];
+const STEP_STRIPE: Record<OrdenStep, string> = { citado: "#6366f1", en_taller: "#f59e0b", listo: "#10b981", entregado: "#14b8a6" };
 const OFFICE = ["Administración", "Oficina", "Jefe de Taller", "Contabilidad"];
 const WORKSHOP = ["Administración", "Oficina", "Jefe de Taller", "Técnico"];
 
@@ -290,30 +291,52 @@ export default function OrdenPage() {
   }
 
   return (
-    <main className="min-h-screen app-bg mobile-nav-safe">
-      <div className="mx-auto w-full max-w-3xl space-y-3 px-4 pb-24 pt-4">
-        <Link href="/inicio" className="text-sm font-extrabold text-white/70">← Volver</Link>
-
-        {/* Cabecera */}
-        <section className="rounded-3xl bg-slate-900 p-4 text-white">
-          <p className="text-3xl font-black tracking-wide">{ot.plate}</p>
-          <p className="mt-1 text-base font-bold">{work}</p>
-          <p className="mt-1 text-sm font-semibold text-white/70">
-            {ot.clientName || "Sin cliente"}{ot.clientPhone ? <> · <a className="underline" href={`tel:${ot.clientPhone}`}>{ot.clientPhone}</a></> : null}
-            {ot.appointmentStart ? ` · ${when(ot.appointmentStart)}` : ""}
-          </p>
-          <div className="mt-3 grid grid-cols-4 gap-1">
+    <main className="min-h-screen app-bg mobile-nav-safe module-office">
+      {/* ── HERO (como antes: foto del taller y franja de color del estado) ── */}
+      <div
+        className="relative overflow-hidden px-4 pb-6 pt-5 lg:pt-6"
+        style={{
+          backgroundImage: "linear-gradient(135deg, rgba(11,42,74,0.78) 0%, rgba(18,40,64,0.72) 55%, rgba(29,41,59,0.78) 100%), url('/banner-ordenes.webp')",
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+        }}
+      >
+        <div className="absolute inset-x-0 top-0 h-1" style={{ background: STEP_STRIPE[step] }} />
+        <div className="pointer-events-none absolute -top-16 right-0 h-64 w-64 rounded-full opacity-10" style={{ background: "radial-gradient(circle, #f59e0b 0%, transparent 70%)" }} />
+        <div className="pointer-events-none absolute -bottom-8 left-0 h-48 w-48 rounded-full opacity-5" style={{ background: "radial-gradient(circle, #60a5fa 0%, transparent 70%)" }} />
+        <div className="relative mx-auto w-full max-w-3xl">
+          <Link href="/inicio" className="inline-flex items-center gap-1 text-sm font-extrabold text-white/60">
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+            Volver
+          </Link>
+          <div className="mt-2 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold uppercase tracking-widest text-amber-400">Orden nº {ot.id}</p>
+              <h1 className="mt-1 text-[2rem] font-black leading-tight tracking-wide text-white">{ot.plate}</h1>
+              <p className="mt-0.5 text-base font-bold text-white/90">{work}</p>
+              <p className="mt-1 text-sm font-semibold text-white/60">
+                {ot.clientName || "Sin cliente"}{ot.clientPhone ? <> · <a className="underline" href={`tel:${ot.clientPhone}`}>{ot.clientPhone}</a></> : null}
+                {ot.appointmentStart ? ` · ${when(ot.appointmentStart)}` : ""}
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold text-white" style={{ background: "rgba(245,158,11,0.2)", border: "1px solid rgba(245,158,11,0.4)" }}>
+              {STEP_LABEL[step]}
+            </span>
+          </div>
+          <div className="mt-4 grid grid-cols-4 gap-1.5">
             {STEPS.map((s, i) => {
               const reached = STEPS.indexOf(step) >= i;
               return (
-                <div key={s} className={`rounded-lg px-1 py-1.5 text-center text-[11px] font-extrabold ${s === step ? "bg-amber-400 text-slate-900" : reached ? "bg-white/25 text-white" : "bg-white/10 text-white/40"}`}>
-                  {STEP_LABEL[s]}
+                <div key={s} className={`rounded-xl px-1 py-2 text-center text-[11px] font-extrabold backdrop-blur-sm ${s === step ? "bg-amber-400 text-slate-900" : reached ? "bg-white/25 text-white" : "bg-white/10 text-white/40"}`}>
+                  {i + 1}. {STEP_LABEL[s]}
                 </div>
               );
             })}
           </div>
-        </section>
+        </div>
+      </div>
 
+      <div className="mx-auto w-full max-w-3xl space-y-3 px-4 pb-24 pt-4">
         {/* Qué toca ahora */}
         <section className="rounded-3xl border-2 border-slate-200 bg-white p-4 space-y-3">
           {step === "citado" && (
@@ -350,7 +373,7 @@ export default function OrdenPage() {
                   <button type="button" disabled={busy} onClick={() => run(() => terminar(id), "Trabajo terminado.")} className="btn-tap w-full rounded-2xl bg-emerald-600 px-4 py-5 text-xl font-black text-white">Terminado</button>
                 ) : (
                   <div className="grid grid-cols-2 gap-2">
-                    <button type="button" disabled={busy} onClick={() => run(() => empezar(id), "Trabajo empezado.")} className="btn-tap rounded-2xl bg-sky-600 px-4 py-5 text-xl font-black text-white">Empiezo</button>
+                    <button type="button" disabled={busy} onClick={() => run(() => empezar(id), "Trabajo empezado.")} className="btn-tap rounded-2xl bg-[#0b2a4a] px-4 py-5 text-xl font-black text-white">Empiezo</button>
                     <button type="button" disabled={busy} onClick={() => run(() => terminar(id), "Trabajo terminado.")} className="btn-tap rounded-2xl bg-emerald-600 px-4 py-5 text-xl font-black text-white">Terminado</button>
                   </div>
                 )
@@ -390,7 +413,7 @@ export default function OrdenPage() {
         {/* Presupuesto */}
         <section className="rounded-3xl border-2 border-slate-200 bg-white p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-base font-black text-slate-900">Presupuesto</p>
+            <p className="text-xs font-extrabold uppercase tracking-widest text-slate-500">Presupuesto</p>
             <p className="text-xl font-black text-slate-900">{eur(budget.accepted ? budget.totalWithExtras : linesTotal)}</p>
           </div>
           {budget.accepted && <p className="text-xs font-bold text-emerald-700">Aceptado por {budget.authorizedBy} ({budget.authorizedVia}) · {when(budget.authorizedAt)}</p>}
@@ -468,7 +491,7 @@ export default function OrdenPage() {
         {/* Fotos y nota (opcionales) */}
         <section className="rounded-3xl border-2 border-slate-200 bg-white p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-base font-black text-slate-900">Fotos y notas <span className="text-xs font-semibold text-slate-400">(si hacen falta)</span></p>
+            <p className="text-xs font-extrabold uppercase tracking-widest text-slate-500">Fotos y notas <span className="normal-case tracking-normal font-semibold text-slate-400">(si hacen falta)</span></p>
             <button type="button" onClick={() => fileRef.current?.click()} className="btn-tap rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-extrabold text-slate-800">+ Foto</button>
             <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => {
               const f = e.target.files?.[0];
