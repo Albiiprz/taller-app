@@ -1,5 +1,5 @@
 import type { OtItem, OtPriority, OtStatus } from "./workflow";
-import { getAccessToken, refreshAccessToken } from "./authApi";
+import { getAccessToken, handleSessionExpired, refreshAccessToken } from "./authApi";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
@@ -259,9 +259,6 @@ function humanizeApiMessage(message: string): string {
   if (lower.includes("no se pudo conectar")) {
     return "No se pudo hablar con el sistema. Revisa internet o que el servidor esté encendido.";
   }
-  if (lower.includes("unauthorized") || lower.includes("jwt") || lower.includes("token")) {
-    return "Tu sesión ya no es válida. Sal y vuelve a entrar.";
-  }
   if (lower.includes("not found") || lower.includes("no encontrada")) {
     return "No hemos encontrado ese dato.";
   }
@@ -292,9 +289,9 @@ export async function apiFetch<T>(path: string, init?: RequestInit, triedRefresh
   }
 
   if (!res.ok) {
-    if (res.status === 401 && !triedRefresh) {
-      const refreshed = await refreshAccessToken();
-      if (refreshed) return apiFetch<T>(path, init, true);
+    if (res.status === 401) {
+      if (!triedRefresh && (await refreshAccessToken())) return apiFetch<T>(path, init, true);
+      handleSessionExpired(Boolean(token));
     }
     let message = `Error API ${res.status}`;
     try {
@@ -776,7 +773,7 @@ export type ApiUserRecord = {
   role: AppRole;
   roles?: AppRole[];
   login: string;
-  pin?: string;
+  mustChangePin?: boolean;
   phone?: string | null;
   email?: string | null;
   birthDate?: string | null;
@@ -1026,6 +1023,21 @@ export async function applyMaluScheduleRotation(): Promise<{ ok: boolean; weekAP
     { ok: boolean; weekAParity: string; note: string } | ApiWrapped<{ ok: boolean; weekAParity: string; note: string }>
   >("/schedule-rotation/malu/apply", { method: "POST" });
   return unwrap(raw);
+}
+
+/** Recordatorio semanal de horario: se guarda en el servidor para que valga en todos los dispositivos. */
+export async function getWeeklyReminderDone(week: string): Promise<boolean> {
+  const raw = await apiFetch<{ week: string; done: boolean } | ApiWrapped<{ week: string; done: boolean }>>(
+    `/schedule-rotation/weekly-reminder?week=${encodeURIComponent(week)}`,
+  );
+  return unwrap(raw).done;
+}
+
+export async function markWeeklyReminderDoneApi(week: string): Promise<void> {
+  await apiFetch<unknown>("/schedule-rotation/weekly-reminder", {
+    method: "POST",
+    body: JSON.stringify({ week }),
+  });
 }
 
 export async function deleteTechnicianScheduleRule(input: { technicianId: string; ruleId: string }) {

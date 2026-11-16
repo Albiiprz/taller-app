@@ -1,4 +1,4 @@
-import { getAccessToken, refreshAccessToken } from "./authApi";
+import { getAccessToken, handleSessionExpired, refreshAccessToken } from "./authApi";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
@@ -28,9 +28,9 @@ async function apiFetch<T>(path: string, init?: RequestInit, retried = false): P
     cache: "no-store",
   });
   if (!res.ok) {
-    if (res.status === 401 && !retried) {
-      const refreshed = await refreshAccessToken();
-      if (refreshed) return apiFetch<T>(path, init, true);
+    if (res.status === 401) {
+      if (!retried && (await refreshAccessToken())) return apiFetch<T>(path, init, true);
+      handleSessionExpired(Boolean(token));
     }
     throw new Error(`Error API ${res.status}`);
   }

@@ -52,7 +52,7 @@ const DEFAULT_USERS: User[] = [
     name: "Oficina",
     roles: ["Oficina"],
     login: "oficina",
-    pin: "1234",
+    pin: "",
     avatarDataUrl: "",
     phone: "",
     email: "",
@@ -67,7 +67,7 @@ const DEFAULT_USERS: User[] = [
     name: "Técnico",
     roles: ["Técnico"],
     login: "tecnico",
-    pin: "1234",
+    pin: "",
     avatarDataUrl: "",
     phone: "",
     email: "",
@@ -111,7 +111,8 @@ function normalizeStoredUser(item: Record<string, unknown>): User {
   const name = typeof item["name"] === "string" ? item["name"] : "Usuario";
   const roles = normalizeRoles(item["roles"] ?? item["role"]);
   const login = typeof item["login"] === "string" ? item["login"] : "";
-  const pin = typeof item["pin"] === "string" ? item["pin"] : "";
+  // Nunca se guarda el PIN en el navegador.
+  const pin = "";
 
   return {
     id: safeId,
@@ -170,6 +171,10 @@ export function initUsersIfNeeded() {
 
   const users = safeParse<User[]>(localStorage.getItem(STORAGE_USERS), []);
   if (Array.isArray(users) && users.length > 0) {
+    // Versiones antiguas guardaban aquí el PIN de todos: se borra.
+    if (users.some((u) => isRecord(u) && typeof u.pin === "string" && u.pin !== "")) {
+      localStorage.setItem(STORAGE_USERS, JSON.stringify(users.filter(isRecord).map((u) => ({ ...u, pin: "" }))));
+    }
     const active = localStorage.getItem(STORAGE_ACTIVE_USER);
     if (!active) localStorage.setItem(STORAGE_ACTIVE_USER, users[0].id);
     return;

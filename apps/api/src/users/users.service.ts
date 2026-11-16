@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { hashPin } from '../auth/pin';
 
 type UserRow = {
   id: number;
@@ -7,7 +8,7 @@ type UserRow = {
   role: string;
   roles_json: unknown;
   login_name: string;
-  pin: string;
+  must_change_pin: boolean;
   phone: string | null;
   email: string | null;
   birth_date: string | null;
@@ -41,30 +42,13 @@ export class UsersService {
     }
 
     const sql = `
-      SELECT id, name, role, roles_json, login_name, pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at, created_at
+      SELECT id, name, role, roles_json, login_name, must_change_pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at, created_at
       FROM users
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY name ASC
     `;
     const res = await this.db.query<UserRow>(sql, values);
-    return res.rows.map((u) => this.toResponse(u, true));
-  }
-
-  async listLoginUsers() {
-    const res = await this.db.query<UserRow>(
-      `SELECT id, name, role, roles_json, login_name, pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at, created_at
-       FROM users
-       WHERE is_active = TRUE
-       ORDER BY name ASC`,
-    );
-    return res.rows.map((u) => ({
-      id: String(u.id),
-      name: u.name,
-      role: u.role,
-      roles: this.parseRoles(u),
-      login: u.login_name,
-      pinRequired: Boolean(u.pin && u.pin.trim()),
-    }));
+    return res.rows.map((u) => this.toResponse(u));
   }
 
   async create(input: {
@@ -88,15 +72,15 @@ export class UsersService {
     if (exists.rows[0]) throw new BadRequestException('El login ya existe');
 
     const created = await this.db.query<UserRow>(
-      `INSERT INTO users (name, role, roles_json, login_name, pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
-       RETURNING id, name, role, roles_json, login_name, pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at, created_at`,
+      `INSERT INTO users (name, role, roles_json, login_name, pin, must_change_pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4, $5, TRUE, $6, $7, $8, $9, $10, $11, NOW())
+       RETURNING id, name, role, roles_json, login_name, must_change_pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at, created_at`,
       [
         normalized.name,
         normalized.role,
         JSON.stringify(normalized.roles),
         normalized.login,
-        normalized.pin,
+        await hashPin(normalized.pin),
         normalized.phone,
         normalized.email,
         normalized.birthDate,
@@ -105,7 +89,7 @@ export class UsersService {
         normalized.isActive,
       ],
     );
-    return this.toResponse(created.rows[0], true);
+    return this.toResponse(created.rows[0]);
   }
 
   async update(id: string, input: {
@@ -123,7 +107,7 @@ export class UsersService {
   }) {
     const numericId = this.parseId(id);
     const current = await this.db.query<UserRow>(
-      `SELECT id, name, role, roles_json, login_name, pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at, created_at
+      `SELECT id, name, role, roles_json, login_name, must_change_pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at, created_at
        FROM users WHERE id = $1`,
       [numericId],
     );
@@ -136,7 +120,7 @@ export class UsersService {
         role: input.role ?? row.role,
         roles: input.roles ?? this.parseRoles(row),
         login: input.login ?? row.login_name,
-        pin: input.pin ?? row.pin,
+        pin: input.pin,
         phone: input.phone ?? row.phone ?? undefined,
         email: input.email ?? row.email ?? undefined,
         birthDate: input.birthDate ?? row.birth_date ?? undefined,
@@ -145,6 +129,7 @@ export class UsersService {
         isActive: input.isActive ?? row.is_active,
       },
       true,
+      false,
     );
 
     if (normalized.login !== row.login_name) {
@@ -157,17 +142,20 @@ export class UsersService {
 
     const updated = await this.db.query<UserRow>(
       `UPDATE users
-       SET name = $2, role = $3, roles_json = $4::jsonb, login_name = $5, pin = $6, phone = $7, email = $8,
+       SET name = $2, role = $3, roles_json = $4::jsonb, login_name = $5,
+           pin = COALESCE($6, pin), must_change_pin = ($6::text IS NOT NULL OR must_change_pin),
+           phone = $7, email = $8,
            birth_date = $9, extra = $10, avatar_data_url = $11, is_active = $12, updated_at = NOW()
        WHERE id = $1
-       RETURNING id, name, role, roles_json, login_name, pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at, created_at`,
+       RETURNING id, name, role, roles_json, login_name, must_change_pin, phone, email, birth_date, extra, avatar_data_url, is_active, updated_at, created_at`,
       [
         numericId,
         normalized.name,
         normalized.role,
         JSON.stringify(normalized.roles),
         normalized.login,
-        normalized.pin,
+        // Un PIN puesto por administración es temporal: obliga a cambiarlo al entrar.
+        normalized.pin ? await hashPin(normalized.pin) : null,
         normalized.phone,
         normalized.email,
         normalized.birthDate,
@@ -176,7 +164,7 @@ export class UsersService {
         normalized.isActive,
       ],
     );
-    return this.toResponse(updated.rows[0], true);
+    return this.toResponse(updated.rows[0]);
   }
 
   async deactivate(id: string) {
@@ -204,6 +192,7 @@ export class UsersService {
       isActive?: boolean;
     },
     requireMandatory: boolean,
+    requirePin = true,
   ) {
     const name = input.name?.trim() ?? '';
     const roles = this.normalizeRoles(input.roles, input.role);
@@ -215,7 +204,10 @@ export class UsersService {
       if (!name) throw new BadRequestException('name es obligatorio');
       if (!roles.length) throw new BadRequestException('roles es obligatorio');
       if (!login) throw new BadRequestException('login es obligatorio');
-      if (!pin) throw new BadRequestException('pin es obligatorio');
+      if (!pin && requirePin) throw new BadRequestException('pin es obligatorio');
+    }
+    if (pin && !/^\d{4,8}$/.test(pin)) {
+      throw new BadRequestException('El PIN debe tener entre 4 y 8 números');
     }
 
     return {
@@ -266,7 +258,7 @@ export class UsersService {
     return n;
   }
 
-  private toResponse(row: UserRow, withPin = false) {
+  private toResponse(row: UserRow) {
     const roles = this.parseRoles(row);
     return {
       id: String(row.id),
@@ -274,7 +266,7 @@ export class UsersService {
       role: roles[0] ?? row.role,
       roles,
       login: row.login_name,
-      pin: withPin ? row.pin : undefined,
+      mustChangePin: row.must_change_pin,
       phone: row.phone,
       email: row.email,
       birthDate: row.birth_date,

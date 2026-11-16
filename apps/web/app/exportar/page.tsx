@@ -2,6 +2,7 @@
 
 import MobileNav from "../components/MobileNav";
 import { useSession } from "../components/useSession";
+import { getAccessToken, handleSessionExpired, refreshAccessToken } from "../core/authApi";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
@@ -16,24 +17,31 @@ export default function ExportarPage() {
   const { hasRole } = useSession();
   const canExport = hasRole("Administración") || hasRole("Oficina");
 
-  function download(key: string, filename: string) {
-    const token = typeof window !== "undefined" ? localStorage.getItem("taller_access_token_v1") : null;
+  async function download(key: string, filename: string) {
     const url = `${API_BASE}/export/${key}`;
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    // Pass token via fetch + blob for authenticated download
-    fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
-      .then((r) => r.blob())
-      .then((blob) => {
-        const blobUrl = URL.createObjectURL(blob);
-        a.href = blobUrl;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(blobUrl);
-      })
-      .catch(() => alert("Error al descargar. Comprueba que has iniciado sesión."));
+    const get = () => {
+      const token = getAccessToken();
+      return fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    };
+    try {
+      let r = await get();
+      if (r.status === 401) {
+        if (!(await refreshAccessToken())) handleSessionExpired(true);
+        r = await get();
+        if (r.status === 401) handleSessionExpired(true);
+      }
+      const blob = await r.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      alert("Error al descargar. Comprueba que has iniciado sesión.");
+    }
   }
 
   return (
@@ -60,7 +68,7 @@ export default function ExportarPage() {
             </div>
             <button
               type="button"
-              onClick={() => download(key, file)}
+              onClick={() => void download(key, file)}
               className="btn-tap shrink-0 flex items-center gap-2 rounded-2xl bg-[#0b2a4a] px-4 py-2.5 text-sm font-extrabold text-white"
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

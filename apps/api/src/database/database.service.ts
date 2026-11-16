@@ -1,5 +1,6 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Pool, QueryResult, QueryResultRow } from 'pg';
+import { hashPin, isHashedPin, isWeakPin } from '../auth/pin';
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
@@ -19,6 +20,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     await this.pool.query('SELECT 1');
     await this.ensureSchema();
+    await this.secureUserPins();
   }
 
   async onModuleDestroy() {
@@ -30,6 +32,40 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     values?: unknown[],
   ): Promise<QueryResult<T>> {
     return this.pool.query<T>(text, values);
+  }
+
+  /**
+   * PINs: los que siguen en texto plano se marcan para cambio si son débiles y se guardan con hash.
+   * Si no hay ningún usuario, crea `admin` con ADMIN_INITIAL_PIN (obligado a cambiarlo al entrar).
+   */
+  private async secureUserPins() {
+    const logger = new Logger('Usuarios');
+    const plain = await this.pool.query<{ id: number; pin: string }>(
+      `SELECT id, pin FROM users WHERE pin IS NOT NULL AND pin <> '' AND pin NOT LIKE 'scrypt$%'`,
+    );
+    for (const row of plain.rows) {
+      if (isHashedPin(row.pin)) continue;
+      const pin = row.pin.trim();
+      await this.pool.query(
+        `UPDATE users SET pin = $2, must_change_pin = (must_change_pin OR $3) WHERE id = $1`,
+        [row.id, await hashPin(pin), isWeakPin(pin)],
+      );
+    }
+    if (plain.rows.length) logger.log(`PINs pasados a hash: ${plain.rows.length}`);
+
+    const count = await this.pool.query<{ n: string }>(`SELECT COUNT(*) AS n FROM users`);
+    if (Number(count.rows[0]?.n ?? 0) > 0) return;
+    const initialPin = process.env.ADMIN_INITIAL_PIN?.trim();
+    if (!initialPin) {
+      logger.warn('No hay usuarios y falta ADMIN_INITIAL_PIN: no se crea ningún admin.');
+      return;
+    }
+    await this.pool.query(
+      `INSERT INTO users (name, role, roles_json, login_name, pin, must_change_pin, is_active)
+       VALUES ('Admin', 'Administración', '["Administración"]'::jsonb, 'admin', $1, TRUE, TRUE)`,
+      [await hashPin(initialPin)],
+    );
+    logger.log('Creado usuario admin con ADMIN_INITIAL_PIN (debe cambiar el PIN al entrar).');
   }
 
   private async ensureSchema() {
@@ -60,6 +96,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data_url TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS roles_json JSONB NOT NULL DEFAULT '[]'::jsonb;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_pin BOOLEAN NOT NULL DEFAULT FALSE;
       UPDATE users
       SET roles_json = jsonb_build_array(role)
       WHERE role IS NOT NULL
@@ -352,71 +389,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       INSERT INTO products (id, name, stock, min_stock, unit)
       VALUES ('MANT-110', 'Filtro aceite', 40, 10, 'ud')
       ON CONFLICT (id) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Admin', 'Administración', 'admin', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Oficina', 'Oficina', 'oficina', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Técnico', 'Técnico', 'tecnico', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Jefe Taller', 'Jefe de Taller', 'jefe', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Contabilidad', 'Contabilidad', 'conta', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Inventario', 'Inventario', 'inventario', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Alberto', 'Técnico', 'alberto', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Daniel', 'Técnico', 'daniel', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Miguel', 'Técnico', 'miguel', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Victor', 'Técnico', 'victor', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Mariangeles', 'Oficina', 'mariangeles', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Sara', 'Oficina', 'sara', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      INSERT INTO users (name, role, login_name, pin, is_active)
-      VALUES ('Marisa', 'Oficina', 'marisa', '1234', TRUE)
-      ON CONFLICT (login_name) DO NOTHING;
-
-      UPDATE users SET role = 'Técnico', roles_json = '["Técnico","Jefe de Taller"]'::jsonb WHERE login_name = 'daniel';
-      UPDATE users SET role = 'Técnico', roles_json = '["Técnico","Inventario"]'::jsonb WHERE login_name = 'victor';
-      UPDATE users SET role = 'Oficina', roles_json = '["Oficina","Administración"]'::jsonb WHERE login_name = 'sara';
-      UPDATE users SET role = 'Oficina', roles_json = '["Oficina","Administración","Contabilidad"]'::jsonb WHERE login_name = 'marisa';
-      UPDATE users SET is_active = FALSE WHERE login_name IN ('daniel_jefe', 'victor_inventario', 'sara_admin', 'marisa_admin', 'marisa_conta');
-      UPDATE users SET roles_json = jsonb_build_array(role)
-      WHERE role IS NOT NULL
-        AND (
-          roles_json IS NULL
-          OR jsonb_typeof(roles_json) <> 'array'
-          OR jsonb_array_length(roles_json) = 0
-        );
     `);
   }
 }
