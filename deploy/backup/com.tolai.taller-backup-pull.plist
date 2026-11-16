@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Plantilla. Instalar en ~/Library/LaunchAgents/ (ver COPIAS.md). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tolai.taller-backup-pull</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/albaperezsanchez/bin/pull_taller_backups_mac.sh</string>
+  </array>
+  <!-- Cada día a las 13:15 (después del dump de las 12:00 UTC). Si el Mac estaba dormido, se ejecuta al despertar. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>13</integer>
+    <key>Minute</key>
+    <integer>15</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/albaperezsanchez/Backups/taller-app/pull.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/albaperezsanchez/Backups/taller-app/pull.log</string>
+</dict>
+</plist>
