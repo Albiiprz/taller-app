@@ -5,4 +5,6 @@ export class UpdateProductDto {
   unit?: string;
   location?: string;
   barcode?: string;
+  price?: number | string | null;
+  kind?: string;
 }

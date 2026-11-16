@@ -242,6 +242,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       ALTER TABLE products ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAULT '';
       ALTER TABLE products ADD COLUMN IF NOT EXISTS barcode TEXT;
       ALTER TABLE products ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+      -- Catálogo único: tarifa (precio sin IVA) y stock. 'servicio' = mano de obra, sin stock.
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS price NUMERIC(10,2);
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'pieza';
       CREATE UNIQUE INDEX IF NOT EXISTS idx_products_barcode_not_null ON products(barcode) WHERE barcode IS NOT NULL;
 
       CREATE TABLE IF NOT EXISTS stock_moves (
