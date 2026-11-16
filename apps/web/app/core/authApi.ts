@@ -3,45 +3,45 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 export const ACCESS_TOKEN_KEY = "taller_access_token_v1";
 export const REFRESH_TOKEN_KEY = "taller_refresh_token_v1";
 
-export type AuthLoginResult = {
+export type AuthUser = {
+  id: string;
+  name: string;
+  role: string;
+  roles?: string[];
+  login: string;
+};
+
+export type AuthTokensResult = {
+  mustChangePin: false;
   accessToken: string;
   refreshToken: string;
-  user: {
-    id: string;
-    name: string;
-    role: string;
-    roles?: string[];
-    login: string;
-  };
+  user: AuthUser;
 };
+
+export type AuthPinChangeResult = {
+  mustChangePin: true;
+  pinChangeToken: string;
+  user: AuthUser;
+};
+
+export type AuthLoginResult = AuthTokensResult | AuthPinChangeResult;
 
 type AuthRefreshResult = {
   accessToken: string;
   refreshToken: string;
 };
 
-export type LoginUserOption = {
-  id: string;
-  name: string;
-  role: string;
-  roles?: string[];
-  login: string;
-  pinRequired: boolean;
-};
+const CONNECTION_ERROR = "No se pudo hablar con el sistema. Revisa internet o que el servidor esté encendido.";
 
-function humanizeAuthMessage(message: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes("pin incorrect")) return "PIN incorrecto.";
-  if (lower.includes("no se pudo conectar")) {
-    return "No se pudo hablar con el sistema. Revisa internet o que el servidor esté encendido.";
+async function readErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as { message?: string | string[] };
+    if (Array.isArray(body?.message)) return body.message.join(", ");
+    if (typeof body?.message === "string") return body.message;
+  } catch {
+    // ignore
   }
-  if (lower.startsWith("error login")) {
-    return "No se pudo entrar ahora mismo.";
-  }
-  if (lower.includes("usuarios")) {
-    return "No se pudo cargar la lista de usuarios.";
-  }
-  return message;
+  return fallback;
 }
 
 export async function loginApi(input: {
@@ -61,42 +61,79 @@ export async function loginApi(input: {
       }),
     });
   } catch {
-    throw new Error("No se pudo hablar con el sistema. Revisa internet o que el servidor esté encendido.");
+    throw new Error(CONNECTION_ERROR);
   }
 
   if (!res.ok) {
-    let message = `Error login ${res.status}`;
-    try {
-      const body = (await res.json()) as { message?: string | string[] };
-      if (Array.isArray(body?.message)) message = body.message.join(", ");
-      else if (typeof body?.message === "string") message = body.message;
-    } catch {
-      // ignore
-    }
-    throw new Error(humanizeAuthMessage(message));
+    throw new Error(await readErrorMessage(res, "No se pudo entrar ahora mismo."));
   }
 
   return (await res.json()) as AuthLoginResult;
 }
 
-export async function listLoginUsersApi(): Promise<LoginUserOption[]> {
+/** Cambia el PIN. Sirve con el token temporal del login o con la sesión normal (Perfil). */
+export async function changePinApi(input: {
+  token: string;
+  currentPin: string;
+  newPin: string;
+}): Promise<AuthTokensResult> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/users/login-options`, {
-      method: "GET",
+    res = await fetch(`${API_BASE}/auth/change-pin`, {
+      method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Authorization: `Bearer ${input.token}`,
       },
+      body: JSON.stringify({ currentPin: input.currentPin, newPin: input.newPin }),
     });
   } catch {
-    throw new Error("No se pudo hablar con el sistema. Revisa internet o que el servidor esté encendido.");
+    throw new Error(CONNECTION_ERROR);
+  }
+  if (res.status === 401) {
+    throw new Error("Ha pasado demasiado tiempo. Vuelve a entrar.");
   }
   if (!res.ok) {
-    throw new Error("No se pudo cargar la lista de usuarios.");
+    throw new Error(await readErrorMessage(res, "No se pudo cambiar el PIN."));
   }
-  const payload = (await res.json()) as { statusCode?: number; data?: LoginUserOption[] } | LoginUserOption[];
-  if (Array.isArray(payload)) return payload;
-  return payload.data ?? [];
+  return (await res.json()) as AuthTokensResult;
+}
+
+// Usuarios que ya entraron en este dispositivo (solo nombre y usuario, nunca el PIN).
+const REMEMBERED_KEY = "taller_remembered_logins_v1";
+
+export type RememberedLogin = { name: string; login: string };
+
+export function getRememberedLogins(): RememberedLogin[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(REMEMBERED_KEY) ?? "[]") as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((r): r is RememberedLogin => typeof r?.name === "string" && typeof r?.login === "string")
+      .map((r) => ({ name: r.name, login: r.login }));
+  } catch {
+    return [];
+  }
+}
+
+export function rememberLogin(entry: RememberedLogin) {
+  const rest = getRememberedLogins().filter((r) => r.login !== entry.login);
+  localStorage.setItem(REMEMBERED_KEY, JSON.stringify([{ name: entry.name, login: entry.login }, ...rest].slice(0, 12)));
+}
+
+export function forgetLogin(login: string) {
+  const rest = getRememberedLogins().filter((r) => r.login !== login);
+  localStorage.setItem(REMEMBERED_KEY, JSON.stringify(rest));
+}
+
+/** 401 que el refresh no arregla: borra la sesión y manda al login. */
+export function handleSessionExpired(hadSession: boolean): never {
+  clearAuthTokens();
+  if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+    window.location.assign(hadSession ? "/login?motivo=caducada" : "/login");
+  }
+  throw new Error("Tu sesión ha caducado. Vuelve a entrar.");
 }
 
 export function setAccessToken(token: string) {

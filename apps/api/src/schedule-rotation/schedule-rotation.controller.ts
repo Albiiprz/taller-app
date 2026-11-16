@@ -1,4 +1,4 @@
-import { Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -16,6 +16,20 @@ export class ScheduleRotationController {
   @Get('current-week')
   async currentWeek() {
     const data = await this.scheduling.getCurrentWeekPattern();
+    return ok(data);
+  }
+
+  @Get('weekly-reminder')
+  @Roles('ADMIN')
+  async weeklyReminder(@Query('week') week: string) {
+    const data = await this.scheduling.isWeeklyReminderDone(week);
+    return ok(data);
+  }
+
+  @Post('weekly-reminder')
+  @Roles('ADMIN')
+  async markWeeklyReminder(@Body() body: { week?: string }) {
+    const data = await this.scheduling.markWeeklyReminderDone(String(body?.week ?? ''));
     return ok(data);
   }
 

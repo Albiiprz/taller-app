@@ -273,17 +273,26 @@ export default function InicioPage() {
   useEffect(() => {
     if (activeRole !== "Administración") { setShowWeeklyScheduleAlert(false); return; }
     const now = new Date();
-    const reminderDay = isWeeklyReminderDay(now);
-    const targetMonday = getReminderTargetMonday(now);
-    const done = isReminderDone(targetMonday);
-    const shouldShow = reminderDay && !done;
-    setShowWeeklyScheduleAlert(shouldShow);
-    if (!shouldShow) return;
-    const soundKey = `weekly_schedule_alert_sound_${now.toISOString().slice(0, 10)}`;
-    if (localStorage.getItem(soundKey) !== "1") {
-      playScheduleReminderSound();
-      localStorage.setItem(soundKey, "1");
-    }
+    if (!isWeeklyReminderDay(now)) { setShowWeeklyScheduleAlert(false); return; }
+    let cancelled = false;
+    // "Hecho" se guarda en el servidor: si se marcó en otro dispositivo, aquí tampoco sale.
+    isReminderDone(getReminderTargetMonday(now))
+      .then((done) => {
+        if (cancelled) return;
+        setShowWeeklyScheduleAlert(!done);
+        if (done) return;
+        const soundKey = `weekly_schedule_alert_sound_${now.toISOString().slice(0, 10)}`;
+        if (localStorage.getItem(soundKey) !== "1") {
+          playScheduleReminderSound();
+          localStorage.setItem(soundKey, "1");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setShowWeeklyScheduleAlert(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeRole]);
 
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { hashPin } from '../auth/pin';
 import { GoogleCalendarEvent, GoogleCalendarService } from './google-calendar.service';
 
 type TimeBlockType = 'APPOINTMENT' | 'VACATION' | 'INTERNAL';
@@ -1388,6 +1389,34 @@ export class SchedulingService {
     return { week: pattern, isoWeek, label: `Semana ${pattern} (semana ISO ${isoWeek})` };
   }
 
+  /** Recordatorio "configura el horario semanal": hecho o no para la semana (lunes YYYY-MM-DD). */
+  async isWeeklyReminderDone(week: string): Promise<{ week: string; done: boolean }> {
+    const key = this.weeklyReminderKey(week);
+    const res = await this.db.query<{ value: string }>(
+      `SELECT value FROM app_settings WHERE key = $1 LIMIT 1`,
+      [key],
+    );
+    return { week, done: res.rows[0]?.value === '1' };
+  }
+
+  async markWeeklyReminderDone(week: string): Promise<{ week: string; done: boolean }> {
+    const key = this.weeklyReminderKey(week);
+    await this.db.query(
+      `INSERT INTO app_settings (key, value)
+       VALUES ($1, '1')
+       ON CONFLICT (key) DO UPDATE SET value = '1', updated_at = NOW()`,
+      [key],
+    );
+    return { week, done: true };
+  }
+
+  private weeklyReminderKey(week: string): string {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(week ?? '')) {
+      throw new BadRequestException('Semana inválida (usa YYYY-MM-DD)');
+    }
+    return `weekly_schedule_done_${week}`;
+  }
+
   async flipWeekPattern(): Promise<{ week: 'A' | 'B'; isoWeek: number; label: string }> {
     const today = new Date();
     const isoWeek = this.getIsoWeekNumber(today);
@@ -1428,7 +1457,7 @@ export class SchedulingService {
       [this.rotationSettingKey, weekAParity],
     );
 
-    // Ensure users exist (create missing ones with PIN 0000 so they can log in).
+    // Ensure users exist (create missing ones with temporary PIN 0000; they must change it on first login).
     type ActiveUserRow = { id: number; name: string; login_name: string | null };
     const users = await this.db.query<ActiveUserRow>(
       `SELECT id, name, login_name FROM users WHERE is_active = TRUE`,
@@ -1447,10 +1476,10 @@ export class SchedulingService {
       const existing = byLogin.get(key) ?? byName.get(name.toLowerCase());
       if (existing) return existing.id;
       const created = await this.db.query<{ id: number }>(
-        `INSERT INTO users (name, role, roles_json, login_name, pin, is_active)
-         VALUES ($1, $2, $3::jsonb, $4, $5, TRUE)
+        `INSERT INTO users (name, role, roles_json, login_name, pin, must_change_pin, is_active)
+         VALUES ($1, $2, $3::jsonb, $4, $5, TRUE, TRUE)
          RETURNING id`,
-        [name, role, JSON.stringify(roles), login, '0000'],
+        [name, role, JSON.stringify(roles), login, await hashPin('0000')],
       );
       const id = created.rows[0].id;
       byLogin.set(key, { id, name, login_name: login });

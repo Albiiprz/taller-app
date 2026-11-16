@@ -478,7 +478,7 @@ export default function CalendarioPage() {
       }
 
       const targetMonday = getReminderTargetMonday(new Date());
-      markReminderDone(targetMonday);
+      void markReminderDone(targetMonday);
       showToast("success", `Horario L-V aplicado (${weekStart} - ${weekEnd})`);
       const data = await listTechnicianScheduleRules({ technicianId: blockTech });
       setRules(data);

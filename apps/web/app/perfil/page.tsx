@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import MobileNav from "../components/MobileNav";
 import { Role, User, useSession } from "../components/useSession";
-import { logoutApi } from "../core/authApi";
+import { changePinApi, getAccessToken, logoutApi, setAuthTokens } from "../core/authApi";
 import {
   getPushPublicKey,
   sendPushTestApi,
@@ -98,6 +98,11 @@ export default function PerfilPage() {
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pane, setPane] = useState<ProfilePane>("me");
+  const [currentPin, setCurrentPin] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [newPin2, setNewPin2] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinMessage, setPinMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     async function detectPush() {
@@ -141,6 +146,27 @@ export default function PerfilPage() {
     const current = me.roles ?? [];
     const next = current.includes(r) ? current.filter((x) => x !== r) : [...current, r];
     updateMe({ roles: next.length ? next : ["Técnico"] });
+  }
+
+  async function changeMyPin() {
+    setPinMessage(null);
+    const next = newPin.trim();
+    if (!currentPin.trim()) return setPinMessage({ ok: false, text: "Escribe tu PIN actual." });
+    if (!/^\d{6,8}$/.test(next)) return setPinMessage({ ok: false, text: "El PIN nuevo debe tener entre 6 y 8 números." });
+    if (next !== newPin2.trim()) return setPinMessage({ ok: false, text: "Los dos PIN nuevos no son iguales." });
+    setPinBusy(true);
+    try {
+      const result = await changePinApi({ token: getAccessToken(), currentPin: currentPin.trim(), newPin: next });
+      setAuthTokens({ accessToken: result.accessToken, refreshToken: result.refreshToken });
+      setCurrentPin("");
+      setNewPin("");
+      setNewPin2("");
+      setPinMessage({ ok: true, text: "PIN cambiado. Úsalo la próxima vez que entres." });
+    } catch (e) {
+      setPinMessage({ ok: false, text: e instanceof Error ? e.message : "No se pudo cambiar el PIN." });
+    } finally {
+      setPinBusy(false);
+    }
   }
 
   async function onLogout() {
@@ -289,19 +315,47 @@ export default function PerfilPage() {
               <p className="text-xs font-extrabold uppercase tracking-wide text-slate-600">Usuario</p>
               <p className="mt-1 text-base font-extrabold text-slate-900">{me.login || "Sin usuario"}</p>
             </article>
-            <article className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-extrabold uppercase tracking-wide text-slate-600">PIN</p>
-              <p className="mt-1 text-base font-extrabold text-slate-900">{me.pin ? "Configurado" : "Sin PIN"}</p>
-            </article>
             <article className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 sm:col-span-2">
               <p className="text-xs font-extrabold uppercase tracking-wide text-slate-600">Roles activos</p>
               <p className="mt-1 text-base font-extrabold text-slate-900">{(me.roles ?? []).join(", ")}</p>
             </article>
           </div>
 
+          <div className="mt-4 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
+            <p className="text-sm font-extrabold text-slate-900">Cambiar mi PIN</p>
+            <p className="mt-1 text-xs font-semibold text-slate-600">Entre 6 y 8 números. Nada de 123456 ni 111111.</p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="text-xs font-extrabold text-slate-700">PIN actual</label>
+                <input type="password" inputMode="numeric" autoComplete="current-password" className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={currentPin} onChange={(e) => setCurrentPin(e.target.value)} />
+              </div>
+              <div>
+                <label className="text-xs font-extrabold text-slate-700">PIN nuevo</label>
+                <input type="password" inputMode="numeric" autoComplete="new-password" className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 8))} />
+              </div>
+              <div>
+                <label className="text-xs font-extrabold text-slate-700">Repite el PIN nuevo</label>
+                <input type="password" inputMode="numeric" autoComplete="new-password" className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={newPin2} onChange={(e) => setNewPin2(e.target.value.replace(/\D/g, "").slice(0, 8))} />
+              </div>
+            </div>
+            {pinMessage ? (
+              <p className={`mt-3 rounded-xl border p-3 text-sm font-semibold ${pinMessage.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-700"}`}>
+                {pinMessage.text}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void changeMyPin()}
+              disabled={pinBusy}
+              className="btn-tap mt-3 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-40"
+            >
+              Guardar PIN nuevo
+            </button>
+          </div>
+
           {!isAdmin ? (
             <div className="mt-4 rounded-2xl border-2 border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
-              Solo Administración puede cambiar nombre, PIN y permisos.
+              Solo Administración puede cambiar nombre y permisos.
             </div>
           ) : null}
 
@@ -360,10 +414,6 @@ export default function PerfilPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="text-xs font-extrabold text-slate-700">PIN</label>
-                <input className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={me.pin ?? ""} onChange={(e) => updateMe({ pin: e.target.value })} inputMode="numeric" placeholder="Vacío = entra sin PIN" />
-              </div>
               <div>
                 <label className="text-xs font-extrabold text-slate-700">Fecha de nacimiento</label>
                 <input type="date" className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={me.birthDate ?? ""} onChange={(e) => updateMe({ birthDate: e.target.value })} />

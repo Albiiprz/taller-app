@@ -14,12 +14,6 @@ function ok(data: unknown) {
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 
-  @Get('login-options')
-  async loginOptions() {
-    const data = await this.users.listLoginUsers();
-    return ok(data);
-  }
-
   @Get()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN', 'OFICINA')

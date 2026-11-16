@@ -1,3 +1,5 @@
+import { getWeeklyReminderDone, markWeeklyReminderDoneApi } from "./ordersApi";
+
 function toLocalYmd(date: Date): string {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);
@@ -26,17 +28,14 @@ export function getReminderTargetMonday(date: Date): string {
   return toLocalYmd(monday);
 }
 
-export function getReminderDoneKey(targetMondayYmd: string): string {
-  return `weekly_schedule_done_${targetMondayYmd}`;
+export async function isReminderDone(targetMondayYmd: string): Promise<boolean> {
+  return getWeeklyReminderDone(targetMondayYmd);
 }
 
-export function isReminderDone(targetMondayYmd: string): boolean {
-  if (typeof window === "undefined") return false;
-  return localStorage.getItem(getReminderDoneKey(targetMondayYmd)) === "1";
+export async function markReminderDone(targetMondayYmd: string): Promise<void> {
+  try {
+    await markWeeklyReminderDoneApi(targetMondayYmd);
+  } catch {
+    // Si falla, el recordatorio volverá a salir; no bloquea lo que se estaba guardando.
+  }
 }
-
-export function markReminderDone(targetMondayYmd: string) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(getReminderDoneKey(targetMondayYmd), "1");
-}
-

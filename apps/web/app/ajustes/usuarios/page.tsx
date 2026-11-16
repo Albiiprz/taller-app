@@ -56,6 +56,9 @@ export default function UsuariosAdminPage() {
   const [email, setEmail] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [extra, setExtra] = useState("");
+  // PIN temporal que escribe administración (nunca se ve el PIN actual de nadie)
+  const [tempPins, setTempPins] = useState<Record<string, string>>({});
+  const [mustChange, setMustChange] = useState<Record<string, boolean>>({});
 
   function normalizeLogin(value: string) {
     return value
@@ -90,7 +93,7 @@ export default function UsuariosAdminPage() {
         name: u.name,
         roles: rolesFromApi(u.roles, u.role),
         login: u.login,
-        pin: u.pin ?? "",
+        pin: "",
         avatarDataUrl: u.avatarDataUrl ?? "",
         phone: u.phone ?? "",
         email: u.email ?? "",
@@ -100,6 +103,7 @@ export default function UsuariosAdminPage() {
         createdAt: u.createdAt,
       }));
       saveUsers(mapped);
+      setMustChange(Object.fromEntries(rows.map((u) => [u.id, Boolean(u.mustChangePin)])));
     } catch (e) {
       alert(e instanceof Error ? e.message : "No se pudieron cargar usuarios reales");
     } finally {
@@ -125,7 +129,7 @@ export default function UsuariosAdminPage() {
     if (!nm) return alert("Falta el nombre");
     const role = (roles[0] ?? "Técnico");
     const lg = normalizeLogin(login || nm);
-    if (!pin.trim()) return alert("El PIN es obligatorio");
+    if (!/^\d{4,8}$/.test(pin.trim())) return alert("El PIN temporal debe tener entre 4 y 8 números");
     try {
       await createUser({
         name: nm,
@@ -157,7 +161,6 @@ export default function UsuariosAdminPage() {
         role: (next.roles?.[0] ?? "Técnico"),
         roles: next.roles ?? ["Técnico"],
         login: normalizeLogin(next.login || next.name),
-        pin: next.pin || "",
         phone: next.phone || undefined,
         email: next.email || undefined,
         birthDate: next.birthDate || undefined,
@@ -169,6 +172,20 @@ export default function UsuariosAdminPage() {
       saveUsers(merged);
     } catch (e) {
       alert(e instanceof Error ? e.message : "No se pudo editar usuario");
+    }
+  }
+
+  async function setTemporaryPin(u: User) {
+    if (!isAdmin) return;
+    const value = (tempPins[u.id] ?? "").trim();
+    if (!/^\d{4,8}$/.test(value)) return alert("El PIN temporal debe tener entre 4 y 8 números");
+    try {
+      await updateUserApi({ id: u.id, pin: value });
+      setTempPins((prev) => ({ ...prev, [u.id]: "" }));
+      setMustChange((prev) => ({ ...prev, [u.id]: true }));
+      alert(`PIN temporal guardado. ${u.name} tendrá que elegir uno nuevo al entrar.`);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "No se pudo guardar el PIN temporal");
     }
   }
 
@@ -253,7 +270,8 @@ export default function UsuariosAdminPage() {
           </div>
 
           <input className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-base outline-none focus:border-blue-400"
-            placeholder="PIN (obligatorio)" value={pin} onChange={(e)=>setPin(e.target.value)} disabled={!isAdmin} inputMode="numeric" />
+            placeholder="PIN temporal (4 a 8 números)" value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} disabled={!isAdmin} inputMode="numeric" autoComplete="off" />
+          <p className="-mt-1 text-xs text-gray-500">Al entrar por primera vez tendrá que elegir su propio PIN.</p>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <input className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-base outline-none focus:border-blue-400"
@@ -290,6 +308,9 @@ export default function UsuariosAdminPage() {
                   </p>
                   <p className="text-xs text-gray-500">{(u.roles ?? []).join(", ")} · ID: {u.id}</p>
                   <p className="text-xs text-gray-500">Login: {u.login || "-"}</p>
+                  {mustChange[u.id] && (
+                    <p className="mt-1 text-xs font-semibold text-amber-700">Tiene que elegir PIN nuevo al entrar</p>
+                  )}
                   <p className="mt-1 text-xs text-gray-400">Creado: {new Date(u.createdAt).toLocaleString()}</p>
                 </div>
 
@@ -319,9 +340,17 @@ export default function UsuariosAdminPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-gray-600">PIN</label>
-                  <input className="mt-1 w-full rounded-2xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-blue-400 disabled:opacity-60"
-                    value={u.pin ?? ""} disabled={!isAdmin} onChange={(e)=>void updateUser(u.id, { pin: e.target.value })} inputMode="numeric" />
+                  <label className="text-xs font-semibold text-gray-600">PIN temporal</label>
+                  <div className="mt-1 flex gap-2">
+                    <input className="min-w-0 flex-1 rounded-2xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-blue-400 disabled:opacity-60"
+                      placeholder="4 a 8 números" value={tempPins[u.id] ?? ""} disabled={!isAdmin} inputMode="numeric" autoComplete="off"
+                      onChange={(e)=>setTempPins((prev) => ({ ...prev, [u.id]: e.target.value.replace(/\D/g, "").slice(0, 8) }))} />
+                    <button className="shrink-0 rounded-2xl bg-gray-900 px-3 text-xs font-semibold text-white disabled:opacity-40"
+                      disabled={!isAdmin || !(tempPins[u.id] ?? "").trim()} onClick={() => void setTemporaryPin(u)}>
+                      Poner
+                    </button>
+                  </div>
+                  <p className="mt-1 text-xs text-gray-400">Si olvida su PIN. Tendrá que cambiarlo al entrar.</p>
                 </div>
 
                 <div>
