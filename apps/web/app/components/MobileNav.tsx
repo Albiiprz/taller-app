@@ -44,43 +44,18 @@ function getPrimaryRole(roles: Role[]): Role {
   return ROLE_PRIORITY.find((r) => roles.includes(r)) ?? roles[0] ?? "Técnico";
 }
 
+// Menú mínimo: oficina ve «Hoy», el taller ve «Mis trabajos». Nada más que lo que se usa.
 function getMobileItems(role: Role): MobileNavItem[] {
-  const inicio:   MobileNavItem = { href: "/inicio",   label: "Inicio",   icon: "home",     section: "inicio"    };
-  const perfil:   MobileNavItem = { href: "/perfil",   label: "Perfil",   icon: "profile",  section: "perfil"    };
-  const avisos:   MobileNavItem = { href: "/avisos",   label: "Avisos",   icon: "bell",     section: "avisos"    };
-  const taller:   MobileNavItem = { href: "/taller",   label: "Taller",   icon: "workshop", section: "taller"    };
-  const trabajos: MobileNavItem = { href: "/ordenes",  label: "Trabajos", icon: "orders",   section: "ordenes"   };
+  const hoy:        MobileNavItem = { href: "/inicio",         label: "Hoy",          icon: "home",      section: "inicio"     };
+  const misTrabajos: MobileNavItem = { href: "/tecnico/simple", label: "Mis trabajos", icon: "play",      section: "tecnico"    };
+  const trabajos:   MobileNavItem = { href: "/ordenes",        label: "Trabajos",     icon: "orders",    section: "ordenes"    };
+  const inventario: MobileNavItem = { href: "/inventario",     label: "Inventario",   icon: "inventory", section: "inventario" };
+  const perfil:     MobileNavItem = { href: "/perfil",         label: "Perfil",       icon: "profile",   section: "perfil"     };
 
-  switch (role) {
-    case "Técnico":
-      return [
-        inicio,
-        { href: "/tecnico/simple", label: "Mi trabajo", icon: "play",      section: "tecnico"    },
-        avisos,
-        perfil,
-      ];
-    case "Oficina":
-      return [
-        inicio,
-        { href: "/citas/nueva",    label: "Nueva cita", icon: "new",       section: "citas"      },
-        trabajos,
-        perfil,
-      ];
-    case "Jefe de Taller":
-    case "Administración":
-      return [inicio, taller, trabajos, perfil];
-    case "Inventario":
-      return [
-        inicio,
-        { href: "/inventario", label: "Inventario", icon: "inventory", section: "inventario" },
-        avisos,
-        perfil,
-      ];
-    case "Contabilidad":
-      return [inicio, trabajos, avisos, perfil];
-    default:
-      return [inicio, taller, avisos, perfil];
-  }
+  if (role === "Técnico") return [misTrabajos, inventario, perfil];
+  if (role === "Jefe de Taller") return [hoy, misTrabajos, inventario, perfil];
+  if (role === "Inventario") return [inventario, perfil];
+  return [hoy, trabajos, inventario, perfil];
 }
 
 // ─── Active section resolution ────────────────────────────────────────────────
@@ -113,20 +88,18 @@ function resolveDesktopSection(pathname: string): DesktopSection {
 const DESKTOP_MAIN_ITEMS: Array<{
   href: string; label: string; key: RouteKey; section: DesktopSection;
 }> = [
-  { href: "/inicio",           label: "Inicio",     key: "inicio",     section: "inicio"     },
-  { href: "/taller",           label: "Taller",     key: "taller",     section: "taller"     },
-  { href: "/ordenes",          label: "Trabajos",   key: "ordenes",    section: "ordenes"    },
-  { href: "/calendario",       label: "Calendario", key: "calendario", section: "calendario" },
-  { href: "/inventario",       label: "Inventario", key: "inventario", section: "inventario" },
-  { href: "/clientes",         label: "Clientes",   key: "clientes",   section: "inicio"     },
-  { href: "/exportar",         label: "Exportar",   key: "exportar",   section: "inicio"     },
-  { href: "/ajustes/usuarios", label: "Usuarios",   key: "usuarios",   section: "usuarios"   },
+  { href: "/inicio",           label: "Hoy",          key: "inicio",         section: "inicio"     },
+  { href: "/tecnico/simple",   label: "Mis trabajos", key: "tecnico_simple", section: "taller"     },
+  { href: "/ordenes",          label: "Trabajos",     key: "ordenes",        section: "ordenes"    },
+  { href: "/inventario",       label: "Inventario",   key: "inventario",     section: "inventario" },
+  { href: "/clientes",         label: "Clientes",     key: "clientes",       section: "inicio"     },
+  { href: "/exportar",         label: "Exportar",     key: "exportar",       section: "inicio"     },
+  { href: "/ajustes/usuarios", label: "Usuarios",     key: "usuarios",       section: "usuarios"   },
 ];
 
 const DESKTOP_ICON_ITEMS: Array<{
   href: string; label: string; icon: "bell" | "profile"; key: RouteKey; section: DesktopSection;
 }> = [
-  { href: "/avisos", label: "Avisos", icon: "bell",    key: "avisos", section: "avisos" },
   { href: "/perfil", label: "Perfil", icon: "profile", key: "perfil", section: "perfil" },
 ];
 
@@ -135,10 +108,10 @@ const DESKTOP_ICON_ITEMS: Array<{
 type FabConfig = { href: string; label: string } | null;
 
 function getFabConfig(role: Role, pathname: string): FabConfig {
-  if (role === "Jefe de Taller" || role === "Administración") {
-    const onFabPage = pathname === "/inicio" || pathname === "/taller" || pathname === "/ordenes";
+  if (role === "Jefe de Taller" || role === "Administración" || role === "Oficina") {
+    const onFabPage = pathname === "/inicio" || pathname === "/ordenes";
     if (!onFabPage) return null;
-    return { href: "/ordenes/nueva", label: "Nueva OT" };
+    return { href: "/ordenes/nueva", label: "Trabajo sin cita" };
   }
   return null;
 }

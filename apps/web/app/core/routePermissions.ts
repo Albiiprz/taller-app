@@ -25,21 +25,24 @@ const ALL_ROLES: Role[] = [
   "Inventario",
 ];
 
+const OFFICE: Role[] = ["Administración", "Oficina", "Jefe de Taller", "Contabilidad"];
+const NOBODY: Role[] = []; // pantallas retiradas en la versión sencilla (se usan Google Calendar y la orden)
+
 const ROUTE_PERMISSIONS: Record<RouteKey, Role[]> = {
-  inicio: ALL_ROLES,
+  inicio: OFFICE,
   ordenes: ALL_ROLES,
-  avisos: ALL_ROLES,
-  perfil: ALL_ROLES,
   ordenes_nueva: ["Administración", "Oficina", "Jefe de Taller"],
   tecnico_simple: ["Técnico", "Jefe de Taller", "Administración"],
-  citas_nueva: ["Administración", "Oficina"],
-  citas_asistente: ["Administración", "Oficina"],
-  calendario: ["Administración", "Oficina", "Jefe de Taller"],
-  taller: ALL_ROLES,
-  inventario: ["Administración", "Inventario"],
+  inventario: ALL_ROLES,
+  clientes: OFFICE,
+  perfil: ALL_ROLES,
   usuarios: ["Administración"],
-  clientes: ["Administración", "Oficina", "Jefe de Taller"],
-  exportar: ["Administración", "Oficina"],
+  exportar: ["Administración"],
+  avisos: NOBODY,
+  taller: NOBODY,
+  calendario: NOBODY,
+  citas_nueva: NOBODY,
+  citas_asistente: NOBODY,
 };
 
 export function canAccessRoute(userRoles: Role[], route: RouteKey): boolean {

@@ -12,15 +12,16 @@ export type OrdenPhoto = {
   createdAt: string;
 };
 
-export type BudgetLine = { id: string; concept: string; qty: number; price: number };
-export type BudgetStatus = "BORRADOR" | "ENVIADO" | "APROBADO" | "RECHAZADO";
+export type BudgetLine = { id: string; concept: string; qty: number; price: number; productId?: string | null };
 export type AuthVia = "Firma" | "Teléfono" | "WhatsApp" | "Email";
-export const AUTH_VIAS: AuthVia[] = ["Firma", "Teléfono", "WhatsApp", "Email"];
+export const AUTH_VIAS: AuthVia[] = ["Teléfono", "WhatsApp", "Firma", "Email"];
 
 export type ExtraWork = {
   id: string;
   description: string;
   amount: number | null;
+  productId: string | null;
+  qty: number;
   status: "PENDIENTE" | "AUTORIZADO" | "RECHAZADO";
   authorizedBy: string | null;
   authorizedVia: AuthVia | null;
@@ -31,27 +32,51 @@ export type ExtraWork = {
 };
 
 export type OrdenBudget = {
-  status: BudgetStatus;
+  status: string;
   lines: BudgetLine[];
+  total: number;
+  totalWithExtras: number;
+  accepted: boolean;
   authorizedBy: string | null;
   authorizedVia: AuthVia | null;
   authorizedAt: string | null;
-  recordedBy: string | null;
-  internalApprovedBy: string | null;
-  internalApprovedAt: string | null;
-  updatedAt: string | null;
   exists: boolean;
   extras: ExtraWork[];
 };
 
-export type SheetSection = "recepcion" | "inspeccion" | "ejecucion" | "entrega";
-export type SheetData = Record<string, string | boolean | string[] | null | undefined>;
+export type OrdenStep = "citado" | "en_taller" | "listo" | "entregado";
+export const STEP_LABEL: Record<OrdenStep, string> = {
+  citado: "Citado",
+  en_taller: "En taller",
+  listo: "Listo",
+  entregado: "Entregado",
+};
+
+export function stepOf(status: string): OrdenStep {
+  if (status === "PROGRAMADA" || status === "PRE_ENTRADA") return "citado";
+  if (status === "LISTO_ENTREGA") return "listo";
+  if (status === "ENTREGADO" || status === "FACTURADO" || status === "CERRADO") return "entregado";
+  return "en_taller";
+}
+
+export type OrdenSummary = {
+  id: string;
+  step: OrdenStep;
+  status: string;
+  seconds: number;
+  running: boolean;
+  startedAt: string | null;
+  finishedAt: string | null;
+  stockDiscountedAt: string | null;
+  garantia: string;
+};
 
 export type OrdenSignature = {
   id: string;
   moment: "ENTRADA" | "ENTREGA";
   signerName: string;
   dataUrl: string;
+  acceptedText: string | null;
   recordedBy: string | null;
   createdAt: string;
 };
@@ -79,34 +104,27 @@ export async function deletePhoto(id: string, photoId: string) {
   return unwrap(await apiFetch<{ deleted: true }>(`/work-orders/${id}/fotos/${photoId}`, { method: "DELETE" }));
 }
 
+export async function getSummary(id: string) {
+  return unwrap(await apiFetch<OrdenSummary>(`/work-orders/${id}/resumen`));
+}
+export async function empezar(id: string) {
+  return unwrap(await apiFetch<OrdenSummary>(`/work-orders/${id}/empezar`, { method: "POST" }));
+}
+export async function terminar(id: string) {
+  return unwrap(await apiFetch<OrdenSummary>(`/work-orders/${id}/terminar`, { method: "POST" }));
+}
+
 export async function getBudget(id: string) {
   return unwrap(await apiFetch<OrdenBudget>(`/work-orders/${id}/presupuesto`));
 }
-export async function saveBudget(
-  id: string,
-  input: { status?: BudgetStatus; lines?: BudgetLine[]; authorizedBy?: string; authorizedVia?: AuthVia; authorizedAt?: string },
-) {
-  return unwrap(await apiFetch<OrdenBudget>(`/work-orders/${id}/presupuesto`, { method: "PATCH", ...json(input) }));
+export async function saveBudgetLines(id: string, lines: BudgetLine[]) {
+  return unwrap(await apiFetch<OrdenBudget>(`/work-orders/${id}/presupuesto`, { method: "PATCH", ...json({ lines }) }));
 }
-export async function setInternalApproval(id: string, approved: boolean) {
-  return unwrap(await apiFetch<OrdenBudget>(`/work-orders/${id}/presupuesto/aprobacion-interna`, { method: "POST", ...json({ approved }) }));
-}
-export async function addExtraWork(id: string, input: { description: string; amount?: string }) {
+export async function addExtraWork(id: string, input: { description?: string; amount?: string; productId?: string; qty?: number }) {
   return unwrap(await apiFetch<OrdenBudget>(`/work-orders/${id}/trabajos-adicionales`, { method: "POST", ...json(input) }));
 }
-export async function decideExtraWork(
-  id: string,
-  extraId: string,
-  input: { status: "AUTORIZADO" | "RECHAZADO"; authorizedBy: string; authorizedVia: AuthVia },
-) {
+export async function decideExtraWork(id: string, extraId: string, input: { status: "AUTORIZADO" | "RECHAZADO"; authorizedBy?: string; authorizedVia: AuthVia }) {
   return unwrap(await apiFetch<OrdenBudget>(`/work-orders/${id}/trabajos-adicionales/${extraId}`, { method: "PATCH", ...json(input) }));
-}
-
-export async function getSheet(id: string) {
-  return unwrap(await apiFetch<{ data: SheetData; updatedAt: string | null }>(`/work-orders/${id}/hoja`));
-}
-export async function saveSheet(id: string, section: SheetSection, fields: SheetData) {
-  return unwrap(await apiFetch<{ data: SheetData; updatedAt: string | null }>(`/work-orders/${id}/hoja`, { method: "PATCH", ...json({ section, fields }) }));
 }
 
 export async function listSignatures(id: string) {

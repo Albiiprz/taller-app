@@ -27,6 +27,21 @@ export class OrdenController {
     return this.orden.markTachoReminderDone(vehicleId, actor(req));
   }
 
+  @Get(':id/resumen')
+  summary(@Param('id') id: string) {
+    return this.orden.summary(id);
+  }
+
+  @Post(':id/empezar')
+  empezar(@Param('id') id: string, @Req() req: Request) {
+    return this.orden.empezar(id, actor(req));
+  }
+
+  @Post(':id/terminar')
+  terminar(@Param('id') id: string, @Req() req: Request) {
+    return this.orden.terminar(id, actor(req));
+  }
+
   @Get(':id/fotos')
   listPhotos(@Param('id') id: string) {
     return this.orden.listPhotos(id);
@@ -48,13 +63,8 @@ export class OrdenController {
   }
 
   @Patch(':id/presupuesto')
-  saveBudget(@Param('id') id: string, @Body() body: Body, @Req() req: Request) {
-    return this.orden.saveBudget(id, body, actor(req));
-  }
-
-  @Post(':id/presupuesto/aprobacion-interna')
-  internalApproval(@Param('id') id: string, @Body() body: Body, @Req() req: Request) {
-    return this.orden.internalApproval(id, body, actor(req));
+  saveLines(@Param('id') id: string, @Body() body: Body, @Req() req: Request) {
+    return this.orden.saveLines(id, body, actor(req));
   }
 
   @Post(':id/trabajos-adicionales')
@@ -65,16 +75,6 @@ export class OrdenController {
   @Patch(':id/trabajos-adicionales/:extraId')
   decideExtra(@Param('id') id: string, @Param('extraId') extraId: string, @Body() body: Body, @Req() req: Request) {
     return this.orden.decideExtra(id, extraId, body, actor(req));
-  }
-
-  @Get(':id/hoja')
-  getSheet(@Param('id') id: string) {
-    return this.orden.getSheet(id);
-  }
-
-  @Patch(':id/hoja')
-  saveSheet(@Param('id') id: string, @Body() body: Body, @Req() req: Request) {
-    return this.orden.saveSheet(id, body, actor(req));
   }
 
   @Get(':id/firmas')

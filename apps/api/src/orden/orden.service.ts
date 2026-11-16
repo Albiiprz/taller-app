@@ -8,13 +8,13 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 
-// Orden de reparación (borrador de Llave, bloques A–G): fotos, presupuesto,
-// autorizaciones, trabajos adicionales, hoja y firmas. Todo vive en el servidor.
+// Orden de reparación sencilla: 3 momentos (entrada, trabajo, salida) y 4 estados que avanzan solos.
+//  · Citado     (PROGRAMADA)       → llega solo desde Google Calendar.
+//  · En taller  (RECEPCION / REPARACION) → firma de entrada; el técnico pulsa Empiezo.
+//  · Listo      (LISTO_ENTREGA)    → el técnico pulsa Terminado: se descuenta el stock.
+//  · Entregado  (ENTREGADO)        → firma de salida: garantía y próxima revisión de tacógrafo.
 
 export type Actor = { roles: string[]; name: string | null };
-
-export const SECTIONS = ['recepcion', 'inspeccion', 'ejecucion', 'entrega'] as const;
-export type Section = (typeof SECTIONS)[number];
 
 const ADMIN = 'Administración';
 const OFICINA = 'Oficina';
@@ -22,38 +22,22 @@ const JEFE = 'Jefe de Taller';
 const TECNICO = 'Técnico';
 const CONTA = 'Contabilidad';
 
-const SECTION_ROLES: Record<Section, string[]> = {
-  recepcion: [ADMIN, OFICINA, JEFE],
-  inspeccion: [ADMIN, JEFE, TECNICO],
-  ejecucion: [ADMIN, JEFE, TECNICO],
-  entrega: [ADMIN, OFICINA, CONTA],
-};
-const BUDGET_ROLES = [ADMIN, OFICINA, JEFE];
-const INTERNAL_APPROVAL_ROLES = [ADMIN];
+const OFFICE_ROLES = [ADMIN, OFICINA, JEFE, CONTA];
+const WORKSHOP_ROLES = [ADMIN, OFICINA, JEFE, TECNICO];
 const MANAGE_PHOTO_ROLES = [ADMIN, OFICINA, JEFE];
-
-// Campos permitidos por bloque de la hoja (texto, sí/no o lista).
-const SECTION_FIELDS: Record<Section, string[]> = {
-  recepcion: [
-    'canal', 'canalOtro', 'citaPrevia', 'urgencia',
-    'datosFiscales', 'autorizaNombre', 'autorizaTelefono', 'autorizaEmail',
-    'docFichaTecnica', 'docPermisoCirculacion', 'docDatosFrio', 'docAtp', 'horasEquipo',
-    'servicios', 'servicioOtro', 'sintoma', 'horarioEntrega',
-  ],
-  inspeccion: ['alcance', 'queHaceFalta', 'derivado', 'derivadoNota', 'tiempoEstimado', 'fechaPrevista'],
-  ejecucion: ['trabajoRealizado', 'retraso', 'retrasoMotivo', 'certificadoTacografo'],
-  entrega: [
-    'explicado', 'garantia', 'formaPago', 'entregadoPor', 'entregadoEn',
-    'proximaRevisionTacografo', 'resena',
-  ],
-};
 
 const VIAS = ['Firma', 'Teléfono', 'WhatsApp', 'Email'];
 const PHOTO_TAGS = ['Recepción', 'Avería', 'Reparación', 'Entrega', 'Material'];
-const BUDGET_STATUSES = ['BORRADOR', 'ENVIADO', 'APROBADO', 'RECHAZADO'];
 const MAX_IMAGE_CHARS = 3_000_000; // ~2,2 MB de imagen
 
-type BudgetLine = { id: string; concept: string; qty: number; price: number };
+const CITADO = ['PROGRAMADA', 'PRE_ENTRADA'];
+const EN_TALLER = ['RECEPCION', 'DIAGNOSTICO', 'PRESUPUESTO_ENVIADO', 'APROBADO', 'REPARACION', 'QC'];
+const LISTO = ['LISTO_ENTREGA'];
+
+export const GARANTIA =
+  'Garantía de 3 meses o 2.000 km (lo que antes se cumpla) sobre la mano de obra y las piezas de esta reparación.';
+
+type BudgetLine = { id: string; concept: string; qty: number; price: number; productId?: string | null };
 
 @Injectable()
 export class OrdenService implements OnModuleInit, OnModuleDestroy {
@@ -87,8 +71,6 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
         authorized_via TEXT,
         authorized_at TIMESTAMPTZ,
         recorded_by TEXT,
-        internal_approved_by TEXT,
-        internal_approved_at TIMESTAMPTZ,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
@@ -97,6 +79,8 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
         work_order_id BIGINT NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
         description TEXT NOT NULL,
         amount NUMERIC(10,2),
+        product_id TEXT,
+        qty NUMERIC(10,2) NOT NULL DEFAULT 1,
         status TEXT NOT NULL DEFAULT 'PENDIENTE',
         authorized_by TEXT,
         authorized_via TEXT,
@@ -105,13 +89,9 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
         created_by TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE work_order_extra_works ADD COLUMN IF NOT EXISTS product_id TEXT;
+      ALTER TABLE work_order_extra_works ADD COLUMN IF NOT EXISTS qty NUMERIC(10,2) NOT NULL DEFAULT 1;
       CREATE INDEX IF NOT EXISTS idx_work_order_extra_works_wo ON work_order_extra_works(work_order_id);
-
-      CREATE TABLE IF NOT EXISTS work_order_sheets (
-        work_order_id BIGINT PRIMARY KEY REFERENCES work_orders(id) ON DELETE CASCADE,
-        data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
 
       CREATE TABLE IF NOT EXISTS work_order_signatures (
         id BIGSERIAL PRIMARY KEY,
@@ -119,58 +99,112 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
         moment TEXT NOT NULL,
         signer_name TEXT NOT NULL,
         data_url TEXT NOT NULL,
+        accepted_text TEXT,
         recorded_by TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE work_order_signatures ADD COLUMN IF NOT EXISTS accepted_text TEXT;
       CREATE INDEX IF NOT EXISTS idx_work_order_signatures_wo ON work_order_signatures(work_order_id);
 
+      ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS stock_discounted_at TIMESTAMPTZ;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS price NUMERIC(10,2);
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'pieza';
       ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS next_tacho_revision DATE;
       ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS tacho_reminder_done_for DATE;
     `);
 
+    await this.linkVehiclesToClients();
+
     if ((process.env.NOTIFICATION_WORKER_ENABLED ?? 'true').toLowerCase() !== 'false') {
-      this.timer = setInterval(() => void this.queueDailyTachoPush().catch(() => undefined), 30 * 60_000);
-      void this.queueDailyTachoPush().catch(() => undefined);
+      this.timer = setInterval(() => void this.housekeeping().catch(() => undefined), 30 * 60_000);
+      void this.housekeeping().catch(() => undefined);
     }
   }
 
-  // Una vez al día (de 9 a 20 h) deja un aviso push si hay revisiones de tacógrafo por avisar.
-  // Lo envía el trabajador de avisos que ya existe (notification_jobs).
-  private async queueDailyTachoPush() {
-    const now = new Date();
-    const hour = Number(now.toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Madrid' }));
-    if (hour < 9 || hour >= 20) return;
-    const today = now.toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
-    const last = await this.db.query("SELECT value FROM app_settings WHERE key = 'tacho_push_last_day'");
-    if (last.rows[0]?.value === today) return;
-    await this.db.query(
-      `INSERT INTO app_settings (key, value, updated_at) VALUES ('tacho_push_last_day', $1, NOW())
-       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-      [today],
+  // ── Acciones que hacen avanzar la orden ────────────────
+
+  async empezar(id: string, actor: Actor) {
+    this.require(actor, WORKSHOP_ROLES, 'No tienes permiso para empezar trabajos');
+    const wo = await this.workOrder(id);
+    if (LISTO.includes(wo.status) || this.isDelivered(wo.status)) {
+      throw new BadRequestException('Este trabajo ya está terminado');
+    }
+    await this.setStatus(wo, 'REPARACION', actor, 'Empieza el trabajo');
+    const running = await this.db.query(
+      'SELECT 1 FROM work_order_time_sessions WHERE work_order_id = $1 AND ended_at IS NULL',
+      [wo.id],
     );
-    const pending = await this.tachoReminders(31);
-    if (pending.length === 0) return;
-    await this.db.query(
-      `INSERT INTO notification_jobs (type, channel, status, run_at, payload_json)
-       VALUES ('TACHO_REMINDER', 'WEB_PUSH', 'PENDING', NOW(), $1::jsonb)`,
-      [
-        JSON.stringify({
-          title: 'Revisión de tacógrafo',
-          body: `${pending.length} vehículo${pending.length > 1 ? 's' : ''} con revisión en el próximo mes. Avisa al cliente.`,
-          url: '/avisos',
-        }),
-      ],
-    );
+    if (!running.rows[0]) {
+      await this.db.query(
+        `INSERT INTO work_order_time_sessions (work_order_id, started_at, actor_role, actor_name, origin)
+         VALUES ($1, NOW(), $2, $3, 'web')`,
+        [wo.id, actor.roles[0] ?? null, actor.name],
+      );
+    }
+    if (!wo.assigned_to_user_id && actor.name) {
+      await this.db.query(
+        `UPDATE work_orders SET assigned_to_user_id = (SELECT id FROM users WHERE name = $2 AND is_active LIMIT 1)
+         WHERE id = $1 AND assigned_to_user_id IS NULL`,
+        [wo.id, actor.name],
+      );
+    }
+    return this.summary(id);
   }
 
-  // ── Fotos ──────────────────────────────────────────────
+  async terminar(id: string, actor: Actor) {
+    this.require(actor, WORKSHOP_ROLES, 'No tienes permiso para terminar trabajos');
+    const wo = await this.workOrder(id);
+    if (this.isDelivered(wo.status)) throw new BadRequestException('Este trabajo ya está entregado');
+    await this.db.query(
+      `UPDATE work_order_time_sessions
+       SET ended_at = NOW(), total_seconds = GREATEST(0, EXTRACT(EPOCH FROM (NOW() - started_at))::int)
+       WHERE work_order_id = $1 AND ended_at IS NULL`,
+      [wo.id],
+    );
+    await this.db.query(
+      `INSERT INTO work_order_time (work_order_id, total_seconds, running, started_at, updated_at)
+       VALUES ($1, (SELECT COALESCE(SUM(total_seconds),0) FROM work_order_time_sessions WHERE work_order_id = $1), FALSE, NULL, NOW())
+       ON CONFLICT (work_order_id) DO UPDATE SET total_seconds = EXCLUDED.total_seconds, running = FALSE, started_at = NULL, updated_at = NOW()`,
+      [wo.id],
+    );
+    await this.discountStock(wo.id, actor);
+    await this.setStatus(wo, 'LISTO_ENTREGA', actor, 'Trabajo terminado');
+    return this.summary(id);
+  }
+
+  // ── Resumen de la orden (lo que pinta la pantalla) ─────
+
+  async summary(id: string) {
+    const wo = await this.workOrder(id);
+    const time = await this.db.query(
+      `SELECT COALESCE(SUM(CASE WHEN ended_at IS NULL THEN EXTRACT(EPOCH FROM (NOW() - started_at))::int ELSE total_seconds END),0)::int AS seconds,
+              BOOL_OR(ended_at IS NULL) AS running,
+              MIN(started_at) AS first_start, MAX(ended_at) AS last_end
+       FROM work_order_time_sessions WHERE work_order_id = $1`,
+      [wo.id],
+    );
+    const t = time.rows[0] ?? {};
+    return {
+      id: String(wo.id),
+      step: this.step(wo.status),
+      status: wo.status,
+      seconds: Number(t.seconds ?? 0),
+      running: Boolean(t.running),
+      startedAt: t.first_start ?? null,
+      finishedAt: t.last_end ?? null,
+      stockDiscountedAt: wo.stock_discounted_at ?? null,
+      garantia: GARANTIA,
+    };
+  }
+
+  // ── Fotos (opcionales) ─────────────────────────────────
 
   async listPhotos(id: string) {
-    const woId = await this.workOrderId(id);
+    const wo = await this.workOrder(id);
     const res = await this.db.query(
       `SELECT id, tag, data_url, actor_role, actor_name, origin, created_at
        FROM work_order_photos WHERE work_order_id = $1 ORDER BY created_at DESC, id DESC`,
-      [woId],
+      [wo.id],
     );
     return res.rows.map((r) => ({
       id: String(r.id),
@@ -184,24 +218,24 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
   }
 
   async addPhoto(id: string, body: { tag?: string; dataUrl?: string; origin?: string; createdAt?: string }, actor: Actor) {
-    const woId = await this.workOrderId(id);
+    const wo = await this.workOrder(id);
     const tag = PHOTO_TAGS.includes(body.tag ?? '') ? body.tag! : 'Avería';
     const dataUrl = this.image(body.dataUrl);
     const createdAt = this.optionalDate(body.createdAt) ?? new Date();
     const res = await this.db.query(
       `INSERT INTO work_order_photos (work_order_id, tag, data_url, actor_role, actor_name, origin, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [woId, tag, dataUrl, actor.roles[0] ?? null, actor.name, body.origin === 'movil' ? 'movil' : 'web', createdAt],
+      [wo.id, tag, dataUrl, actor.roles[0] ?? null, actor.name, body.origin === 'movil' ? 'movil' : 'web', createdAt],
     );
-    await this.audit(woId, 'foto', `Foto añadida · ${tag}`, actor);
+    await this.audit(wo.id, 'foto', `Foto añadida · ${tag}`, actor);
     return { id: String(res.rows[0].id) };
   }
 
   async deletePhoto(id: string, photoId: string, actor: Actor) {
-    const woId = await this.workOrderId(id);
+    const wo = await this.workOrder(id);
     const res = await this.db.query(
       'SELECT actor_name, tag FROM work_order_photos WHERE id = $1 AND work_order_id = $2',
-      [this.num(photoId), woId],
+      [this.num(photoId), wo.id],
     );
     const photo = res.rows[0];
     if (!photo) throw new NotFoundException('Foto no encontrada');
@@ -210,260 +244,195 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('Solo quien hizo la foto, oficina o jefe de taller pueden borrarla');
     }
     await this.db.query('DELETE FROM work_order_photos WHERE id = $1', [this.num(photoId)]);
-    await this.audit(woId, 'foto', `Foto borrada · ${photo.tag}`, actor);
+    await this.audit(wo.id, 'foto', `Foto borrada · ${photo.tag}`, actor);
     return { deleted: true };
   }
 
-  // ── Presupuesto y autorización ─────────────────────────
+  // ── Presupuesto (líneas del catálogo o libres) y extras ─
 
   async getBudget(id: string) {
-    const woId = await this.workOrderId(id);
-    const res = await this.db.query('SELECT * FROM work_order_budgets WHERE work_order_id = $1', [woId]);
+    const wo = await this.workOrder(id);
+    const res = await this.db.query('SELECT * FROM work_order_budgets WHERE work_order_id = $1', [wo.id]);
     const extras = await this.db.query(
       'SELECT * FROM work_order_extra_works WHERE work_order_id = $1 ORDER BY created_at ASC, id ASC',
-      [woId],
+      [wo.id],
     );
     const b = res.rows[0];
+    const lines = (b?.lines_json ?? []) as BudgetLine[];
+    const extraRows = extras.rows.map((e) => ({
+      id: String(e.id),
+      description: e.description,
+      amount: e.amount === null ? null : Number(e.amount),
+      productId: e.product_id ?? null,
+      qty: Number(e.qty ?? 1),
+      status: e.status as 'PENDIENTE' | 'AUTORIZADO' | 'RECHAZADO',
+      authorizedBy: e.authorized_by,
+      authorizedVia: e.authorized_via,
+      authorizedAt: e.authorized_at,
+      recordedBy: e.recorded_by,
+      createdBy: e.created_by,
+      createdAt: e.created_at,
+    }));
+    const total = lines.reduce((s, l) => s + l.qty * l.price, 0);
+    const extrasTotal = extraRows.filter((e) => e.status === 'AUTORIZADO').reduce((s, e) => s + (e.amount ?? 0), 0);
     return {
-      status: b?.status ?? 'BORRADOR',
-      lines: (b?.lines_json ?? []) as BudgetLine[],
+      status: (b?.status ?? 'BORRADOR') as string,
+      lines,
+      total: Math.round(total * 100) / 100,
+      totalWithExtras: Math.round((total + extrasTotal) * 100) / 100,
+      accepted: b?.status === 'APROBADO',
       authorizedBy: b?.authorized_by ?? null,
       authorizedVia: b?.authorized_via ?? null,
       authorizedAt: b?.authorized_at ?? null,
-      recordedBy: b?.recorded_by ?? null,
-      internalApprovedBy: b?.internal_approved_by ?? null,
-      internalApprovedAt: b?.internal_approved_at ?? null,
-      updatedAt: b?.updated_at ?? null,
       exists: Boolean(b),
-      extras: extras.rows.map((e) => ({
-        id: String(e.id),
-        description: e.description,
-        amount: e.amount === null ? null : Number(e.amount),
-        status: e.status,
-        authorizedBy: e.authorized_by,
-        authorizedVia: e.authorized_via,
-        authorizedAt: e.authorized_at,
-        recordedBy: e.recorded_by,
-        createdBy: e.created_by,
-        createdAt: e.created_at,
-      })),
+      extras: extraRows,
     };
   }
 
-  async saveBudget(
-    id: string,
-    body: {
-      status?: string;
-      lines?: BudgetLine[];
-      authorizedBy?: string;
-      authorizedVia?: string;
-      authorizedAt?: string;
-    },
-    actor: Actor,
-  ) {
-    this.require(actor, BUDGET_ROLES, 'No tienes permiso para modificar presupuestos');
-    const woId = await this.workOrderId(id);
+  async saveLines(id: string, body: { lines?: unknown }, actor: Actor) {
+    this.require(actor, OFFICE_ROLES, 'Solo oficina o jefe de taller cambian el presupuesto');
+    const wo = await this.workOrder(id);
     const before = await this.getBudget(id);
-
-    const lines = body.lines === undefined ? before.lines : this.lines(body.lines);
-    const status = body.status === undefined ? before.status : body.status;
-    if (!BUDGET_STATUSES.includes(status)) throw new BadRequestException('Estado de presupuesto no válido');
-
-    let authorizedBy = before.authorizedBy;
-    let authorizedVia = before.authorizedVia;
-    let authorizedAt: Date | string | null = before.authorizedAt;
-    let recordedBy = before.recordedBy;
-    if (status === 'APROBADO' && before.status !== 'APROBADO') {
-      // El borrador pide: quién del cliente autoriza, cuándo y por qué vía.
-      authorizedBy = this.text(body.authorizedBy, 'Escribe quién del cliente lo autoriza');
-      authorizedVia = this.via(body.authorizedVia);
-      authorizedAt = this.optionalDate(body.authorizedAt) ?? new Date();
-      recordedBy = actor.name;
+    if (before.accepted) {
+      throw new BadRequestException('El cliente ya firmó este presupuesto. Lo nuevo va como trabajo adicional.');
     }
-    if (status !== 'APROBADO') {
-      authorizedBy = null;
-      authorizedVia = null;
-      authorizedAt = null;
-      recordedBy = null;
-    }
-    // Si cambian las líneas de un presupuesto ya aprobado internamente, hay que volver a aprobarlo.
-    const linesChanged = JSON.stringify(lines) !== JSON.stringify(before.lines);
-    const resetInternal = linesChanged || status !== before.status;
-
+    const lines = this.lines(body.lines);
     await this.db.query(
-      `INSERT INTO work_order_budgets
-         (work_order_id, status, lines_json, authorized_by, authorized_via, authorized_at, recorded_by,
-          internal_approved_by, internal_approved_at, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, NOW())
-       ON CONFLICT (work_order_id) DO UPDATE SET
-         status = EXCLUDED.status, lines_json = EXCLUDED.lines_json,
-         authorized_by = EXCLUDED.authorized_by, authorized_via = EXCLUDED.authorized_via,
-         authorized_at = EXCLUDED.authorized_at, recorded_by = EXCLUDED.recorded_by,
-         internal_approved_by = EXCLUDED.internal_approved_by,
-         internal_approved_at = EXCLUDED.internal_approved_at, updated_at = NOW()`,
-      [
-        woId, status, JSON.stringify(lines), authorizedBy, authorizedVia, authorizedAt, recordedBy,
-        resetInternal ? null : before.internalApprovedBy,
-        resetInternal ? null : before.internalApprovedAt,
-      ],
+      `INSERT INTO work_order_budgets (work_order_id, status, lines_json, updated_at)
+       VALUES ($1, 'BORRADOR', $2::jsonb, NOW())
+       ON CONFLICT (work_order_id) DO UPDATE SET lines_json = EXCLUDED.lines_json, updated_at = NOW()`,
+      [wo.id, JSON.stringify(lines)],
     );
-
     const after = await this.getBudget(id);
-    const msg =
-      status !== before.status
-        ? status === 'APROBADO'
-          ? `Presupuesto autorizado por ${authorizedBy} (${authorizedVia})`
-          : `Presupuesto: ${status.toLowerCase()}`
-        : 'Presupuesto modificado';
-    await this.audit(woId, 'presupuesto', msg, actor, this.budgetSnapshot(before), this.budgetSnapshot(after));
+    if (after.total !== before.total || after.lines.length !== before.lines.length) {
+      await this.audit(wo.id, 'presupuesto', `Presupuesto: ${this.eur(after.total)}`, actor);
+    }
     return after;
   }
 
-  async internalApproval(id: string, body: { approved?: boolean }, actor: Actor) {
-    this.require(actor, INTERNAL_APPROVAL_ROLES, 'Solo gerencia (Administración) aprueba por dentro');
-    const woId = await this.workOrderId(id);
-    const before = await this.getBudget(id);
-    if (!before.exists) throw new BadRequestException('Primero guarda el presupuesto');
-    const approved = body.approved !== false;
+  async addExtra(id: string, body: { description?: string; amount?: unknown; productId?: string; qty?: unknown }, actor: Actor) {
+    this.require(actor, WORKSHOP_ROLES, 'No tienes permiso para añadir trabajos');
+    const wo = await this.workOrder(id);
+    let description = typeof body.description === 'string' ? body.description.trim() : '';
+    let amount = this.amount(body.amount);
+    const qty = Number(body.qty ?? 1) > 0 ? Number(body.qty ?? 1) : 1;
+    let productId: string | null = null;
+    if (body.productId) {
+      const p = await this.db.query('SELECT id, name, price FROM products WHERE id = $1', [String(body.productId)]);
+      if (!p.rows[0]) throw new BadRequestException('Esa pieza no está en el catálogo');
+      productId = p.rows[0].id;
+      if (!description) description = p.rows[0].name;
+      if (amount === null && p.rows[0].price !== null && p.rows[0].price !== undefined) amount = Math.round(Number(p.rows[0].price) * qty * 100) / 100;
+    }
+    if (!description) throw new BadRequestException('Escribe qué trabajo adicional hace falta');
     await this.db.query(
-      `UPDATE work_order_budgets SET internal_approved_by = $2, internal_approved_at = $3, updated_at = NOW()
-       WHERE work_order_id = $1`,
-      [woId, approved ? actor.name ?? 'Administración' : null, approved ? new Date() : null],
+      `INSERT INTO work_order_extra_works (work_order_id, description, amount, product_id, qty, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [wo.id, description.slice(0, 300), amount, productId, qty, actor.name],
     );
-    await this.audit(woId, 'presupuesto', approved ? 'Aprobación interna de gerencia' : 'Aprobación interna retirada', actor);
-    return this.getBudget(id);
-  }
-
-  async addExtra(id: string, body: { description?: string; amount?: number | string | null }, actor: Actor) {
-    this.require(actor, [ADMIN, OFICINA, JEFE, TECNICO], 'No tienes permiso para añadir trabajos');
-    const woId = await this.workOrderId(id);
-    const description = this.text(body.description, 'Escribe qué trabajo adicional hace falta');
-    const amount = this.amount(body.amount);
-    await this.db.query(
-      `INSERT INTO work_order_extra_works (work_order_id, description, amount, created_by) VALUES ($1, $2, $3, $4)`,
-      [woId, description, amount, actor.name],
-    );
-    await this.audit(woId, 'presupuesto', `Trabajo adicional pendiente de autorizar: ${description}`, actor);
+    await this.audit(wo.id, 'presupuesto', `Trabajo adicional pendiente de que el cliente lo acepte: ${description}`, actor);
     return this.getBudget(id);
   }
 
   async decideExtra(
     id: string,
     extraId: string,
-    body: { status?: string; authorizedBy?: string; authorizedVia?: string; authorizedAt?: string; amount?: number | string | null },
+    body: { status?: string; authorizedBy?: string; authorizedVia?: string },
     actor: Actor,
   ) {
-    this.require(actor, BUDGET_ROLES, 'No tienes permiso para registrar autorizaciones');
-    const woId = await this.workOrderId(id);
+    this.require(actor, OFFICE_ROLES, 'Solo oficina o jefe de taller apuntan la respuesta del cliente');
+    const wo = await this.workOrder(id);
     const res = await this.db.query('SELECT * FROM work_order_extra_works WHERE id = $1 AND work_order_id = $2', [
       this.num(extraId),
-      woId,
+      wo.id,
     ]);
     const extra = res.rows[0];
     if (!extra) throw new NotFoundException('Trabajo adicional no encontrado');
     const status = body.status;
-    if (status !== 'AUTORIZADO' && status !== 'RECHAZADO') throw new BadRequestException('Elige autorizado o rechazado');
-    const by = this.text(body.authorizedBy, 'Escribe quién del cliente responde');
-    const via = this.via(body.authorizedVia);
-    const at = this.optionalDate(body.authorizedAt) ?? new Date();
-    const amount = body.amount === undefined ? extra.amount : this.amount(body.amount);
+    if (status !== 'AUTORIZADO' && status !== 'RECHAZADO') throw new BadRequestException('Elige si lo acepta o no');
+    const by = (typeof body.authorizedBy === 'string' && body.authorizedBy.trim()) || wo.client_name || 'Cliente';
+    const via = this.via(body.authorizedVia ?? 'Teléfono');
     await this.db.query(
       `UPDATE work_order_extra_works
-       SET status = $2, authorized_by = $3, authorized_via = $4, authorized_at = $5, recorded_by = $6, amount = $7
+       SET status = $2, authorized_by = $3, authorized_via = $4, authorized_at = NOW(), recorded_by = $5
        WHERE id = $1`,
-      [extra.id, status, by, via, at, actor.name, amount],
+      [extra.id, status, by.slice(0, 200), via, actor.name],
     );
     await this.audit(
-      woId,
+      wo.id,
       'presupuesto',
-      `Trabajo adicional ${status === 'AUTORIZADO' ? 'autorizado' : 'rechazado'} por ${by} (${via}): ${extra.description}`,
+      `Trabajo adicional ${status === 'AUTORIZADO' ? 'aceptado' : 'no aceptado'} por ${by} (${via}): ${extra.description}`,
       actor,
     );
     return this.getBudget(id);
   }
 
-  // ── Hoja (bloques A–G) ─────────────────────────────────
-
-  async getSheet(id: string) {
-    const woId = await this.workOrderId(id);
-    const res = await this.db.query('SELECT data_json, updated_at FROM work_order_sheets WHERE work_order_id = $1', [woId]);
-    return { data: (res.rows[0]?.data_json ?? {}) as Record<string, unknown>, updatedAt: res.rows[0]?.updated_at ?? null };
-  }
-
-  async saveSheet(id: string, body: { section?: string; fields?: Record<string, unknown> }, actor: Actor) {
-    const section = body.section as Section;
-    if (!SECTIONS.includes(section)) throw new BadRequestException('Bloque no válido');
-    this.require(actor, SECTION_ROLES[section], 'No tienes permiso para rellenar este bloque');
-    const woId = await this.workOrderId(id);
-    const current = await this.getSheet(id);
-
-    const allowed = SECTION_FIELDS[section];
-    const changes: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(body.fields ?? {})) {
-      if (!allowed.includes(key)) continue;
-      changes[key] = this.cleanValue(value);
-    }
-    if (Object.keys(changes).length === 0) return current;
-
-    const before = Object.fromEntries(Object.keys(changes).map((k) => [k, current.data[k] ?? null]));
-    const next = { ...current.data, ...changes };
-    await this.db.query(
-      `INSERT INTO work_order_sheets (work_order_id, data_json, updated_at) VALUES ($1, $2::jsonb, NOW())
-       ON CONFLICT (work_order_id) DO UPDATE SET data_json = EXCLUDED.data_json, updated_at = NOW()`,
-      [woId, JSON.stringify(next)],
-    );
-
-    if ('proximaRevisionTacografo' in changes) {
-      const date = typeof changes.proximaRevisionTacografo === 'string' ? changes.proximaRevisionTacografo : null;
-      await this.db.query(
-        `UPDATE vehicles SET next_tacho_revision = $2, tacho_reminder_done_for = NULL
-         WHERE id = (SELECT vehicle_id FROM work_orders WHERE id = $1)
-            OR (plate = (SELECT plate FROM work_orders WHERE id = $1)
-                AND (SELECT vehicle_id FROM work_orders WHERE id = $1) IS NULL)`,
-        [woId, date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null],
-      );
-    }
-
-    const labels: Record<Section, string> = {
-      recepcion: 'Recepción',
-      inspeccion: 'Inspección',
-      ejecucion: 'Ejecución',
-      entrega: 'Entrega',
-    };
-    await this.audit(woId, 'hoja', `Orden de reparación · ${labels[section]} actualizada`, actor, before, changes);
-    return this.getSheet(id);
-  }
-
-  // ── Firmas ─────────────────────────────────────────────
+  // ── Firmas: la de entrada acepta el presupuesto, la de salida entrega ──
 
   async listSignatures(id: string) {
-    const woId = await this.workOrderId(id);
+    const wo = await this.workOrder(id);
     const res = await this.db.query(
       'SELECT * FROM work_order_signatures WHERE work_order_id = $1 ORDER BY created_at ASC, id ASC',
-      [woId],
+      [wo.id],
     );
     return res.rows.map((s) => ({
       id: String(s.id),
-      moment: s.moment,
+      moment: s.moment as 'ENTRADA' | 'ENTREGA',
       signerName: s.signer_name,
       dataUrl: s.data_url,
+      acceptedText: s.accepted_text ?? null,
       recordedBy: s.recorded_by,
       createdAt: s.created_at,
     }));
   }
 
   async addSignature(id: string, body: { moment?: string; signerName?: string; dataUrl?: string }, actor: Actor) {
-    const woId = await this.workOrderId(id);
+    this.require(actor, OFFICE_ROLES, 'Las firmas las recoge oficina');
+    const wo = await this.workOrder(id);
     const moment = body.moment === 'ENTREGA' ? 'ENTREGA' : body.moment === 'ENTRADA' ? 'ENTRADA' : null;
-    if (!moment) throw new BadRequestException('Elige firma de entrada o de entrega');
+    if (!moment) throw new BadRequestException('Elige firma de entrada o de salida');
     const signer = this.text(body.signerName, 'Escribe el nombre de quien firma');
     const dataUrl = this.image(body.dataUrl);
+    const budget = await this.getBudget(id);
+
+    if (moment === 'ENTREGA' && !LISTO.includes(wo.status) && !this.isDelivered(wo.status)) {
+      throw new BadRequestException('Primero el taller tiene que marcar el trabajo como terminado');
+    }
+
+    const accepted =
+      moment === 'ENTRADA'
+        ? budget.lines.length > 0
+          ? `Acepta el presupuesto de ${this.eur(budget.total)} (sin IVA) y deja el vehículo ${wo.plate} en el taller.`
+          : `Deja el vehículo ${wo.plate} en el taller y autoriza el diagnóstico; el presupuesto se le comunicará antes de reparar.`
+        : `Recoge el vehículo ${wo.plate}. ${GARANTIA}`;
+
     await this.db.query(
-      `INSERT INTO work_order_signatures (work_order_id, moment, signer_name, data_url, recorded_by)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [woId, moment, signer, dataUrl, actor.name],
+      `INSERT INTO work_order_signatures (work_order_id, moment, signer_name, data_url, accepted_text, recorded_by)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [wo.id, moment, signer, dataUrl, accepted, actor.name],
     );
-    await this.audit(woId, 'firma', `Firma de ${moment === 'ENTRADA' ? 'entrada' : 'entrega'}: ${signer}`, actor);
+
+    if (moment === 'ENTRADA') {
+      if (budget.lines.length > 0 && !budget.accepted) {
+        await this.db.query(
+          `UPDATE work_order_budgets SET status = 'APROBADO', authorized_by = $2, authorized_via = 'Firma',
+             authorized_at = NOW(), recorded_by = $3, updated_at = NOW()
+           WHERE work_order_id = $1`,
+          [wo.id, signer, actor.name],
+        );
+      }
+      if (CITADO.includes(wo.status)) await this.setStatus(wo, 'RECEPCION', actor, `Entrada firmada por ${signer}`);
+      else await this.audit(wo.id, 'firma', `Entrada firmada por ${signer}`, actor);
+    } else {
+      await this.setStatus(wo, 'ENTREGADO', actor, `Entregado; firma ${signer}`);
+      if (this.isTacho(wo)) {
+        await this.db.query(
+          `UPDATE vehicles SET next_tacho_revision = (CURRENT_DATE + INTERVAL '2 years')::date, tacho_reminder_done_for = NULL
+           WHERE id = $1 OR (plate = $2 AND $1::bigint IS NULL)`,
+          [wo.vehicle_id, wo.plate],
+        );
+      }
+    }
     return this.listSignatures(id);
   }
 
@@ -471,7 +440,8 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
 
   async tachoReminders(days = 31) {
     const res = await this.db.query(
-      `SELECT v.id, v.plate, v.model, v.next_tacho_revision::text AS next_revision, v.next_tacho_revision < CURRENT_DATE AS overdue,
+      `SELECT v.id, v.plate, v.model, v.next_tacho_revision::text AS next_revision,
+              v.next_tacho_revision < CURRENT_DATE AS overdue,
               c.name AS client_name, c.phone AS client_phone, c.company AS client_company
        FROM vehicles v
        LEFT JOIN clients c ON c.id = v.client_id
@@ -509,18 +479,123 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     return { done: true };
   }
 
-  // ── Ayudas ─────────────────────────────────────────────
+  // ── Tareas automáticas ─────────────────────────────────
 
-  private budgetSnapshot(b: Awaited<ReturnType<OrdenService['getBudget']>>) {
-    const total = b.lines.reduce((sum, l) => sum + l.qty * l.price, 0);
-    return { status: b.status, total, lines: b.lines.length, authorizedBy: b.authorizedBy, authorizedVia: b.authorizedVia };
+  private async housekeeping() {
+    await this.linkVehiclesToClients();
+    await this.queueDailyTachoPush();
   }
 
-  private async workOrderId(id: string): Promise<number> {
+  // Los vehículos que llegan desde Google Calendar se guardan sin cliente: se enlazan con el de su última orden.
+  private async linkVehiclesToClients() {
+    await this.db.query(`
+      UPDATE vehicles v SET client_id = last.client_id
+      FROM (
+        SELECT DISTINCT ON (vehicle_id) vehicle_id, client_id
+        FROM work_orders WHERE vehicle_id IS NOT NULL AND client_id IS NOT NULL
+        ORDER BY vehicle_id, created_at DESC
+      ) last
+      WHERE v.id = last.vehicle_id AND v.client_id IS NULL
+    `);
+  }
+
+  // Una vez al día (de 9 a 20 h) deja un aviso push si hay revisiones de tacógrafo por avisar.
+  private async queueDailyTachoPush() {
+    const now = new Date();
+    const hour = Number(now.toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Madrid' }));
+    if (hour < 9 || hour >= 20) return;
+    const today = now.toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' });
+    const last = await this.db.query("SELECT value FROM app_settings WHERE key = 'tacho_push_last_day'");
+    if (last.rows[0]?.value === today) return;
+    await this.db.query(
+      `INSERT INTO app_settings (key, value, updated_at) VALUES ('tacho_push_last_day', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+      [today],
+    );
+    const pending = await this.tachoReminders(31);
+    if (pending.length === 0) return;
+    await this.db.query(
+      `INSERT INTO notification_jobs (type, channel, status, run_at, payload_json)
+       VALUES ('TACHO_REMINDER', 'WEB_PUSH', 'PENDING', NOW(), $1::jsonb)`,
+      [
+        JSON.stringify({
+          title: 'Revisión de tacógrafo',
+          body: `${pending.length} vehículo${pending.length > 1 ? 's' : ''} con revisión en el próximo mes. Avisa al cliente.`,
+          url: '/inicio',
+        }),
+      ],
+    );
+  }
+
+  // Al terminar: baja el stock de las piezas del catálogo usadas (presupuesto + extras aceptados). Solo una vez.
+  private async discountStock(woId: number, actor: Actor) {
+    const done = await this.db.query('SELECT stock_discounted_at FROM work_orders WHERE id = $1', [woId]);
+    if (done.rows[0]?.stock_discounted_at) return;
+    const budget = await this.db.query('SELECT lines_json FROM work_order_budgets WHERE work_order_id = $1', [woId]);
+    const extras = await this.db.query(
+      `SELECT product_id, qty FROM work_order_extra_works WHERE work_order_id = $1 AND status = 'AUTORIZADO' AND product_id IS NOT NULL`,
+      [woId],
+    );
+    const used = new Map<string, number>();
+    for (const l of (budget.rows[0]?.lines_json ?? []) as BudgetLine[]) {
+      if (l.productId) used.set(l.productId, (used.get(l.productId) ?? 0) + Number(l.qty || 0));
+    }
+    for (const e of extras.rows) used.set(e.product_id, (used.get(e.product_id) ?? 0) + Number(e.qty || 0));
+
+    for (const [productId, qty] of used) {
+      const q = Math.round(qty);
+      if (q <= 0) continue;
+      const p = await this.db.query(
+        `UPDATE products SET stock = stock - $2, updated_at = NOW()
+         WHERE id = $1 AND COALESCE(kind, 'pieza') = 'pieza' RETURNING name`,
+        [productId, q],
+      );
+      if (!p.rows[0]) continue;
+      await this.db.query(
+        `INSERT INTO stock_moves (product_id, qty, reason, label, work_order_id, actor_role, actor_name, origin)
+         VALUES ($1, $2, 'consumo', $3, $4, $5, $6, 'web')`,
+        [productId, -q, `OT #${woId}`, woId, actor.roles[0] ?? null, actor.name],
+      );
+      await this.audit(woId, 'material', `Pieza usada: ${q} × ${p.rows[0].name}`, actor);
+    }
+    await this.db.query('UPDATE work_orders SET stock_discounted_at = NOW() WHERE id = $1', [woId]);
+  }
+
+  // ── Ayudas ─────────────────────────────────────────────
+
+  private step(status: string): 'citado' | 'en_taller' | 'listo' | 'entregado' {
+    if (CITADO.includes(status)) return 'citado';
+    if (EN_TALLER.includes(status)) return 'en_taller';
+    if (LISTO.includes(status)) return 'listo';
+    return 'entregado';
+  }
+
+  private isDelivered(status: string) {
+    return ['ENTREGADO', 'FACTURADO', 'CERRADO'].includes(status);
+  }
+
+  private isTacho(wo: { title?: string | null; work_type?: string | null }) {
+    return /tac[oó]grafo/i.test(`${wo.title ?? ''} ${wo.work_type ?? ''}`);
+  }
+
+  private async setStatus(wo: { id: number; status: string }, to: string, actor: Actor, reason: string) {
+    if (wo.status === to) return;
+    await this.db.query('UPDATE work_orders SET status = $2, updated_at = NOW() WHERE id = $1', [wo.id, to]);
+    await this.audit(wo.id, 'estado', reason, actor, { status: wo.status }, { status: to });
+    wo.status = to;
+  }
+
+  private async workOrder(id: string) {
     const n = this.num(id);
-    const res = await this.db.query('SELECT id FROM work_orders WHERE id = $1', [n]);
+    const res = await this.db.query(
+      `SELECT wo.id, wo.status, wo.plate, wo.title, wo.vehicle_id, wo.assigned_to_user_id, wo.stock_discounted_at,
+              c.name AS client_name,
+              (SELECT a.work_type FROM appointments a WHERE a.work_order_id = wo.id ORDER BY a.id DESC LIMIT 1) AS work_type
+       FROM work_orders wo LEFT JOIN clients c ON c.id = wo.client_id WHERE wo.id = $1`,
+      [n],
+    );
     if (!res.rows[0]) throw new NotFoundException(`OT #${n} no encontrada`);
-    return n;
+    return { ...res.rows[0], id: n };
   }
 
   private num(value: string): number {
@@ -557,17 +632,29 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     return Math.round(n * 100) / 100;
   }
 
+  private eur(n: number) {
+    return `${n.toFixed(2).replace('.', ',')} €`;
+  }
+
   private lines(value: unknown): BudgetLine[] {
     if (!Array.isArray(value)) throw new BadRequestException('Líneas de presupuesto no válidas');
-    return value.slice(0, 200).map((l: Partial<BudgetLine>, i) => {
-      const concept = typeof l.concept === 'string' ? l.concept.trim().slice(0, 300) : '';
-      const qty = Number(l.qty);
-      const price = Number(l.price);
-      if (!concept || !Number.isFinite(qty) || !Number.isFinite(price)) {
-        throw new BadRequestException(`Revisa la línea ${i + 1} del presupuesto`);
-      }
-      return { id: typeof l.id === 'string' && l.id ? l.id : `${Date.now()}-${i}`, concept, qty, price };
-    });
+    return value
+      .slice(0, 200)
+      .filter((l: Partial<BudgetLine>) => typeof l?.concept === 'string' && l.concept.trim())
+      .map((l: Partial<BudgetLine>, i) => {
+        const qty = Number(l.qty);
+        const price = Number(l.price);
+        if (!Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0 || price < 0) {
+          throw new BadRequestException(`Revisa la línea ${i + 1} del presupuesto`);
+        }
+        return {
+          id: typeof l.id === 'string' && l.id ? l.id : `${Date.now()}-${i}`,
+          concept: String(l.concept).trim().slice(0, 300),
+          qty,
+          price: Math.round(price * 100) / 100,
+          productId: typeof l.productId === 'string' && l.productId ? l.productId : null,
+        };
+      });
   }
 
   private image(value: unknown): string {
@@ -582,14 +669,6 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     if (typeof value !== 'string' || !value) return null;
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? null : d;
-  }
-
-  private cleanValue(value: unknown): unknown {
-    if (typeof value === 'boolean' || value === null) return value;
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string') return value.trim().slice(0, 2000);
-    if (Array.isArray(value)) return value.filter((v) => typeof v === 'string').map((v: string) => v.slice(0, 100)).slice(0, 20);
-    return null;
   }
 
   private async audit(

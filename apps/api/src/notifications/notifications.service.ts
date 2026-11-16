@@ -204,6 +204,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     } catch {
       // avoid breaking the worker cycle
     }
+    // Sin proveedor de WhatsApp no se puede enviar solo: se aparca en vez de acumular fallos.
+    // Oficina avisa con el botón de WhatsApp de la orden (mensaje ya escrito).
+    if (!(process.env.WHATSAPP_PROVIDER_URL ?? '').trim()) {
+      await this.db.query(
+        `UPDATE notification_jobs SET status = 'SKIPPED', last_error = 'Sin proveedor de WhatsApp'
+         WHERE channel = 'WHATSAPP_PREFILL' AND status = 'PENDING' AND run_at <= NOW()`,
+      );
+    }
     await this.processDueJobs();
   }
 

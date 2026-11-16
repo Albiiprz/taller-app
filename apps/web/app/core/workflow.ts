@@ -45,18 +45,23 @@ type SessionRole =
   | "Contabilidad"
   | "Inventario";
 
+// Solo 4 estados a la vista: Citado, En taller, Listo, Entregado.
+const CITADO = { label: "Citado", badge: "bg-indigo-100 text-indigo-700" };
+const EN_TALLER = { label: "En taller", badge: "bg-orange-100 text-orange-700" };
+const LISTO = { label: "Listo", badge: "bg-green-100 text-green-700" };
+const ENTREGADO = { label: "Entregado", badge: "bg-teal-100 text-teal-700" };
 const STATUS_META: Record<OtStatus, { label: string; badge: string }> = {
-  PROGRAMADA: { label: "Pendiente para hoy", badge: "bg-indigo-100 text-indigo-700" },
-  RECEPCION: { label: "Recepción", badge: "bg-sky-100 text-sky-700" },
-  DIAGNOSTICO: { label: "Recepción", badge: "bg-sky-100 text-sky-700" },
-  PRESUPUESTO_ENVIADO: { label: "Presupuesto enviado", badge: "bg-indigo-100 text-indigo-700" },
-  APROBADO: { label: "Aprobado", badge: "bg-emerald-100 text-emerald-700" },
-  REPARACION: { label: "En trabajo", badge: "bg-orange-100 text-orange-700" },
-  QC: { label: "Revisión final", badge: "bg-blue-100 text-blue-700" },
-  LISTO_ENTREGA: { label: "Listo para avisar", badge: "bg-green-100 text-green-700" },
-  ENTREGADO: { label: "Entregado", badge: "bg-teal-100 text-teal-700" },
-  FACTURADO: { label: "Facturado", badge: "bg-cyan-100 text-cyan-700" },
-  CERRADO: { label: "Cerrado", badge: "bg-gray-200 text-gray-700" },
+  PROGRAMADA: CITADO,
+  RECEPCION: EN_TALLER,
+  DIAGNOSTICO: EN_TALLER,
+  PRESUPUESTO_ENVIADO: EN_TALLER,
+  APROBADO: EN_TALLER,
+  REPARACION: EN_TALLER,
+  QC: EN_TALLER,
+  LISTO_ENTREGA: LISTO,
+  ENTREGADO: ENTREGADO,
+  FACTURADO: ENTREGADO,
+  CERRADO: ENTREGADO,
 };
 
 const TRANSITIONS: Record<OtStatus, OtStatus[]> = {
