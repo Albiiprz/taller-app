@@ -121,8 +121,8 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
 
   const section = (title: string, list: OtItem[], right?: (o: OtItem) => React.ReactNode, empty?: string) => (
     <section className="space-y-2">
-      <p className="text-sm font-black uppercase tracking-wide text-slate-500">{title} ({list.length})</p>
-      {list.length === 0 ? <p className="text-sm font-semibold text-slate-400">{empty ?? "Nada."}</p> : mine(list).map((o) => (
+      <p className="text-sm font-black uppercase tracking-wide text-white/70">{title} ({list.length})</p>
+      {list.length === 0 ? <p className="text-sm font-semibold text-white/50">{empty ?? "Nada."}</p> : mine(list).map((o) => (
         <Row key={o.id} o={o} right={right?.(o)} />
       ))}
     </section>
@@ -130,7 +130,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5 px-4 pb-28 pt-4">
-      <h1 className="text-2xl font-black text-slate-900">{mode === "oficina" ? "Hoy" : "Mis trabajos"}</h1>
+      <h1 className="text-2xl font-black text-white">{mode === "oficina" ? "Hoy" : "Mis trabajos"}</h1>
       {error && <p className="rounded-2xl bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p>}
 
       {mode === "oficina" && (

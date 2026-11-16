@@ -289,7 +289,7 @@ export default function OrdenPage() {
   return (
     <main className="min-h-screen app-bg mobile-nav-safe">
       <div className="mx-auto w-full max-w-3xl space-y-3 px-4 pb-24 pt-4">
-        <Link href="/ordenes" className="text-sm font-extrabold text-slate-500">← Trabajos</Link>
+        <Link href="/inicio" className="text-sm font-extrabold text-white/70">← Volver</Link>
 
         {/* Cabecera */}
         <section className="rounded-3xl bg-slate-900 p-4 text-white">
@@ -404,9 +404,9 @@ export default function OrdenPage() {
           {!budget.accepted && isOffice && (
             <>
               <CatalogPicker products={products} onPick={(p) => addLine({ id: `${Date.now()}`, concept: p.name, qty: 1, price: Number(p.price ?? 0), productId: p.id })} />
-              <div className="grid grid-cols-[1fr_100px_auto] gap-2">
-                <input className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="Otra cosa" value={freeConcept} onChange={(e) => setFreeConcept(e.target.value)} />
-                <input className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="€" inputMode="decimal" value={freePrice} onChange={(e) => setFreePrice(e.target.value)} />
+              <div className="grid grid-cols-[minmax(0,1fr)_72px_auto] gap-2">
+                <input className="min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="Otra cosa" value={freeConcept} onChange={(e) => setFreeConcept(e.target.value)} />
+                <input className="min-w-0 rounded-xl border border-slate-200 px-2 py-2 text-sm font-semibold" placeholder="€" inputMode="decimal" value={freePrice} onChange={(e) => setFreePrice(e.target.value)} />
                 <button type="button" disabled={!freeConcept.trim()} onClick={() => { addLine({ id: `${Date.now()}`, concept: freeConcept.trim(), qty: 1, price: Number(freePrice.replace(",", ".")) || 0, productId: null }); setFreeConcept(""); setFreePrice(""); }} className="btn-tap rounded-xl bg-slate-900 px-3 text-sm font-extrabold text-white disabled:opacity-40">Añadir</button>
               </div>
               {linesDirty && (
@@ -450,9 +450,9 @@ export default function OrdenPage() {
               {step !== "entregado" && isWorkshop && (
                 <>
                   <CatalogPicker products={products} onPick={(p) => run(() => addExtraWork(id, { productId: p.id }), "Añadido. Oficina lo consulta con el cliente.")} />
-                  <div className="grid grid-cols-[1fr_100px_auto] gap-2">
-                    <input className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="Qué más hace falta" value={extraText} onChange={(e) => setExtraText(e.target.value)} />
-                    <input className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="€" inputMode="decimal" value={extraPrice} onChange={(e) => setExtraPrice(e.target.value)} />
+                  <div className="grid grid-cols-[minmax(0,1fr)_72px_auto] gap-2">
+                    <input className="min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="Qué más hace falta" value={extraText} onChange={(e) => setExtraText(e.target.value)} />
+                    <input className="min-w-0 rounded-xl border border-slate-200 px-2 py-2 text-sm font-semibold" placeholder="€" inputMode="decimal" value={extraPrice} onChange={(e) => setExtraPrice(e.target.value)} />
                     <button type="button" disabled={!extraText.trim()} onClick={() => run(async () => { await addExtraWork(id, { description: extraText, amount: extraPrice }); setExtraText(""); setExtraPrice(""); }, "Añadido. Oficina lo consulta con el cliente.")} className="btn-tap rounded-xl bg-slate-900 px-3 text-sm font-extrabold text-white disabled:opacity-40">Añadir</button>
                   </div>
                 </>
