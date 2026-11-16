@@ -36,6 +36,17 @@ import {
   type WorkOrderNote as ApiWorkOrderNote,
   type WorkOrderTime as ApiWorkOrderTime,
 } from "../../core/ordersApi";
+import {
+  addPhoto as apiAddPhoto,
+  deletePhoto as apiDeletePhoto,
+  getBudget as apiGetBudget,
+  listPhotos as apiListPhotos,
+  saveBudget as apiSaveBudget,
+  AUTH_VIAS,
+  type AuthVia,
+  type OrdenBudget,
+} from "../../core/ordenApi";
+import OrdenReparacion from "./OrdenReparacion";
 
 type Photo = {
   id: string;
@@ -56,10 +67,11 @@ type BudgetLine = {
   price: number;
 };
 
-type Budget = {
-  status: "BORRADOR" | "ENVIADO" | "APROBADO" | "RECHAZADO";
-  lines: BudgetLine[];
-  updatedAt: string;
+type Budget = OrdenBudget;
+
+const EMPTY_BUDGET: Budget = {
+  status: "BORRADOR", lines: [], authorizedBy: null, authorizedVia: null, authorizedAt: null, recordedBy: null,
+  internalApprovedBy: null, internalApprovedAt: null, updatedAt: null, exists: false, extras: [],
 };
 
 type AuditEvent = ApiWorkOrderAuditEvent;
@@ -76,7 +88,7 @@ type TimelineItem = {
   createdAt: string;
 };
 
-type Tab = "fotos" | "material" | "notas" | "entrada" | "historial" | "mas";
+type Tab = "orden" | "fotos" | "material" | "notas" | "entrada" | "historial" | "mas";
 
 type Toast = { type: "success" | "error"; message: string } | null;
 
@@ -217,6 +229,8 @@ export default function DetalleOT() {
   const [editEndAt, setEditEndAt] = useState("");
   const [editTechnicianId, setEditTechnicianId] = useState("");
   const [technicianOptions, setTechnicianOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [approveForm, setApproveForm] = useState<{ by: string; via: AuthVia } | null>(null);
+  const budgetSaveTimer = useRef<number | null>(null);
 
   function showToast(type: NonNullable<Toast>["type"], message: string) {
     setToast({ type: type ?? "success", message });
@@ -280,6 +294,54 @@ export default function DetalleOT() {
     } catch { /* fallback */ }
   }
 
+  async function loadPhotosFromApi() {
+    try {
+      const rows = await apiListPhotos(id);
+      setPhotosMap((prev) => ({ ...prev, [id]: rows as Photo[] }));
+    } catch { /* sin conexión */ }
+  }
+
+  async function loadBudgetFromApi() {
+    try {
+      const b = await apiGetBudget(id);
+      setBudgetMap((prev) => ({ ...prev, [id]: b }));
+      return b;
+    } catch { return null; }
+  }
+
+  // Antes, fotos y presupuestos se guardaban solo en el navegador. Al abrir cualquier trabajo,
+  // se sube una vez al servidor todo lo que quede en este aparato (de todos los trabajos).
+  async function migrateLocalData() {
+    const localPhotos = safeParse<Record<string, Photo[]>>(localStorage.getItem(STORAGE_PHOTOS), {});
+    let uploaded = 0;
+    for (const [woId, list] of Object.entries(localPhotos)) {
+      let failed = 0;
+      for (const p of [...(list ?? [])].reverse()) {
+        try { await apiAddPhoto(woId, { tag: p.tag ?? "Avería", dataUrl: p.dataUrl, origin: p.origin, createdAt: p.createdAt }); uploaded += 1; }
+        catch { failed += 1; }
+      }
+      if (failed === 0) delete localPhotos[woId];
+    }
+    try { localStorage.setItem(STORAGE_PHOTOS, JSON.stringify(localPhotos)); } catch { /* ignore */ }
+    if (uploaded > 0) showToast("success", `Subidas ${uploaded} fotos que estaban solo en este aparato.`);
+
+    const localBudgets = safeParse<Record<string, { status?: string; lines?: BudgetLine[] }>>(localStorage.getItem(STORAGE_BUDGET), {});
+    for (const [woId, local] of Object.entries(localBudgets)) {
+      const lines = (local?.lines ?? []).filter((l) => l.concept?.trim());
+      try {
+        const server = await apiGetBudget(woId);
+        if (!server.exists && lines.length > 0) {
+          // Un "aprobado" antiguo no dice quién lo autorizó: se sube como enviado para volver a registrarlo.
+          const status = local.status === "APROBADO" ? "ENVIADO" : ((local.status as Budget["status"]) ?? "BORRADOR");
+          await apiSaveBudget(woId, { status, lines });
+          if (local.status === "APROBADO" && woId === id) showToast("error", "Presupuesto subido al servidor. Vuelve a marcarlo aprobado indicando quién lo autorizó.");
+        }
+        delete localBudgets[woId];
+      } catch { /* se reintenta la próxima vez */ }
+    }
+    try { localStorage.setItem(STORAGE_BUDGET, JSON.stringify(localBudgets)); } catch { /* ignore */ }
+  }
+
   async function loadProductsFromApi() {
     try {
       const rows = await listInventoryProducts();
@@ -304,21 +366,10 @@ export default function DetalleOT() {
     );
     setAuditMap(normalizedAudit);
 
-    const loadedBudget = safeParse<Record<string, Budget>>(localStorage.getItem(STORAGE_BUDGET), {});
-    setBudgetMap(loadedBudget);
-
-    const loadedPhotos = safeParse<Record<string, Photo[]>>(localStorage.getItem(STORAGE_PHOTOS), {});
-    const normalizedPhotos = Object.fromEntries(
-      Object.entries(loadedPhotos).map(([wid, photoList]) => [
-        wid,
-        (photoList ?? []).map((photo) => {
-          const s = photo as Partial<Photo>;
-          return { ...s, tag: s.tag ?? "Avería", actorRole: s.actorRole ?? null, actorName: s.actorName ?? null, origin: s.origin ?? "web" } as Photo;
-        }),
-      ]),
-    );
-    setPhotosMap(normalizedPhotos);
-
+    void migrateLocalData().finally(() => {
+      void loadPhotosFromApi();
+      void loadBudgetFromApi();
+    });
     void loadOrderFromApi();
     void loadAuditFromApi();
     void loadNotesFromApi();
@@ -347,7 +398,7 @@ export default function DetalleOT() {
   const ot = useMemo(() => items.find((x) => x.id === id), [items, id]);
   const notes = notesMap[id] ?? [];
   const audit = auditMap[id] ?? [];
-  const budget: Budget = budgetMap[id] ?? { status: "BORRADOR", lines: [], updatedAt: "" };
+  const budget: Budget = budgetMap[id] ?? EMPTY_BUDGET;
   const timeData = timeMap[id] ?? { totalSeconds: 0, running: false, startedAt: null, updatedAt: "", sessions: [] };
   const checklist = checklistMap[id] ?? { km: "", fuel: "1/2", damages: false, damagesText: "", hasKeys: true, hasDocs: true, hasTachoCard: false, tachoIssue: false, extra: "", updatedAt: "" };
   const photos = photosMap[id] ?? [];
@@ -422,15 +473,6 @@ export default function DetalleOT() {
     return timeData.totalSeconds + Math.max(0, Math.floor((Date.now() - new Date(timeData.startedAt).getTime()) / 1000));
   }
 
-  function savePhotos(nextMap: Record<string, Photo[]>) {
-    setPhotosMap(nextMap);
-    try {
-      localStorage.setItem(STORAGE_PHOTOS, JSON.stringify(nextMap));
-    } catch {
-      showToast("error", "No cabe más en el almacenamiento. Borra alguna foto antigua.");
-    }
-  }
-
   function stopMaterialScan() {
     if (materialScanTimerRef.current) { window.clearInterval(materialScanTimerRef.current); materialScanTimerRef.current = null; }
     if (materialStreamRef.current) { materialStreamRef.current.getTracks().forEach((t) => t.stop()); materialStreamRef.current = null; }
@@ -503,13 +545,16 @@ export default function DetalleOT() {
     });
   }
 
-  function saveBudget(nextMap: Record<string, Budget>) {
-    setBudgetMap(nextMap);
-    localStorage.setItem(STORAGE_BUDGET, JSON.stringify(nextMap));
-  }
-
+  // Las líneas se guardan en el servidor un momento después de dejar de escribir.
   function updateBudget(nextBudget: Budget) {
-    saveBudget({ ...budgetMap, [id]: { ...nextBudget, updatedAt: new Date().toISOString() } });
+    setBudgetMap((prev) => ({ ...prev, [id]: nextBudget }));
+    if (budgetSaveTimer.current) window.clearTimeout(budgetSaveTimer.current);
+    budgetSaveTimer.current = window.setTimeout(() => {
+      const lines = nextBudget.lines.filter((l) => l.concept.trim());
+      apiSaveBudget(id, { lines })
+        .then((saved) => { setBudgetMap((prev) => ({ ...prev, [id]: { ...saved, lines: nextBudget.lines } })); return loadAuditFromApi(); })
+        .catch((e) => showToast("error", e instanceof Error ? e.message : "No pude guardar el presupuesto."));
+    }, 900);
   }
 
   function budgetTotal(b: Budget) {
@@ -520,7 +565,6 @@ export default function DetalleOT() {
     if (!canEditBudget) { showToast("error", "No tienes permiso para modificar presupuestos."); return; }
     const ln: BudgetLine = { id: String(Date.now()), concept: "", qty: 1, price: 0 };
     updateBudget({ ...budget, lines: [ln, ...(budget.lines || [])] });
-    pushAudit("presupuesto", "Línea de presupuesto añadida");
   }
 
   function updateLine(lineId: string, patch: Partial<BudgetLine>) {
@@ -532,24 +576,23 @@ export default function DetalleOT() {
   function deleteLine(lineId: string) {
     if (!canEditBudget) { showToast("error", "No tienes permiso para modificar presupuestos."); return; }
     updateBudget({ ...budget, lines: (budget.lines || []).filter((l) => l.id !== lineId) });
-    pushAudit("presupuesto", "Línea de presupuesto eliminada");
   }
 
   function setBudgetStatus(status: Budget["status"]) {
     if (!canEditBudget) { showToast("error", "No tienes permiso para modificar presupuestos."); return; }
-    updateBudget({ ...budget, status });
-    const msg = status === "ENVIADO" ? "Presupuesto enviado" : status === "APROBADO" ? "Presupuesto aprobado" : status === "RECHAZADO" ? "Presupuesto rechazado" : "Presupuesto en borrador";
-    pushAudit("presupuesto", msg);
+    if (status === "APROBADO") { setApproveForm({ by: "", via: "Teléfono" }); return; }
+    void persistBudgetStatus({ status });
   }
 
-  function saveAudit(nextMap: Record<string, AuditEvent[]>) {
-    setAuditMap(nextMap);
-    localStorage.setItem(STORAGE_AUDIT, JSON.stringify(nextMap));
-  }
-
-  function pushAudit(type: AuditEvent["type"], message: string) {
-    const ev: AuditEvent = { id: `local-${Date.now()}`, type, message, actorRole: role as Role, actorName: activeUser?.name ?? "Usuario", origin: "local", reason: null, beforeData: null, afterData: null, createdAt: new Date().toISOString() };
-    saveAudit({ ...auditMap, [id]: [ev, ...(auditMap[id] ?? [])] });
+  async function persistBudgetStatus(input: { status: Budget["status"]; authorizedBy?: string; authorizedVia?: AuthVia }) {
+    if (budgetSaveTimer.current) window.clearTimeout(budgetSaveTimer.current);
+    try {
+      const saved = await apiSaveBudget(id, { ...input, lines: budget.lines.filter((l) => l.concept.trim()) });
+      setBudgetMap((prev) => ({ ...prev, [id]: saved }));
+      setApproveForm(null);
+      await loadAuditFromApi();
+      showToast("success", input.status === "APROBADO" ? "Autorización del cliente guardada." : "Presupuesto guardado.");
+    } catch (e) { showToast("error", e instanceof Error ? e.message : "No pude guardar el presupuesto."); }
   }
 
   async function startTimer() {
@@ -646,16 +689,21 @@ export default function DetalleOT() {
       const dataUrl = await compressImage(file, 1280, 0.72);
       const approxBytes = Math.round((dataUrl.length * 3) / 4);
       if (approxBytes > 1_200_000) { showToast("error", "La foto es muy grande. Prueba otra con menos resolución."); return; }
-      const newPhoto: Photo = { id: String(Date.now()), dataUrl, createdAt: new Date().toISOString(), tag, actorRole: role as Role, actorName: activeUser?.name ?? "Usuario", origin: "web" };
-      const nextMap = { ...photosMap, [id]: [newPhoto, ...(photosMap[id] ?? [])] };
-      savePhotos(nextMap);
-      showToast("success", "Foto añadida.");
+      await apiAddPhoto(id, { tag, dataUrl, origin: "web" });
+      await loadPhotosFromApi();
+      await loadAuditFromApi();
+      showToast("success", "Foto guardada.");
       setActiveTab("fotos");
-    } catch { showToast("error", "No pude procesar esa foto. Prueba otra."); }
+    } catch (e) { showToast("error", e instanceof Error ? e.message : "No pude guardar esa foto. Prueba otra."); }
   }
 
-  function deletePhoto(photoId: string) {
-    savePhotos({ ...photosMap, [id]: (photosMap[id] ?? []).filter((p) => p.id !== photoId) });
+  async function deletePhoto(photoId: string) {
+    if (!window.confirm("¿Borrar esta foto?")) return;
+    try {
+      await apiDeletePhoto(id, photoId);
+      await loadPhotosFromApi();
+      await loadAuditFromApi();
+    } catch (e) { showToast("error", e instanceof Error ? e.message : "No pude borrar la foto."); }
   }
 
   async function addNote() {
@@ -680,6 +728,7 @@ export default function DetalleOT() {
     : [];
 
   const TABS: Array<{ key: Tab; label: string; count?: number }> = [
+    { key: "orden", label: "Orden de reparación" },
     { key: "fotos", label: "Fotos", count: photos.length > 0 ? photos.length : undefined },
     { key: "material", label: "Material" },
     { key: "notas", label: "Notas", count: notes.length > 0 ? notes.length : undefined },
@@ -993,6 +1042,22 @@ export default function DetalleOT() {
               ))}
             </div>
 
+            {/* ── TAB: ORDEN DE REPARACIÓN ── */}
+            {activeTab === "orden" && (
+              <OrdenReparacion
+                id={id}
+                ot={ot}
+                role={role as Role}
+                checklist={checklist}
+                budget={budget}
+                photosCount={photos.length}
+                onBudgetChange={(b) => setBudgetMap((prev) => ({ ...prev, [id]: b }))}
+                onSaved={() => { void loadAuditFromApi(); }}
+                onError={(message) => showToast("error", message)}
+                onGoTab={(tab) => setActiveTab(tab)}
+              />
+            )}
+
             {/* ── TAB: FOTOS ── */}
             {activeTab === "fotos" && (
               <section className="mt-3 rounded-3xl border-2 border-slate-200 bg-white p-4">
@@ -1027,7 +1092,7 @@ export default function DetalleOT() {
                     ))}
                   </div>
                 )}
-                <p className="mt-3 text-[11px] font-semibold text-slate-400 text-center">Las fotos se guardan en este dispositivo.</p>
+                <p className="mt-3 text-[11px] font-semibold text-slate-400 text-center">Las fotos se guardan en el servidor y las ve todo el taller.</p>
               </section>
             )}
 
@@ -1253,6 +1318,9 @@ export default function DetalleOT() {
                     <div>
                       <p className="text-2xl font-black text-slate-900">{budgetTotal(budget).toFixed(2)} EUR</p>
                       <p className="text-xs font-semibold text-slate-500">Estado: {budget.status}</p>
+                      {budget.status === "APROBADO" && budget.authorizedBy && (
+                        <p className="text-xs font-semibold text-emerald-700">Autorizado por {budget.authorizedBy} · {budget.authorizedVia} · {budget.authorizedAt ? new Date(budget.authorizedAt).toLocaleString("es-ES") : ""}</p>
+                      )}
                     </div>
                     {canEditBudget && (
                       <select
@@ -1267,6 +1335,21 @@ export default function DetalleOT() {
                       </select>
                     )}
                   </div>
+                  {approveForm && (
+                    <div className="mb-3 rounded-2xl border-2 border-emerald-200 bg-emerald-50 p-3 space-y-2">
+                      <p className="text-sm font-extrabold text-emerald-900">¿Quién del cliente lo autoriza?</p>
+                      <input className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold" placeholder="Nombre de quien autoriza" value={approveForm.by} onChange={(e) => setApproveForm({ ...approveForm, by: e.target.value })} />
+                      <div className="flex flex-wrap gap-2">
+                        {AUTH_VIAS.map((v) => (
+                          <button key={v} onClick={() => setApproveForm({ ...approveForm, via: v })} className={`btn-tap rounded-full px-3 py-1.5 text-xs font-extrabold ${approveForm.via === v ? "bg-emerald-700 text-white" : "border border-slate-200 bg-white text-slate-700"}`}>{v}</button>
+                        ))}
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => void persistBudgetStatus({ status: "APROBADO", authorizedBy: approveForm.by, authorizedVia: approveForm.via })} className="btn-tap flex-1 rounded-xl bg-emerald-700 px-3 py-2 text-sm font-extrabold text-white">Guardar autorización</button>
+                        <button onClick={() => setApproveForm(null)} className="btn-tap rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-extrabold text-slate-700">Cancelar</button>
+                      </div>
+                    </div>
+                  )}
                   {canEditBudget && (
                     <button onClick={addBudgetLine} className="btn-tap w-full rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 text-sm font-extrabold text-slate-800">
                       + Añadir línea

@@ -274,7 +274,7 @@ function humanizeApiMessage(message: string): string {
   return message;
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit, triedRefresh = false): Promise<T> {
+export async function apiFetch<T>(path: string, init?: RequestInit, triedRefresh = false): Promise<T> {
   const token = getAccessToken();
   let res: Response;
   try {
@@ -312,7 +312,7 @@ async function apiFetch<T>(path: string, init?: RequestInit, triedRefresh = fals
 
 type ApiWrapped<T> = { statusCode: number; data: T; error?: string | null };
 
-function unwrap<T>(payload: T | ApiWrapped<T>): T {
+export function unwrap<T>(payload: T | ApiWrapped<T>): T {
   if (
     typeof payload === "object" &&
     payload !== null &&

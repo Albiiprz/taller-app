@@ -1,6 +1,7 @@
 'use client';
 
 import Link from "next/link";
+import TachoRemindersCard from "../components/TachoRemindersCard";
 import { useEffect, useMemo, useState } from "react";
 import MobileNav from "../components/MobileNav";
 import { Role, useSession } from "../components/useSession";
@@ -544,6 +545,8 @@ export default function InicioPage() {
 
       {/* ── CONTENIDO ── */}
       <div className="mx-auto w-full max-w-6xl space-y-5 px-4 pt-5">
+
+        <TachoRemindersCard role={activeRole} />
 
         {pendingsError && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">

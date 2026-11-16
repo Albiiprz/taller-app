@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import MobileNav from "../components/MobileNav";
+import TachoRemindersCard from "../components/TachoRemindersCard";
 import { Icon } from "../components/ui/Icon";
 import { listInventoryProducts, listWorkOrders, type InventoryProduct } from "../core/ordersApi";
 import type { OtItem } from "../core/workflow";
@@ -126,6 +127,10 @@ export default function AvisosPage() {
           </h1>
         </div>
       </section>
+
+      <div className="mx-auto mt-4 w-full max-w-5xl">
+        <TachoRemindersCard role={activeRole} />
+      </div>
 
       {error && (
         <section className="mx-auto mt-4 w-full max-w-5xl error-state">
