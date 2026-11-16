@@ -86,9 +86,10 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
   }, [orders, today]);
 
   const found = useMemo(() => {
-    const t = q.trim().toLowerCase().replace(/\s|-/g, "");
+    const norm = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s|-/g, "");
+    const t = norm(q.trim());
     if (t.length < 3) return [];
-    return orders.filter((o) => `${o.plate} ${o.clientName ?? ""}`.toLowerCase().replace(/\s|-/g, "").includes(t)).slice(0, 8);
+    return orders.filter((o) => norm(`${o.plate} ${o.clientName ?? ""}`).includes(t)).slice(0, 8);
   }, [q, orders]);
 
   const lowStock = products.filter((p) => p.kind !== "servicio" && p.minStock > 0 && p.stock <= p.minStock);

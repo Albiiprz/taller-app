@@ -20,7 +20,7 @@ type MobileSection =
 
 type DesktopSection =
   | "inicio" | "taller" | "ordenes" | "calendario"
-  | "inventario" | "avisos" | "perfil" | "usuarios";
+  | "inventario" | "avisos" | "perfil" | "usuarios" | "clientes" | "exportar";
 
 type NavIcon =
   | "home" | "workshop" | "bell" | "profile"
@@ -73,6 +73,8 @@ function getActiveSection(pathname: string): MobileSection {
 
 function resolveDesktopSection(pathname: string): DesktopSection {
   if (pathname === "/perfil") return "perfil";
+  if (pathname.startsWith("/clientes")) return "clientes";
+  if (pathname.startsWith("/exportar")) return "exportar";
   if (pathname.startsWith("/ajustes/usuarios") || pathname === "/usuarios") return "usuarios";
   if (pathname.startsWith("/ajustes")) return "perfil";
   if (pathname === "/avisos") return "avisos";
@@ -92,8 +94,8 @@ const DESKTOP_MAIN_ITEMS: Array<{
   { href: "/tecnico/simple",   label: "Mis trabajos", key: "tecnico_simple", section: "taller"     },
   { href: "/ordenes",          label: "Trabajos",     key: "ordenes",        section: "ordenes"    },
   { href: "/inventario",       label: "Inventario",   key: "inventario",     section: "inventario" },
-  { href: "/clientes",         label: "Clientes",     key: "clientes",       section: "inicio"     },
-  { href: "/exportar",         label: "Exportar",     key: "exportar",       section: "inicio"     },
+  { href: "/clientes",         label: "Clientes",     key: "clientes",       section: "clientes"   },
+  { href: "/exportar",         label: "Exportar",     key: "exportar",       section: "exportar"   },
   { href: "/ajustes/usuarios", label: "Usuarios",     key: "usuarios",       section: "usuarios"   },
 ];
 

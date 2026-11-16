@@ -69,6 +69,9 @@ function waLink(phone: string | null | undefined, text: string) {
   const full = digits.length === 9 ? `34${digits}` : digits;
   return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
 }
+function plain(v: string) {
+  return v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
 function safeParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
   try { return JSON.parse(raw) as T; } catch { return fallback; }
@@ -192,9 +195,9 @@ function SignaturePad({ text, defaultName, onSave, onCancel }: {
 function CatalogPicker({ products, onPick }: { products: Product[]; onPick: (p: Product) => void }) {
   const [q, setQ] = useState("");
   const found = useMemo(() => {
-    const t = q.trim().toLowerCase();
+    const t = plain(q.trim());
     if (t.length < 2) return [];
-    return products.filter((p) => `${p.id} ${p.name} ${p.barcode ?? ""}`.toLowerCase().includes(t)).slice(0, 6);
+    return products.filter((p) => plain(`${p.id} ${p.name} ${p.barcode ?? ""}`).includes(t)).slice(0, 6);
   }, [q, products]);
   return (
     <div className="space-y-2">
