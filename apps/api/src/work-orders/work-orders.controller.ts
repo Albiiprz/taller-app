@@ -36,6 +36,12 @@ export class WorkOrdersController {
     };
   }
 
+  /** Todos los roles del usuario (un usuario puede tener varios). */
+  private rolesFromReq(req: Request): string[] {
+    const user = (req as Request & { user?: { role?: string; roles?: string[] } }).user;
+    return [...(Array.isArray(user?.roles) ? user.roles : []), ...(user?.role ? [user.role] : [])];
+  }
+
   @Get()
   list(@Query('status') status?: string) {
     return this.service.list(status);
@@ -101,26 +107,32 @@ export class WorkOrdersController {
 
   @Post('/inventory/products')
   createProduct(@Body() dto: CreateProductDto, @Req() req: Request) {
-    const actor = this.actorFromReq(req);
-    return this.service.createProduct(dto, actor.actorRole);
+    return this.service.createProduct(dto, this.rolesFromReq(req));
+  }
+
+  @Post('/inventory/import')
+  importProducts(@Body() body: { csv?: string }, @Req() req: Request) {
+    return this.service.importProducts(body?.csv, this.rolesFromReq(req), this.actorFromReq(req).actorName);
   }
 
   @Patch('/inventory/products/:id')
   updateProduct(@Param('id') id: string, @Body() dto: UpdateProductDto, @Req() req: Request) {
-    const actor = this.actorFromReq(req);
-    return this.service.updateProduct(id, dto, actor.actorRole);
+    return this.service.updateProduct(id, dto, this.rolesFromReq(req));
   }
 
   @Delete('/inventory/products/:id')
   deleteProduct(@Param('id') id: string, @Req() req: Request) {
-    const actor = this.actorFromReq(req);
-    return this.service.deleteProduct(id, actor.actorRole);
+    return this.service.deleteProduct(id, this.rolesFromReq(req));
   }
 
   @Post('/inventory/products/:id/adjust')
   adjustStock(@Param('id') id: string, @Body() dto: AdjustStockDto, @Req() req: Request) {
-    const actor = this.actorFromReq(req);
-    return this.service.adjustStock(id, dto, actor.actorRole, actor.actorName);
+    return this.service.adjustStock(id, dto, this.rolesFromReq(req), this.actorFromReq(req).actorName);
+  }
+
+  @Post('/inventory/products/:id/recount')
+  recountStock(@Param('id') id: string, @Body() body: { quantity?: number }, @Req() req: Request) {
+    return this.service.recountStock(id, body?.quantity, this.rolesFromReq(req), this.actorFromReq(req).actorName);
   }
 
   @Get('/inventory/moves')

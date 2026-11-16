@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { CreateWorkOrderNoteDto } from './dto/create-work-order-note.dto';
@@ -31,6 +31,7 @@ import {
   type WorkOrderTimeRow,
   type WorkOrderTimeSessionResponse,
   type WorkOrderTimeSessionRow,
+  type ProductKind,
   type ProductResponse,
   type ProductRow,
   type InventoryMoveResponse,
@@ -466,13 +467,15 @@ export class WorkOrdersService {
     return this.toProductResponse(row);
   }
 
-  async createProduct(dto: CreateProductDto, actorRole?: string): Promise<ProductResponse> {
-    this.assertInventoryPermission(actorRole);
+  async createProduct(dto: CreateProductDto, actorRoles?: string[]): Promise<ProductResponse> {
+    this.assertInventoryPermission(actorRoles);
 
     const id = dto.id?.trim().toUpperCase();
     const name = dto.name?.trim();
-    const stock = Number(dto.stock ?? 0);
-    const minStock = Number(dto.minStock ?? 0);
+    const kind = this.normalizeKind(dto.kind);
+    const price = this.normalizePrice(dto.price);
+    const stock = kind === 'servicio' ? 0 : Number(dto.stock ?? 0);
+    const minStock = kind === 'servicio' ? 0 : Number(dto.minStock ?? 0);
     const unit = this.normalizeUnit(dto.unit);
     const description = (dto.description ?? '').trim();
     const location = (dto.location ?? '').trim();
@@ -488,17 +491,17 @@ export class WorkOrdersService {
     if (barcode) await this.assertBarcodeAvailable(barcode);
 
     const inserted = await this.db.query<ProductRow>(
-      `INSERT INTO products (id, name, description, stock, min_stock, unit, location, barcode, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+      `INSERT INTO products (id, name, description, stock, min_stock, unit, location, barcode, price, kind, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
        RETURNING *`,
-      [id, name, description, stock, minStock, unit, location, barcode],
+      [id, name, description, stock, minStock, unit, location, barcode, price, kind],
     );
 
     return this.toProductResponse(inserted.rows[0]);
   }
 
-  async updateProduct(id: string, dto: UpdateProductDto, actorRole?: string): Promise<ProductResponse> {
-    this.assertInventoryPermission(actorRole);
+  async updateProduct(id: string, dto: UpdateProductDto, actorRoles?: string[]): Promise<ProductResponse> {
+    this.assertInventoryPermission(actorRoles);
     const pid = id?.trim().toUpperCase();
     if (!pid) throw new BadRequestException('id inválido');
 
@@ -508,8 +511,11 @@ export class WorkOrdersService {
 
     const nextName = dto.name?.trim() ?? current.name;
     const nextDescription = dto.description?.trim() ?? current.description;
-    const nextMinStock =
-      dto.minStock === undefined ? current.min_stock : Number(dto.minStock);
+    const nextKind = dto.kind === undefined ? this.normalizeKind(current.kind) : this.normalizeKind(dto.kind);
+    const nextPrice = dto.price === undefined ? current.price : this.normalizePrice(dto.price);
+    const nextMinStock = nextKind === 'servicio'
+      ? 0
+      : dto.minStock === undefined ? current.min_stock : Number(dto.minStock);
     const nextUnit = dto.unit === undefined ? current.unit : this.normalizeUnit(dto.unit);
     const nextLocation = dto.location?.trim() ?? current.location;
     const nextBarcode = dto.barcode === undefined
@@ -533,26 +539,32 @@ export class WorkOrdersService {
 
     const updated = await this.db.query<ProductRow>(
       `UPDATE products
-       SET name = $2, description = $3, min_stock = $4, unit = $5, location = $6, barcode = $7, updated_at = NOW()
+       SET name = $2, description = $3, min_stock = $4, unit = $5, location = $6, barcode = $7,
+           price = $8, kind = $9, updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
-      [pid, nextName, nextDescription, nextMinStock, nextUnit, nextLocation, nextBarcode],
+      [pid, nextName, nextDescription, nextMinStock, nextUnit, nextLocation, nextBarcode, nextPrice, nextKind],
     );
 
     return this.toProductResponse(updated.rows[0]);
   }
 
-  async deleteProduct(id: string, actorRole?: string): Promise<{ deleted: true }> {
-    this.assertInventoryPermission(actorRole);
+  async deleteProduct(id: string, actorRoles?: string[]): Promise<{ deleted: true }> {
+    this.assertInventoryPermission(actorRoles);
     const pid = id?.trim().toUpperCase();
     if (!pid) throw new BadRequestException('id inválido');
+    const used = await this.db.query('SELECT 1 FROM stock_moves WHERE product_id = $1 LIMIT 1', [pid]);
+    if (used.rows[0]) {
+      throw new BadRequestException('No se puede borrar: ya tiene movimientos. Ponle el stock a 0 si no lo usáis.');
+    }
     const res = await this.db.query('DELETE FROM products WHERE id = $1 RETURNING id', [pid]);
     if (!res.rows[0]) throw new NotFoundException(`Producto no encontrado: ${pid}`);
     return { deleted: true };
   }
 
-  async adjustStock(id: string, dto: AdjustStockDto, actorRole?: string, actorName?: string): Promise<{ product: ProductResponse; move: StockMoveResponse }> {
-    this.assertInventoryPermission(actorRole);
+  async adjustStock(id: string, dto: AdjustStockDto, actorRoles?: string[], actorName?: string): Promise<{ product: ProductResponse; move: StockMoveResponse }> {
+    this.assertInventoryPermission(actorRoles);
+    const actorRole = actorRoles?.find((r) => isAppRole(r));
 
     const pid = id?.trim().toUpperCase();
     const delta = Number(dto.delta);
@@ -585,12 +597,160 @@ export class WorkOrdersService {
     };
   }
 
+  /** Recuento: se pone la cantidad contada y se apunta la diferencia como movimiento 'recuento'. */
+  async recountStock(
+    id: string,
+    quantity: unknown,
+    actorRoles?: string[],
+    actorName?: string,
+  ): Promise<{ product: ProductResponse; difference: number }> {
+    this.assertInventoryPermission(actorRoles);
+    const pid = id?.trim().toUpperCase();
+    const qty = Number(quantity);
+    if (!pid) throw new BadRequestException('id inválido');
+    if (!Number.isInteger(qty) || qty < 0) throw new BadRequestException('Pon cuántas unidades hay (0 o más)');
+
+    const current = await this.db.query<ProductRow>('SELECT * FROM products WHERE id = $1', [pid]);
+    if (!current.rows[0]) throw new NotFoundException(`Producto no encontrado: ${pid}`);
+    if (current.rows[0].kind === 'servicio') throw new BadRequestException('Un servicio no lleva stock');
+
+    // Una sola sentencia: bloquea la fila, guarda la cantidad y apunta la diferencia.
+    const res = await this.db.query<ProductRow & { old_stock: number }>(
+      `WITH cur AS (SELECT id, stock AS old_stock FROM products WHERE id = $1 FOR UPDATE),
+       upd AS (
+         UPDATE products p SET stock = $2::int, updated_at = NOW()
+         FROM cur WHERE p.id = cur.id
+         RETURNING p.*, cur.old_stock
+       ),
+       mv AS (
+         INSERT INTO stock_moves (product_id, qty, reason, label, work_order_id, actor_role, actor_name, origin)
+         SELECT id, $2::int - old_stock, 'recuento', 'Recuento: había ' || old_stock || ', hay ' || $2::int,
+                NULL, $3, $4, 'web'
+         FROM upd WHERE $2::int <> old_stock
+         RETURNING id
+       )
+       SELECT * FROM upd`,
+      [pid, qty, actorRoles?.find((r) => isAppRole(r)) ?? null, actorName ?? null],
+    );
+    const row = res.rows[0];
+    return { product: this.toProductResponse(row), difference: qty - row.old_stock };
+  }
+
+  /**
+   * Carga de lista (CSV exportado de Excel). Columnas por cabecera: código, nombre, precio,
+   * stock, mínimo, tipo, código de barras. Separador ; o , y coma decimal española.
+   * Busca por código: si existe lo actualiza (las celdas vacías no borran nada), si no lo crea.
+   */
+  async importProducts(
+    csv: unknown,
+    actorRoles?: string[],
+    actorName?: string,
+  ): Promise<ImportResult> {
+    this.assertInventoryPermission(actorRoles);
+    const actorRole = actorRoles?.find((r) => isAppRole(r)) ?? null;
+    if (typeof csv !== 'string' || !csv.trim()) throw new BadRequestException('El archivo está vacío');
+
+    const rows = parseCsv(csv.replace(/^\uFEFF/, ''));
+    const headerIdx = rows.findIndex((r) => r.some((c) => c.trim()));
+    if (headerIdx < 0) throw new BadRequestException('El archivo está vacío');
+    const columns = rows[headerIdx].map((h) => IMPORT_HEADERS[normalizeHeader(h)] ?? null);
+    if (!columns.includes('id')) {
+      throw new BadRequestException('Falta la columna «código» en la primera fila');
+    }
+    if (rows.length - headerIdx - 1 > 5000) throw new BadRequestException('Máximo 5000 líneas por carga');
+
+    const result: ImportResult = { created: 0, updated: 0, failed: 0, lines: [] };
+    for (let i = headerIdx + 1; i < rows.length; i += 1) {
+      const cells = rows[i];
+      if (!cells.some((c) => c.trim())) continue;
+      const lineNo = i + 1;
+      const get = (key: ImportColumn): string | undefined => {
+        const idx = columns.indexOf(key);
+        if (idx < 0) return undefined;
+        const v = (cells[idx] ?? '').trim();
+        return v === '' ? undefined : v;
+      };
+      const code = (get('id') ?? '').toUpperCase();
+      try {
+        if (!code) throw new BadRequestException('Falta el código');
+        if (code.length > 60) throw new BadRequestException('Código demasiado largo');
+        const name = get('name');
+        const priceRaw = get('price');
+        const price = priceRaw === undefined ? undefined : parseDecimal(priceRaw, 'precio');
+        const stockRaw = get('stock');
+        const stock = stockRaw === undefined ? undefined : parseWhole(stockRaw, 'stock');
+        const minRaw = get('minStock');
+        const minStock = minRaw === undefined ? undefined : parseWhole(minRaw, 'mínimo');
+        const kindRaw = get('kind');
+        const kind = kindRaw === undefined ? undefined : this.normalizeKind(kindRaw);
+        const barcodeRaw = get('barcode');
+        const barcode = barcodeRaw === undefined ? undefined : this.normalizeBarcode(barcodeRaw);
+        if (barcode) {
+          const taken = await this.db.query<{ id: string }>(
+            'SELECT id FROM products WHERE barcode = $1 AND id <> $2',
+            [barcode, code],
+          );
+          if (taken.rows[0]) throw new BadRequestException(`El código de barras ya es de ${taken.rows[0].id}`);
+        }
+
+        const existing = (await this.db.query<ProductRow>('SELECT * FROM products WHERE id = $1', [code])).rows[0];
+        if (!existing) {
+          if (!name) throw new BadRequestException('Falta el nombre');
+          const k = kind ?? 'pieza';
+          await this.db.query(
+            `INSERT INTO products (id, name, stock, min_stock, unit, barcode, price, kind, updated_at)
+             VALUES ($1, $2, $3, $4, 'ud', $5, $6, $7, NOW())`,
+            [code, name, k === 'servicio' ? 0 : stock ?? 0, k === 'servicio' ? 0 : minStock ?? 0, barcode ?? null, price ?? null, k],
+          );
+          result.created += 1;
+          result.lines.push({ line: lineNo, code, status: 'creado', message: name });
+          continue;
+        }
+
+        const k = kind ?? this.normalizeKind(existing.kind);
+        const nextStock = k === 'servicio' ? existing.stock : stock ?? existing.stock;
+        await this.db.query(
+          `UPDATE products SET name = $2, price = $3, min_stock = $4, kind = $5, barcode = $6, stock = $7, updated_at = NOW()
+           WHERE id = $1`,
+          [
+            code,
+            name ?? existing.name,
+            price === undefined ? existing.price : price,
+            k === 'servicio' ? 0 : minStock ?? existing.min_stock,
+            k,
+            barcode === undefined ? existing.barcode : barcode,
+            nextStock,
+          ],
+        );
+        if (nextStock !== existing.stock) {
+          await this.db.query(
+            `INSERT INTO stock_moves (product_id, qty, reason, label, work_order_id, actor_role, actor_name, origin)
+             VALUES ($1, $2, 'carga', $3, NULL, $4, $5, 'web')`,
+            [code, nextStock - existing.stock, `Carga de lista: había ${existing.stock}, hay ${nextStock}`, actorRole, actorName ?? null],
+          );
+        }
+        result.updated += 1;
+        result.lines.push({ line: lineNo, code, status: 'actualizado', message: name ?? existing.name });
+      } catch (e) {
+        result.failed += 1;
+        result.lines.push({
+          line: lineNo,
+          code,
+          status: 'error',
+          message: e instanceof BadRequestException ? e.message : 'No se pudo guardar',
+        });
+      }
+    }
+    return result;
+  }
+
   async listInventoryMoves(limit = 25): Promise<InventoryMoveResponse[]> {
     const safeLimit = Math.min(Math.max(Number(limit) || 25, 1), 100);
     const res = await this.db.query<StockMoveWithProductRow>(
-      `SELECT m.*, p.name as product_name, p.unit as product_unit
+      `SELECT m.*, p.name as product_name, p.unit as product_unit, w.plate as work_order_plate
        FROM stock_moves m
        INNER JOIN products p ON p.id = m.product_id
+       LEFT JOIN work_orders w ON w.id = m.work_order_id
        ORDER BY m.created_at DESC
        LIMIT $1`,
       [safeLimit],
@@ -680,11 +840,23 @@ export class WorkOrdersService {
     return isAppRole(raw) ? raw : null;
   }
 
-  private assertInventoryPermission(rawRole?: string) {
-    const role = this.parseActorRole(rawRole);
-    if (role !== 'Inventario' && role !== 'Administración') {
-      throw new BadRequestException('Solo Inventario o Administración pueden gestionar productos');
+  private assertInventoryPermission(roles?: string[]) {
+    const allowed = ['Administración', 'Oficina', 'Inventario'];
+    if (!roles?.some((r) => allowed.includes(r))) {
+      throw new ForbiddenException('Solo Administración, Oficina o Inventario pueden cambiar el inventario');
     }
+  }
+
+  private normalizeKind(raw?: string | null): ProductKind {
+    const v = (raw ?? '').trim().toLowerCase();
+    if (!v || v.startsWith('piez') || v.startsWith('repuest') || v.startsWith('material')) return 'pieza';
+    if (v.startsWith('serv') || v.startsWith('mano')) return 'servicio';
+    throw new BadRequestException(`Tipo «${raw}» no válido: pon pieza o servicio`);
+  }
+
+  private normalizePrice(raw?: number | string | null): string | null {
+    if (raw === undefined || raw === null || raw === '') return null;
+    return parseDecimal(String(raw), 'precio').toFixed(2);
   }
 
   private normalizeUnit(raw?: string): string {
@@ -892,6 +1064,8 @@ export class WorkOrdersService {
       unit: row.unit,
       location: row.location ?? '',
       barcode: row.barcode,
+      price: row.price === null || row.price === undefined ? null : Number(row.price),
+      kind: row.kind === 'servicio' ? 'servicio' : 'pieza',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -922,8 +1096,109 @@ export class WorkOrdersService {
       reason: row.reason,
       label: row.label,
       workOrderId: row.work_order_id ? String(row.work_order_id) : null,
+      workOrderPlate: row.work_order_plate ?? null,
+      actorName: row.actor_name,
       origin: row.origin,
       createdAt: row.created_at,
     };
   }
+}
+
+type ImportColumn = 'id' | 'name' | 'price' | 'stock' | 'minStock' | 'kind' | 'barcode';
+
+export type ImportResult = {
+  created: number;
+  updated: number;
+  failed: number;
+  lines: { line: number; code: string; status: 'creado' | 'actualizado' | 'error'; message: string }[];
+};
+
+const IMPORT_HEADERS: Record<string, ImportColumn> = {
+  codigo: 'id',
+  cod: 'id',
+  ref: 'id',
+  referencia: 'id',
+  sku: 'id',
+  nombre: 'name',
+  descripcion: 'name',
+  articulo: 'name',
+  precio: 'price',
+  pvp: 'price',
+  'precio sin iva': 'price',
+  tarifa: 'price',
+  stock: 'stock',
+  cantidad: 'stock',
+  existencias: 'stock',
+  minimo: 'minStock',
+  'stock minimo': 'minStock',
+  min: 'minStock',
+  tipo: 'kind',
+  'codigo de barras': 'barcode',
+  'codigo barras': 'barcode',
+  ean: 'barcode',
+  barcode: 'barcode',
+};
+
+function normalizeHeader(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** CSV con comillas. Detecta el separador (; , o tabulador) mirando la primera línea. */
+function parseCsv(text: string): string[][] {
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? '';
+  const count = (ch: string) => firstLine.split(ch).length - 1;
+  const sep = count(';') >= count(',') && count(';') >= count('\t') ? ';' : count('\t') > count(',') ? '\t' : ',';
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && cell === '') quoted = true;
+    else if (ch === sep) {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else cell += ch;
+  }
+  if (cell !== '' || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** «12,50», «1.234,56», «12.5», «12,50 €» → número. */
+function parseDecimal(raw: string, field: string): number {
+  let v = raw.replace(/[€\s]/g, '');
+  if (v.includes(',') && v.includes('.')) v = v.replace(/\./g, '').replace(',', '.');
+  else v = v.replace(',', '.');
+  const n = Number(v);
+  if (!/^-?\d+(\.\d+)?$/.test(v) || !Number.isFinite(n) || n < 0 || n >= 100000000) {
+    throw new BadRequestException(`${field} «${raw}» no es un número válido`);
+  }
+  return Math.round(n * 100) / 100;
+}
+
+function parseWhole(raw: string, field: string): number {
+  const n = parseDecimal(raw, field);
+  if (!Number.isInteger(n)) throw new BadRequestException(`${field} «${raw}» debe ser un número entero`);
+  return n;
 }

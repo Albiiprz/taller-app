@@ -116,6 +116,10 @@ type ApiInventoryProduct = {
   unit: "ud" | "l" | "m";
   location: string;
   barcode: string | null;
+  /** Precio de venta sin IVA (tarifa). null = sin precio. */
+  price: number | null;
+  /** 'pieza' lleva stock; 'servicio' (mano de obra) solo precio. */
+  kind: "pieza" | "servicio";
   createdAt: string;
   updatedAt: string;
 };
@@ -145,6 +149,8 @@ type ApiInventoryMove = {
   reason: string;
   label: string;
   workOrderId: string | null;
+  workOrderPlate: string | null;
+  actorName: string | null;
   origin: string;
   createdAt: string;
 };
@@ -200,6 +206,10 @@ export type InventoryProduct = {
   unit: "ud" | "l" | "m";
   location: string;
   barcode: string | null;
+  /** Precio de venta sin IVA (tarifa). null = sin precio. */
+  price: number | null;
+  /** 'pieza' lleva stock; 'servicio' (mano de obra) solo precio. */
+  kind: "pieza" | "servicio";
   createdAt: string;
   updatedAt: string;
 };
@@ -213,6 +223,8 @@ export type InventoryMove = {
   reason: string;
   label: string;
   workOrderId: string | null;
+  workOrderPlate: string | null;
+  actorName: string | null;
   origin: string;
   createdAt: string;
 };
@@ -590,6 +602,8 @@ export async function createInventoryProduct(input: {
   unit?: "ud" | "l" | "m";
   location?: string;
   barcode?: string;
+  price?: number | null;
+  kind?: "pieza" | "servicio";
 }): Promise<InventoryProduct> {
   const raw = await apiFetch<ApiInventoryProduct | ApiWrapped<ApiInventoryProduct>>("/work-orders/inventory/products", {
     method: "POST",
@@ -606,6 +620,8 @@ export async function updateInventoryProduct(input: {
   unit?: "ud" | "l" | "m";
   location?: string;
   barcode?: string;
+  price?: number | null;
+  kind?: "pieza" | "servicio";
 }): Promise<InventoryProduct> {
   const raw = await apiFetch<ApiInventoryProduct | ApiWrapped<ApiInventoryProduct>>(
     `/work-orders/inventory/products/${encodeURIComponent(input.id)}`,
@@ -618,6 +634,8 @@ export async function updateInventoryProduct(input: {
       unit: input.unit,
       location: input.location,
       barcode: input.barcode,
+      price: input.price,
+      kind: input.kind,
     }),
   });
   return unwrap(raw);
@@ -647,6 +665,30 @@ export async function adjustInventoryStock(input: {
   return {
     product: res.product,
   };
+}
+
+/** Pone la cantidad contada; la API apunta la diferencia como movimiento «recuento». */
+export async function recountInventoryStock(id: string, quantity: number): Promise<{ product: InventoryProduct; difference: number }> {
+  const raw = await apiFetch<{ product: ApiInventoryProduct; difference: number } | ApiWrapped<{ product: ApiInventoryProduct; difference: number }>>(
+    `/work-orders/inventory/products/${encodeURIComponent(id)}/recount`,
+    { method: "POST", body: JSON.stringify({ quantity }) },
+  );
+  return unwrap(raw);
+}
+
+export type InventoryImportResult = {
+  created: number;
+  updated: number;
+  failed: number;
+  lines: { line: number; code: string; status: "creado" | "actualizado" | "error"; message: string }[];
+};
+
+export async function importInventoryCsv(csv: string): Promise<InventoryImportResult> {
+  const raw = await apiFetch<InventoryImportResult | ApiWrapped<InventoryImportResult>>("/work-orders/inventory/import", {
+    method: "POST",
+    body: JSON.stringify({ csv }),
+  });
+  return unwrap(raw);
 }
 
 export type AvailabilityTechnicianDay = {

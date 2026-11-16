@@ -168,6 +168,8 @@ export type ProductRow = {
   unit: string;
   location: string;
   barcode: string | null;
+  price: string | null;
+  kind: string;
   created_at: string;
   updated_at: string;
 };
@@ -181,9 +183,15 @@ export type ProductResponse = {
   unit: string;
   location: string;
   barcode: string | null;
+  /** Precio de venta sin IVA (tarifa). null = sin precio. */
+  price: number | null;
+  /** 'pieza' lleva stock; 'servicio' (mano de obra) no. */
+  kind: ProductKind;
   createdAt: string;
   updatedAt: string;
 };
+
+export type ProductKind = 'pieza' | 'servicio';
 
 export type StockMoveRow = {
   id: number;
@@ -214,6 +222,7 @@ export type StockMoveResponse = {
 export type StockMoveWithProductRow = StockMoveRow & {
   product_name: string;
   product_unit: string;
+  work_order_plate: string | null;
 };
 
 export type InventoryMoveResponse = {
@@ -225,6 +234,8 @@ export type InventoryMoveResponse = {
   reason: string;
   label: string;
   workOrderId: string | null;
+  workOrderPlate: string | null;
+  actorName: string | null;
   origin: string;
   createdAt: string;
 };
