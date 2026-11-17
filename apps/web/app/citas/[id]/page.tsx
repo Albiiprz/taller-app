@@ -3,8 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import MobileNav from "../../components/MobileNav";
-import { Icon } from "../../components/ui/Icon";
+import { Button, Empty, Field, I, inputCls, PageHeader, SectionHeader, Shell } from "../../components/ds";
 import { getAppointment, listUsers, updateAppointment } from "../../core/ordersApi";
 
 function toLocalInput(iso: string): string {
@@ -114,70 +113,82 @@ export default function EditarCitaPage() {
     }
   }
 
+  const statusText = status === "ACTIVE" ? "Activa" : status === "CANCELLED" ? "Cancelada" : "Borrador";
+  const statusCls = status === "ACTIVE" ? "bg-green-50 text-green-700" : status === "CANCELLED" ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-700";
+
   return (
-    <main className="min-h-screen app-bg module-office px-4 pt-4 mobile-nav-safe">
-      <section className="module-hero module-office mx-auto w-full max-w-4xl p-4">
-        <div className="flex items-center justify-between">
-          <h1 className="module-title inline-flex items-center gap-2">
-            <Icon name="orders" className="h-6 w-6" />
-            Editar cita #{id}
-          </h1>
-          <Link href="/calendario" className="module-map-chip inline-flex min-h-0 items-center justify-center">Volver</Link>
-        </div>
-        <p className="module-copy mt-2 text-sm">Puedes completar o corregir esta cita sin empezar de cero.</p>
-        <p className="mt-2 text-xs font-extrabold text-slate-600">Estado: {status}</p>
-      </section>
-
-      <section className="surface-content mx-auto mt-4 w-full max-w-4xl p-4">
-        {loading ? (
-          <p className="text-sm font-semibold text-slate-600">Abriendo cita...</p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="Nombre" value={name} onChange={(e) => setName(e.target.value)} />
-            <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="Teléfono" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="Empresa" value={company} onChange={(e) => setCompany(e.target.value)} />
-            <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="Matrícula" value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} />
-            <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="VIN" value={vin} onChange={(e) => setVin(e.target.value)} />
-            <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="Modelo" value={model} onChange={(e) => setModel(e.target.value)} />
-            <select className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold sm:col-span-2" value={technicianId} onChange={(e) => setTechnicianId(e.target.value)}>
-              <option value="">Selecciona técnico</option>
-              {technicianOptions.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-            <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold sm:col-span-2" placeholder="Trabajo" value={workType} onChange={(e) => setWorkType(e.target.value)} />
-            <input type="datetime-local" className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
-            <input type="datetime-local" className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" value={endAt} onChange={(e) => setEndAt(e.target.value)} />
-            <textarea className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold sm:col-span-2" rows={4} placeholder="Notas" value={notes} onChange={(e) => setNotes(e.target.value)} />
+    <Shell back="/calendario">
+      <PageHeader
+        title={`Editar cita #${id}`}
+        subtitle="Puedes completar o corregir esta cita sin empezar de cero."
+        right={
+          <div className="flex shrink-0 items-center gap-3">
+            <span className={`inline-flex rounded-lg px-3 py-1 text-[16px] font-semibold ${statusCls}`} title={`Estado: ${status}`}>{statusText}</span>
+            <Link href="/calendario" className="hidden rounded-xl border border-slate-400 px-4 py-2 text-[16px] font-bold text-[#0f2a44] hover:bg-slate-50 lg:inline-flex">Volver</Link>
           </div>
-        )}
+        }
+      />
 
-        {error && <p className="mt-3 rounded-xl border-2 border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
-        {okMsg && <p className="mt-3 rounded-xl border-2 border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700">{okMsg}</p>}
-        {lastWhatsappUrl && (
-          <a
-            href={lastWhatsappUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-sm font-extrabold text-emerald-800"
-          >
-            <Icon name="alert" className="h-4 w-4" />
-            Abrir WhatsApp ahora
-          </a>
-        )}
+      {loading ? (
+        <Empty>Abriendo cita...</Empty>
+      ) : (
+        <>
+          <SectionHeader title="Cliente" />
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Nombre"><input className={inputCls} placeholder="Nombre" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+            <Field label="Teléfono"><input className={inputCls} placeholder="Teléfono" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+            <Field label="Email"><input className={inputCls} placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+            <Field label="Empresa"><input className={inputCls} placeholder="Empresa" value={company} onChange={(e) => setCompany(e.target.value)} /></Field>
+          </div>
 
-        <button
-          onClick={() => void save()}
-          disabled={loading || saving}
-          className="mt-4 cta-primary inline-flex w-full items-center justify-center gap-2 p-3 text-sm disabled:opacity-40"
+          <SectionHeader title="Vehículo" />
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Field label="Matrícula"><input className={`${inputCls} font-bold uppercase`} placeholder="Matrícula" value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} /></Field>
+            <Field label="VIN"><input className={inputCls} placeholder="VIN" value={vin} onChange={(e) => setVin(e.target.value)} /></Field>
+            <Field label="Modelo"><input className={inputCls} placeholder="Modelo" value={model} onChange={(e) => setModel(e.target.value)} /></Field>
+          </div>
+
+          <SectionHeader title="Trabajo y hora" />
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Field label="Técnico">
+                <select className={inputCls} value={technicianId} onChange={(e) => setTechnicianId(e.target.value)}>
+                  <option value="">Selecciona técnico</option>
+                  {technicianOptions.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <div className="sm:col-span-2">
+              <Field label="Trabajo"><input className={inputCls} placeholder="Trabajo" value={workType} onChange={(e) => setWorkType(e.target.value)} /></Field>
+            </div>
+            <Field label="Empieza"><input type="datetime-local" className={inputCls} value={startAt} onChange={(e) => setStartAt(e.target.value)} /></Field>
+            <Field label="Termina"><input type="datetime-local" className={inputCls} value={endAt} onChange={(e) => setEndAt(e.target.value)} /></Field>
+            <div className="sm:col-span-2">
+              <Field label="Notas"><textarea className={inputCls} rows={4} placeholder="Notas" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+            </div>
+          </div>
+        </>
+      )}
+
+      {error && <p className="mt-5 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
+      {okMsg && <p className="mt-5 rounded-xl bg-green-50 px-4 py-3 text-[16px] font-semibold text-green-700">{okMsg}</p>}
+      {lastWhatsappUrl && (
+        <a
+          href={lastWhatsappUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-green-300 bg-white px-5 py-3 text-[18px] font-bold text-green-700 hover:bg-green-50"
         >
-          <Icon name="new" className="h-4 w-4" />
-          {saving ? "Guardando..." : "Guardar cambios"}
-        </button>
-      </section>
+          <I name="whatsapp" className="h-5 w-5" />
+          Abrir WhatsApp ahora
+        </a>
+      )}
 
-      <MobileNav />
-    </main>
+      <Button size="lg" full className="mt-6" onClick={() => void save()} disabled={loading || saving} icon="check">
+        {saving ? "Guardando..." : "Guardar cambios"}
+      </Button>
+    </Shell>
   );
 }
