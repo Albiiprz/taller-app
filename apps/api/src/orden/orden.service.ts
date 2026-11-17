@@ -738,7 +738,7 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
 
   private async setStatus(wo: { id: number; status: string }, to: string, actor: Actor, reason: string) {
     if (wo.status === to) return;
-    await this.db.query('UPDATE work_orders SET status = $2, updated_at = NOW() WHERE id = $1', [wo.id, to]);
+    await this.db.query('UPDATE work_orders SET status = $2, archived_at = NULL, updated_at = NOW() WHERE id = $1', [wo.id, to]);
     await this.audit(wo.id, 'estado', reason, actor, { status: wo.status }, { status: to });
     wo.status = to;
   }
