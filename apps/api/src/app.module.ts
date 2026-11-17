@@ -15,6 +15,7 @@ import { ScheduleRotationModule } from './schedule-rotation/schedule-rotation.mo
 import { ClientsModule } from './clients/clients.module';
 import { ExportModule } from './export/export.module';
 import { OrdenModule } from './orden/orden.module';
+import { DatosModule } from './datos/datos.module';
 
 const featureModules =
   process.env.NODE_ENV === 'test'
@@ -33,6 +34,7 @@ const featureModules =
         ClientsModule,
         ExportModule,
         OrdenModule,
+        DatosModule,
       ];
 
 @Module({

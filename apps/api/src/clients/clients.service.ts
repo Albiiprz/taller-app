@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { normalizePlate, plateSql } from '../datos/datos.helpers';
 
 export interface ClientRow {
   id: number;
@@ -19,6 +20,8 @@ export class ClientsService {
 
   async search(q: string, limit = 20): Promise<ClientRow[]> {
     const term = `%${q.toLowerCase()}%`;
+    // La matrícula se compara sin espacios, guiones ni puntos: «5555 dsn» encuentra «5555DSN».
+    const plateTerm = normalizePlate(q) ? `%${normalizePlate(q)}%` : null;
     const rows = await this.db.query<{
       id: number; name: string; phone: string | null; email: string | null;
       company: string | null; created_at: string;
@@ -34,11 +37,12 @@ export class ClientsService {
         WHERE LOWER(c.name) LIKE $1
            OR c.phone LIKE $1
            OR LOWER(COALESCE(c.company,'')) LIKE $1
-           OR EXISTS (SELECT 1 FROM vehicles vv WHERE vv.client_id = c.id AND LOWER(vv.plate) LIKE $1)
+           OR EXISTS (SELECT 1 FROM vehicles vv WHERE vv.client_id = c.id
+                      AND (LOWER(vv.plate) LIKE $1 OR ${plateSql('vv.plate')} LIKE $3))
         GROUP BY c.id
         ORDER BY MAX(a.start_at) DESC NULLS LAST, c.name
         LIMIT $2`,
-      [term, limit],
+      [term, limit, plateTerm],
     );
     return rows.rows.map((r) => ({
       ...r,

@@ -30,6 +30,7 @@ type ApiWorkOrder = {
   assignedToUserId?: number | null;
   scheduledStart?: string | null;
   scheduledEnd?: string | null;
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -249,6 +250,7 @@ function mapApiOrderToOtItem(row: ApiWorkOrder): OtItem {
     assignedToUserId: row.assignedToUserId ? String(row.assignedToUserId) : null,
     scheduledStart: row.scheduledStart ?? null,
     scheduledEnd: row.scheduledEnd ?? null,
+    archivedAt: row.archivedAt ?? null,
     createdAt: row.createdAt ?? null,
   };
 }
@@ -348,6 +350,8 @@ export async function createWorkOrder(input: {
   plate: string;
   title: string;
   priority: OtPriority;
+  clientName?: string;
+  clientPhone?: string;
   actorRole?: AppRole;
   actorName?: string;
 }): Promise<OtItem> {
@@ -357,6 +361,8 @@ export async function createWorkOrder(input: {
       plate: input.plate,
       title: input.title,
       priority: input.priority,
+      clientName: input.clientName,
+      clientPhone: input.clientPhone,
       actorRole: input.actorRole,
       actorName: input.actorName,
     }),

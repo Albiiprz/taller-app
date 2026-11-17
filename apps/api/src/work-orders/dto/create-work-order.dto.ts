@@ -4,6 +4,8 @@ export class CreateWorkOrderDto {
   priority!: string;
   status?: string;
   clientId?: number;
+  clientName?: string;
+  clientPhone?: string;
   vehicleId?: number;
   assignedToUserId?: number;
   actorRole?: string;
