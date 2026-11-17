@@ -279,6 +279,23 @@ function InventarioPageContent() {
     });
   }
 
+  // Las piezas sin código de barras reciben uno fijo y se guarda, para que la etiqueta impresa se pueda escanear.
+  async function printWithCodes(list: InventoryProduct[]) {
+    const win = window.open("", "_blank"); // se abre ya, si no el navegador la bloquea
+    const ready: InventoryProduct[] = [];
+    try {
+      for (const p of list) {
+        if (p.barcode || !canManage) { ready.push(p); continue; }
+        ready.push(await updateInventoryProduct({ id: p.id, barcode: barcodeFromSku(p.id) }));
+      }
+      if (ready.some((p, i) => p.barcode !== list[i].barcode)) void load();
+      printLabels(ready, setError, win);
+    } catch (e) {
+      win?.close();
+      setError(e instanceof Error ? e.message : "No se pudieron preparar las etiquetas.");
+    }
+  }
+
   async function saveForm() {
     if (!form || saving) return;
     const price = form.price.trim() ? parseNumber(form.price) : null;
@@ -613,7 +630,7 @@ function InventarioPageContent() {
           <I name="list" className="h-6 w-6" /> Movimientos
         </button>
         <span className="h-7 w-px bg-slate-300" />
-        <button type="button" onClick={() => printLabels(products.filter((p) => (p.kind ?? "pieza") !== "servicio"), setError)} className="flex flex-1 items-center justify-center gap-2 py-2 hover:underline">
+        <button type="button" onClick={() => void printWithCodes(products.filter((p) => (p.kind ?? "pieza") !== "servicio"))} className="flex flex-1 items-center justify-center gap-2 py-2 hover:underline">
           <I name="doc" className="h-6 w-6" /> Etiquetas
         </button>
       </div>
@@ -763,7 +780,7 @@ function InventarioPageContent() {
               <div className="rounded-xl border border-slate-200 p-4">
                 <p className="mb-2 text-[16px] font-semibold text-slate-700">Etiqueta</p>
                 <BarcodeSvg value={form.barcode || barcodeFromSku(form.id)} />
-                <Button kind="outline" size="sm" className="mt-3" onClick={() => printLabels([{ id: form.id, name: form.name, barcode: form.barcode || null }], setError)}>
+                <Button kind="outline" size="sm" className="mt-3" onClick={() => { const p = products.find((x) => x.id === form.id); if (p) void printWithCodes([{ ...p, barcode: form.barcode || p.barcode }]); }}>
                   Imprimir etiqueta (PDF)
                 </Button>
               </div>

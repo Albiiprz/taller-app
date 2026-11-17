@@ -22,11 +22,16 @@ export function toEan13(code: string): string {
   return base + calcEan13CheckDigit(base);
 }
 
-/** Código nuevo para una pieza que no tiene: usa los números del código interno y la hora. */
+/**
+ * Código para una pieza que no tiene: siempre el mismo para el mismo código interno.
+ * Empieza por «2» (rango EAN de uso interno de la tienda, no choca con productos del mercado).
+ */
 export function barcodeFromSku(sku: string): string {
   const raw = onlyDigits(sku);
   if (raw.length >= 12) return toEan13(raw);
-  return toEan13(`${raw}${String(Date.now()).slice(-8)}`);
+  let h = 0;
+  for (const ch of sku.toUpperCase()) h = (h * 31 + ch.charCodeAt(0)) % 10_000_000_000;
+  return toEan13(`20${String(h).padStart(10, "0")}`);
 }
 
 function eanToBits(ean13: string): string {
@@ -60,9 +65,9 @@ function esc(v: string): string {
 }
 
 /** Abre las etiquetas en una ventana nueva y lanza la impresión (ahí se elige «Guardar como PDF»). */
-export function printLabels(products: LabelProduct[], onError: (message: string) => void) {
-  if (products.length === 0) { onError("No hay piezas para imprimir."); return; }
-  const popup = window.open("", "_blank");
+export function printLabels(products: LabelProduct[], onError: (message: string) => void, opened?: Window | null) {
+  if (products.length === 0) { opened?.close(); onError("No hay piezas para imprimir."); return; }
+  const popup = opened ?? window.open("", "_blank");
   if (!popup) { onError("El navegador ha bloqueado la ventana de impresión. Permite las ventanas emergentes."); return; }
   const labels = [...products]
     .sort((a, b) => a.name.localeCompare(b.name))
