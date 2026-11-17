@@ -11,6 +11,7 @@ export type WorkOrderRow = {
   assigned_to_user_id: number | null;
   scheduled_start: string | null;
   scheduled_end: string | null;
+  archived_at: string | Date | null;
   created_at: string;
   updated_at: string;
 };
@@ -50,6 +51,7 @@ export type WorkOrderResponse = {
   assignedToUserId: number | null;
   scheduledStart: string | null;
   scheduledEnd: string | null;
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };

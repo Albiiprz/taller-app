@@ -2,6 +2,13 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { DatabaseService } from '../database/database.service';
 import { hashPin } from '../auth/pin';
 import { GoogleCalendarEvent, GoogleCalendarService } from './google-calendar.service';
+import {
+  findOrCreateClient,
+  findOrCreateVehicle,
+  normalizePlate,
+  plateSql,
+  splitClientFromTitle,
+} from '../datos/datos.helpers';
 
 type TimeBlockType = 'APPOINTMENT' | 'VACATION' | 'INTERNAL';
 type DayStatus = 'GREEN' | 'YELLOW' | 'RED';
@@ -334,12 +341,13 @@ export class SchedulingService {
       [techId, startAt.toISOString(), endAt.toISOString(), appointment.id, `Cita #${appointment.id}`],
     );
 
-    const workOrderTitle = `${input.workType}${input.vehicle?.plate ? ` - ${input.vehicle.plate}` : ''}`.trim();
+    const plate = normalizePlate(input.vehicle?.plate);
+    const workOrderTitle = `${input.workType}${plate ? ` - ${plate}` : ''}`.trim();
     const workOrder = await this.db.query<{ id: number; plate: string; title: string; status: string; assigned_to_user_id: number | null; scheduled_start: string | null; scheduled_end: string | null; created_at: string }>(
       `INSERT INTO work_orders (plate, title, priority, status, client_id, vehicle_id, assigned_to_user_id, scheduled_start, scheduled_end)
        VALUES ($1, $2, 'Normal', 'PROGRAMADA', $3, $4, $5, $6, $7)
        RETURNING id, plate, title, status, assigned_to_user_id, scheduled_start, scheduled_end, created_at`,
-      [input.vehicle?.plate?.trim()?.toUpperCase() ?? 'SIN-MATRICULA', workOrderTitle, clientId, vehicleId, techId, startAt.toISOString(), endAt.toISOString()],
+      [plate || 'SIN-MATRICULA', workOrderTitle, clientId, vehicleId, techId, startAt.toISOString(), endAt.toISOString()],
     );
     const workOrderId = workOrder.rows[0].id;
 
@@ -370,7 +378,7 @@ export class SchedulingService {
     const googleCalendar = await this.syncGoogleCalendarForAppointment(appointment.id, input.actorRole ?? null, input.actorName ?? null);
 
     const durationMin = Math.round((endAt.getTime() - startAt.getTime()) / 60000);
-    const whText = `Hola ${input.client.name}, tu cita en Talleres MALU es el ${this.formatHumanDate(startAt)} a las ${this.formatHumanTime(startAt)}. Motivo: ${input.workType}. Matricula: ${input.vehicle?.plate ?? 'N/A'}. Duracion estimada: ${durationMin} minutos. Gracias.`;
+    const whText = `Hola ${input.client.name}, tu cita en Talleres MALU es el ${this.formatHumanDate(startAt)} a las ${this.formatHumanTime(startAt)}. Motivo: ${input.workType}. Matricula: ${plate || 'N/A'}. Duracion estimada: ${durationMin} minutos. Gracias.`;
     const whatsappUrl = `https://wa.me/${this.normalizePhone(input.client.phone)}?text=${encodeURIComponent(whText)}`;
     const whatsappAutoSent = await this.sendWhatsAppAuto(input.client.phone, whText);
 
@@ -492,15 +500,23 @@ export class SchedulingService {
         continue;
       }
 
-      const clientId = await this.upsertClientOptional({
-        name: 'Cliente Google',
-        phone: '',
-        email: '',
-      });
+      // «Revisión tacógrafo (AUTASA)»: el cliente va entre paréntesis y el trabajo es lo de antes.
+      const fromTitle = splitClientFromTitle(event.summary);
+      const clientId = fromTitle
+        ? await findOrCreateClient(this.db, { name: fromTitle.client, company: fromTitle.client })
+        : await this.upsertClientOptional({
+            name: 'Cliente Google',
+            phone: '',
+            email: '',
+          });
+      const eventTitle = fromTitle?.title || event.summary?.trim() || 'Cita importada';
       const plate = this.extractPlateFromText(`${event.summary ?? ''} ${event.description ?? ''}`);
-      const vehicleId = await this.upsertVehicle({
-        plate: plate ?? `GCAL-${event.id.slice(0, 8).toUpperCase()}`,
-      });
+      const vehicle = await findOrCreateVehicle(
+        this.db,
+        plate ?? `GCAL-${event.id.slice(0, 8).toUpperCase()}`,
+        fromTitle ? clientId : null,
+      );
+      const vehicleId = vehicle?.id ?? null;
 
       const appt = await this.db.query<AppointmentRow>(
         `INSERT INTO appointments (client_id, vehicle_id, technician_id, status, work_type, notes, start_at, end_at, google_event_id)
@@ -510,7 +526,7 @@ export class SchedulingService {
           clientId,
           vehicleId,
           genericTech.id,
-          event.summary?.trim() || 'Cita importada',
+          eventTitle,
           event.description?.trim() || '',
           startAt.toISOString(),
           endAt.toISOString(),
@@ -537,7 +553,7 @@ export class SchedulingService {
          RETURNING id`,
         [
           plate ?? 'SIN-MATRICULA',
-          event.summary?.trim() || 'Cita importada',
+          eventTitle,
           clientId,
           vehicleId,
           startAt.toISOString(),
@@ -551,7 +567,7 @@ export class SchedulingService {
       ]);
 
       const workOrderId = workOrder.rows[0].id;
-      const titleBase = event.summary?.trim() || 'Cita importada';
+      const titleBase = fromTitle ? `${fromTitle.title} (${fromTitle.client})` : eventTitle;
       const bodyBase = plate
         ? `${titleBase} · ${plate}`
         : titleBase;
@@ -703,6 +719,15 @@ export class SchedulingService {
 
     let vehicleId = currentDetail.vehicle_id;
     if (input.vehicle) {
+      const plate = normalizePlate(input.vehicle.plate);
+      if (vehicleId && plate) {
+        // Si esa matrícula ya es de otro vehículo, la cita pasa a ese (no puede haber dos con la misma).
+        const other = await this.db.query<{ id: number }>(
+          `SELECT id FROM vehicles WHERE ${plateSql('plate')} = $1 AND id <> $2 ORDER BY created_at, id LIMIT 1`,
+          [plate, vehicleId],
+        );
+        if (other.rows[0]) vehicleId = other.rows[0].id;
+      }
       if (vehicleId) {
         await this.db.query(
           `UPDATE vehicles
@@ -713,13 +738,13 @@ export class SchedulingService {
            WHERE id = $1`,
           [
             vehicleId,
-            input.vehicle.plate?.trim()?.toUpperCase() || null,
+            plate || null,
             input.vehicle.vin?.trim() || null,
             input.vehicle.model?.trim() || null,
             input.vehicle.notes?.trim() || null,
           ],
         );
-      } else if (input.vehicle.plate?.trim()) {
+      } else if (plate) {
         vehicleId = await this.upsertVehicle(input.vehicle);
       }
     }
@@ -768,13 +793,13 @@ export class SchedulingService {
         );
       }
 
-      const nextPlate = input.vehicle?.plate?.trim()?.toUpperCase() || currentDetail.vehicle_plate || 'SIN-MATRICULA';
+      const nextPlate = normalizePlate(input.vehicle?.plate) || currentDetail.vehicle_plate || 'SIN-MATRICULA';
       const nextTitle = `${nextWorkType}${nextPlate ? ` - ${nextPlate}` : ''}`.trim();
       if (workOrderId) {
         await this.db.query(
           `UPDATE work_orders
            SET plate = $2, title = $3, status = 'PROGRAMADA', client_id = $4, vehicle_id = $5, assigned_to_user_id = $6,
-               scheduled_start = $7, scheduled_end = $8, updated_at = NOW()
+               scheduled_start = $7, scheduled_end = $8, archived_at = NULL, updated_at = NOW()
            WHERE id = $1`,
           [
             workOrderId,
@@ -1143,10 +1168,10 @@ export class SchedulingService {
   }
 
   private async upsertVehicle(vehicle?: { plate?: string; vin?: string; model?: string; notes?: string }) {
-    if (!vehicle?.plate?.trim()) return null;
-    const plate = vehicle.plate.trim().toUpperCase();
+    const plate = normalizePlate(vehicle?.plate);
+    if (!vehicle || !plate) return null;
     const existing = await this.db.query<{ id: number }>(
-      `SELECT id FROM vehicles WHERE plate = $1 LIMIT 1`,
+      `SELECT id FROM vehicles WHERE ${plateSql('plate')} = $1 ORDER BY created_at, id LIMIT 1`,
       [plate],
     );
     if (existing.rows[0]) return existing.rows[0].id;
@@ -1202,8 +1227,9 @@ export class SchedulingService {
 
   private extractPlateFromText(text: string): string | null {
     const normalized = text.toUpperCase();
-    const match = normalized.match(/\b\d{4}[A-Z]{3}\b|\b[A-Z]{1,2}\d{4}[A-Z]{1,2}\b/);
-    return match?.[0] ?? null;
+    // Admite «5555DSN», «5555-DSN», «5555 DSN» y las antiguas «M-1234-AB»; siempre se devuelve sin separadores.
+    const match = normalized.match(/\b\d{4}[\s.-]?[A-Z]{3}\b|\b[A-Z]{1,2}-?\d{4}-?[A-Z]{1,2}\b/);
+    return match ? normalizePlate(match[0]) : null;
   }
 
   private async listActiveTechnicians() {

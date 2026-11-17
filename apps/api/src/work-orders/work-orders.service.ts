@@ -39,6 +39,7 @@ import {
   type StockMoveWithProductRow,
   type StockMoveRow,
 } from './work-order.types';
+import { findOrCreateClient, findOrCreateVehicle, normalizePlate } from '../datos/datos.helpers';
 
 type WorkOrderDetailRow = WorkOrderRow & {
   client_name: string | null;
@@ -124,24 +125,37 @@ export class WorkOrdersService {
   }
 
   async create(dto: CreateWorkOrderDto): Promise<WorkOrderResponse> {
-    if (!dto.plate?.trim()) throw new BadRequestException('plate es obligatorio');
+    const plate = normalizePlate(dto.plate);
+    if (!plate) throw new BadRequestException('plate es obligatorio');
     if (!dto.title?.trim()) throw new BadRequestException('title es obligatorio');
     if (!isOtPriority(dto.priority)) throw new BadRequestException('priority inválida');
 
     const initialStatus = dto.status ?? 'RECEPCION';
     if (!isOtStatus(initialStatus)) throw new BadRequestException('status inválido');
 
+    // Trabajo sin cita: si no viene clientId, se busca (teléfono o nombre) o se crea; el vehículo, por matrícula.
+    let clientId = dto.clientId ?? null;
+    if (!clientId) {
+      clientId = await findOrCreateClient(this.db, { name: dto.clientName, phone: dto.clientPhone });
+    }
+    let vehicleId = dto.vehicleId ?? null;
+    if (!vehicleId) {
+      const vehicle = await findOrCreateVehicle(this.db, plate, clientId);
+      vehicleId = vehicle?.id ?? null;
+      if (!clientId) clientId = vehicle?.clientId ?? null;
+    }
+
     const insert = await this.db.query<WorkOrderRow>(
       `INSERT INTO work_orders (plate, title, priority, status, client_id, vehicle_id, assigned_to_user_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
       [
-        dto.plate.trim().toUpperCase(),
+        plate,
         dto.title.trim(),
         dto.priority,
         initialStatus,
-        dto.clientId ?? null,
-        dto.vehicleId ?? null,
+        clientId,
+        vehicleId,
         dto.assignedToUserId ?? null,
       ],
     );
@@ -189,7 +203,7 @@ export class WorkOrdersService {
     }
 
     const updatedRes = await this.db.query<WorkOrderRow>(
-      'UPDATE work_orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
+      'UPDATE work_orders SET status = $1, archived_at = NULL, updated_at = NOW() WHERE id = $2 RETURNING *',
       [dto.toStatus, numericId],
     );
 
@@ -974,6 +988,7 @@ export class WorkOrdersService {
       assignedToUserId: row.assigned_to_user_id,
       scheduledStart: row.scheduled_start,
       scheduledEnd: row.scheduled_end,
+      archivedAt: row.archived_at ? new Date(row.archived_at).toISOString() : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

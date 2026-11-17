@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, inputCls, PageHeader, Shell } from "../../components/ds";
 import { useSession } from "../../components/useSession";
-import { createWorkOrder, createWorkOrderNote } from "../../core/ordersApi";
+import { createWorkOrder } from "../../core/ordersApi";
 
 export default function NuevaOTPage() {
   const router = useRouter();
@@ -26,17 +26,15 @@ export default function NuevaOTPage() {
     const actorName = activeUser?.name ?? "Usuario";
     try {
       const created = await createWorkOrder({
-        plate: matricula.trim().toUpperCase(),
+        plate: matricula.trim().toUpperCase().replace(/[\s.-]+/g, ""),
         title: titulo.trim(),
         priority: "Normal",
+        // El servidor busca el cliente (por teléfono o nombre) o lo crea, y lo enlaza con el vehículo.
+        clientName: cliente.trim() || undefined,
+        clientPhone: telefono.trim() || undefined,
         actorRole,
         actorName,
       });
-      // La orden aún no guarda cliente ni teléfono: los dejamos apuntados en una nota.
-      const contacto = [cliente.trim() && `Cliente: ${cliente.trim()}`, telefono.trim() && `Teléfono: ${telefono.trim()}`].filter(Boolean).join(" · ");
-      if (contacto) {
-        await createWorkOrderNote({ id: created.id, text: contacto, actorRole, actorName }).catch(() => undefined);
-      }
       router.push(`/ordenes/${created.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo crear la orden.");

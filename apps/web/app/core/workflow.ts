@@ -34,6 +34,8 @@ export type OtItem = {
   assignedToUserId?: string | null;
   scheduledStart?: string | null;
   scheduledEnd?: string | null;
+  /** Cita vieja que nadie movió: archivada sola por el servidor. null = no archivada. */
+  archivedAt?: string | null;
   createdAt?: string | null;
 };
 
