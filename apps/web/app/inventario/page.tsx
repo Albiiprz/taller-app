@@ -32,6 +32,7 @@ import {
   inputCls,
   setAlertsDot,
 } from "../components/ds";
+import { BarcodeSvg, barcodeFromSku, printLabels } from "../components/BarcodeLabels";
 
 type Kind = "pieza" | "servicio";
 
@@ -298,7 +299,7 @@ function InventarioPageContent() {
           price,
           stock: form.kind === "pieza" ? stock : 0,
           minStock: form.kind === "pieza" ? minStock : 0,
-          barcode: form.barcode.trim(),
+          barcode: form.barcode.trim() || (form.kind === "pieza" ? barcodeFromSku(form.id.trim().toUpperCase()) : ""),
         });
       } else {
         const before = products.find((p) => p.id === form.id);
@@ -611,6 +612,10 @@ function InventarioPageContent() {
         <button type="button" onClick={() => setHistoryOpen(true)} className="flex flex-1 items-center justify-center gap-2 py-2 hover:underline">
           <I name="list" className="h-6 w-6" /> Movimientos
         </button>
+        <span className="h-7 w-px bg-slate-300" />
+        <button type="button" onClick={() => printLabels(products.filter((p) => (p.kind ?? "pieza") !== "servicio"), setError)} className="flex flex-1 items-center justify-center gap-2 py-2 hover:underline">
+          <I name="doc" className="h-6 w-6" /> Etiquetas
+        </button>
       </div>
 
       <input ref={fileRef} type="file" accept=".csv,.txt,text/csv" className="hidden" onChange={(e) => void onFileChosen(e.target.files?.[0])} />
@@ -753,6 +758,18 @@ function InventarioPageContent() {
                   </div>
                 </div>
               </>
+            )}
+            {form.kind === "pieza" && !form.isNew && (
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="mb-2 text-[16px] font-semibold text-slate-700">Etiqueta</p>
+                <BarcodeSvg value={form.barcode || barcodeFromSku(form.id)} />
+                <Button kind="outline" size="sm" className="mt-3" onClick={() => printLabels([{ id: form.id, name: form.name, barcode: form.barcode || null }], setError)}>
+                  Imprimir etiqueta (PDF)
+                </Button>
+              </div>
+            )}
+            {form.kind === "pieza" && form.isNew && !form.barcode && (
+              <p className="text-[14px] text-slate-500">Si no pones código de barras, la app crea uno al guardar para poder imprimir la etiqueta.</p>
             )}
             <Button full disabled={saving} onClick={() => void saveForm()}>Guardar</Button>
             <div className="flex items-center justify-between">

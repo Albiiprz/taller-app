@@ -237,7 +237,11 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
       {errorBox}
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10">
         <div>
-          <PageHeader title="Hoy" subtitle={todayLong()} />
+          <PageHeader title="Hoy" subtitle={todayLong()} right={isOffice ? (
+            <Link href="/citas/nueva" className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#0f2a44] px-4 py-3 text-[17px] font-bold text-white">
+              <I name="plus" className="h-5 w-5" strokeWidth={2.4} />Nueva cita
+            </Link>
+          ) : undefined} />
           <SearchBox value={q} onChange={setQ} placeholder="Buscar matrícula o cliente" />
           {search}
           <div className="mt-5">{kpis}</div>

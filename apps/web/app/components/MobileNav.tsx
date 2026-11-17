@@ -48,14 +48,14 @@ function getPrimaryRole(roles: Role[]): Role {
 function getMobileItems(role: Role): MobileNavItem[] {
   const hoy:        MobileNavItem = { href: "/inicio",         label: "Hoy",          icon: "home",      section: "inicio"     };
   const misTrabajos: MobileNavItem = { href: "/tecnico/simple", label: "Mis trabajos", icon: "play",      section: "tecnico"    };
-  const trabajos:   MobileNavItem = { href: "/ordenes",        label: "Trabajos",     icon: "orders",    section: "ordenes"    };
+  const calendario: MobileNavItem = { href: "/calendario",     label: "Calendario",   icon: "new",       section: "citas"      };
+  const taller:     MobileNavItem = { href: "/taller",         label: "Taller",       icon: "workshop",  section: "taller"     };
   const inventario: MobileNavItem = { href: "/inventario",     label: "Inventario",   icon: "inventory", section: "inventario" };
   const perfil:     MobileNavItem = { href: "/perfil",         label: "Perfil",       icon: "profile",   section: "perfil"     };
 
-  if (role === "Técnico") return [misTrabajos, inventario, perfil];
-  if (role === "Jefe de Taller") return [hoy, misTrabajos, inventario, perfil];
+  if (role === "Técnico") return [misTrabajos, taller, inventario, perfil];
   if (role === "Inventario") return [inventario, perfil];
-  return [hoy, trabajos, inventario, perfil];
+  return [hoy, calendario, taller, inventario, perfil];
 }
 
 // ─── Active section resolution ────────────────────────────────────────────────
@@ -91,7 +91,8 @@ const DESKTOP_MAIN_ITEMS: Array<{
   href: string; label: string; key: RouteKey; section: DesktopSection;
 }> = [
   { href: "/inicio",           label: "Hoy",          key: "inicio",         section: "inicio"     },
-  { href: "/tecnico/simple",   label: "Mis trabajos", key: "tecnico_simple", section: "taller"     },
+  { href: "/calendario",       label: "Calendario",   key: "calendario",     section: "calendario" },
+  { href: "/taller",           label: "Taller",       key: "taller",         section: "taller"     },
   { href: "/ordenes",          label: "Trabajos",     key: "ordenes",        section: "ordenes"    },
   { href: "/inventario",       label: "Inventario",   key: "inventario",     section: "inventario" },
   { href: "/clientes",         label: "Clientes",     key: "clientes",       section: "clientes"   },
@@ -110,10 +111,10 @@ const DESKTOP_ICON_ITEMS: Array<{
 type FabConfig = { href: string; label: string } | null;
 
 function getFabConfig(role: Role, pathname: string): FabConfig {
-  if (role === "Jefe de Taller" || role === "Administración" || role === "Oficina") {
-    const onFabPage = pathname === "/inicio" || pathname === "/ordenes";
+  if (role === "Administración" || role === "Oficina") {
+    const onFabPage = pathname === "/calendario" || pathname === "/taller";
     if (!onFabPage) return null;
-    return { href: "/ordenes/nueva", label: "Trabajo sin cita" };
+    return { href: "/citas/nueva", label: "Nueva cita" };
   }
   return null;
 }

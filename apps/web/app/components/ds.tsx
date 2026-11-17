@@ -79,28 +79,32 @@ const OFFICE_ROLES = ["Administración", "Oficina", "Contabilidad", "Jefe de Tal
 function navFor(roles: string[]): { mobile: NavItem[]; desktop: NavItem[] } {
   const isOffice = roles.some((r) => OFFICE_ROLES.includes(r));
   const isAdmin = roles.includes("Administración");
+  const canExport = isAdmin || roles.includes("Oficina");
   const isWorkshop = roles.some((r) => r === "Técnico" || r === "Jefe de Taller");
-  const hoy: NavItem = { href: "/inicio", label: "Hoy", icon: "calendar" };
+  const hoy: NavItem = { href: "/inicio", label: "Hoy", icon: "home" };
+  const calendario: NavItem = { href: "/calendario", label: "Calendario", icon: "calendar" };
+  const taller: NavItem = { href: "/taller", label: "Taller", icon: "wrench" };
   const mis: NavItem = { href: "/tecnico/simple", label: "Mis trabajos", icon: "wrench" };
   const trabajos: NavItem = { href: "/ordenes", label: "Trabajos", icon: "clipboard" };
   const inventario: NavItem = { href: "/inventario", label: "Inventario", icon: "box" };
   const perfil: NavItem = { href: "/perfil", label: "Perfil", icon: "user" };
   const clientes: NavItem = { href: "/clientes", label: "Clientes", icon: "user" };
-  const admin: NavItem = { href: "/administracion", label: "Administración", icon: "settings" };
+  const exportar: NavItem = { href: "/exportar", label: "Exportar", icon: "download" };
+  const usuarios: NavItem = { href: "/ajustes/usuarios", label: "Usuarios", icon: "settings" };
   if (!isOffice) {
-    const m = isWorkshop ? [mis, inventario, perfil] : [inventario, perfil];
+    const m = isWorkshop ? [mis, taller, inventario, perfil] : [inventario, perfil];
     return { mobile: m, desktop: m.filter((x) => x !== perfil) };
   }
   return {
-    mobile: [hoy, trabajos, inventario, perfil],
-    desktop: [hoy, ...(isWorkshop ? [mis] : []), trabajos, inventario, clientes, ...(isAdmin ? [admin] : [])],
+    mobile: [hoy, calendario, taller, inventario, perfil],
+    desktop: [hoy, calendario, taller, trabajos, inventario, clientes, ...(canExport ? [exportar] : []), ...(isAdmin ? [usuarios] : [])],
   };
 }
 
 function isActive(pathname: string, href: string) {
   if (href === "/inicio") return pathname === "/inicio";
   if (href === "/ordenes") return pathname.startsWith("/ordenes");
-  if (href === "/administracion") return pathname.startsWith("/administracion") || pathname.startsWith("/ajustes") || pathname.startsWith("/exportar");
+  if (href === "/ajustes/usuarios") return pathname.startsWith("/ajustes") || pathname.startsWith("/administracion");
   return pathname.startsWith(href);
 }
 
@@ -156,7 +160,7 @@ export function Shell({ children, back, title, right, wide = false, hideNav = fa
             {nav.desktop.map((n) => {
               const on = isActive(pathname, n.href);
               return (
-                <Link key={n.href} href={n.href} className={`relative flex items-center px-4 text-[17px] ${on ? "font-bold text-[#0f2a44]" : "text-slate-600 hover:text-[#0f2a44]"}`}>
+                <Link key={n.href} href={n.href} className={`relative flex items-center px-3 text-[16px] ${on ? "font-bold text-[#0f2a44]" : "text-slate-600 hover:text-[#0f2a44]"}`}>
                   {n.label}
                   {on && <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-[#0f2a44]" />}
                 </Link>
@@ -176,10 +180,10 @@ export function Shell({ children, back, title, right, wide = false, hideNav = fa
             {nav.mobile.map((n) => {
               const on = isActive(pathname, n.href);
               return (
-                <Link key={n.href} href={n.href} className={`relative flex flex-1 flex-col items-center gap-1 pb-3 pt-2.5 text-[13px] ${on ? "font-bold text-[#0f2a44]" : "text-slate-500"}`}>
+                <Link key={n.href} href={n.href} className={`relative flex flex-1 flex-col items-center gap-1 pb-3 pt-2.5 text-[12px] ${on ? "font-bold text-[#0f2a44]" : "text-slate-500"}`}>
                   <I name={n.icon} className="h-7 w-7" strokeWidth={on ? 2 : 1.6} />
                   {n.label}
-                  {on && <span className="absolute bottom-1 h-[3px] w-14 rounded-full bg-[#0f2a44]" />}
+                  {on && <span className="absolute bottom-1 h-[3px] w-10 rounded-full bg-[#0f2a44]" />}
                 </Link>
               );
             })}
