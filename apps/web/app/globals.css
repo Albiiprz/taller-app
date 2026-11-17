@@ -773,3 +773,9 @@ a[data-tap] {
     padding-bottom: 2rem;
   }
 }
+
+/* Diseño claro y sencillo (ds.tsx) */
+.ds {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
