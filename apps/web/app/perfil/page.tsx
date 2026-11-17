@@ -231,7 +231,6 @@ export default function PerfilPage() {
       </div>
 
       <div className="border-t border-slate-200">
-        <LinkRow icon="phone" label="Mis datos" onClick={() => setSheet("datos")} />
         <LinkRow icon="settings" label="Cambiar PIN" onClick={() => { setPinMessage(null); setSheet("pin"); }} />
         <div className="flex items-center gap-4 border-b border-slate-200 py-4 text-[18px] text-[#0f2a44]">
           <I name="bell" className="h-7 w-7 shrink-0" />
@@ -254,21 +253,6 @@ export default function PerfilPage() {
         <LinkRow icon="logout" label="Cerrar sesión" onClick={() => void onLogout()} />
       </div>
 
-      <Sheet open={sheet === "datos"} title="Mis datos" onClose={() => setSheet(null)}>
-        <div className="space-y-4">
-          <Field label="Teléfono">
-            <input className={inputCls} value={me.phone ?? ""} onChange={(e) => updateMe({ phone: e.target.value })} inputMode="tel" />
-          </Field>
-          <Field label="Email">
-            <input className={inputCls} value={me.email ?? ""} onChange={(e) => updateMe({ email: e.target.value })} inputMode="email" />
-          </Field>
-          <Field label="Notas">
-            <textarea className={inputCls} rows={3} value={me.extra ?? ""} onChange={(e) => updateMe({ extra: e.target.value })} placeholder="Algo útil sobre ti o tu puesto" />
-          </Field>
-          <p className="text-[15px] text-slate-500">Se guarda en este dispositivo. Para cambiar tu nombre o tu puesto, pídeselo a Administración.</p>
-          <Button full onClick={() => setSheet(null)}>Hecho</Button>
-        </div>
-      </Sheet>
 
       <Sheet open={sheet === "pin"} title="Cambiar PIN" onClose={() => setSheet(null)}>
         <div className="space-y-4">

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { hashPin } from '../auth/pin';
 
@@ -25,7 +25,25 @@ type ListInput = {
 };
 
 @Injectable()
-export class UsersService {
+export class UsersService implements OnModuleInit {
+  // Solo quedan 3 perfiles: Oficina, Técnico (= «Taller») y Administración.
+  // Contabilidad e Inventario pasan a Oficina; Jefe de Taller pasa a Técnico + Oficina.
+  async onModuleInit() {
+    const res = await this.db.query<{ id: number; role: string; roles_json: unknown }>('SELECT id, role, roles_json FROM users');
+    for (const u of res.rows) {
+      const current = Array.isArray(u.roles_json) && u.roles_json.length ? (u.roles_json as string[]) : [u.role];
+      const next: string[] = [];
+      for (const r of current) {
+        if (r === 'Contabilidad' || r === 'Inventario') next.push('Oficina');
+        else if (r === 'Jefe de Taller') next.push('Técnico', 'Oficina');
+        else next.push(r);
+      }
+      const roles = [...new Set(next)];
+      if (JSON.stringify(roles) === JSON.stringify(current) && roles[0] === u.role) continue;
+      await this.db.query('UPDATE users SET role = $2, roles_json = $3::jsonb, updated_at = NOW() WHERE id = $1', [u.id, roles[0], JSON.stringify(roles)]);
+    }
+  }
+
   constructor(private readonly db: DatabaseService) {}
 
   async list(input: ListInput = {}) {

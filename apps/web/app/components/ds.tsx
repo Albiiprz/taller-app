@@ -84,7 +84,7 @@ function navFor(roles: string[]): { mobile: NavItem[]; desktop: NavItem[] } {
   const hoy: NavItem = { href: "/inicio", label: "Hoy", icon: "home" };
   const calendario: NavItem = { href: "/calendario", label: "Calendario", icon: "calendar" };
   const mis: NavItem = { href: "/tecnico/simple", label: "Mis trabajos", icon: "wrench" };
-  const trabajos: NavItem = { href: "/ordenes", label: "Trabajos", icon: "clipboard" };
+  const historial: NavItem = { href: "/ordenes", label: "Historial", icon: "clipboard" };
   const inventario: NavItem = { href: "/inventario", label: "Inventario", icon: "box" };
   const perfil: NavItem = { href: "/perfil", label: "Perfil", icon: "user" };
   const clientes: NavItem = { href: "/clientes", label: "Clientes", icon: "user" };
@@ -95,8 +95,8 @@ function navFor(roles: string[]): { mobile: NavItem[]; desktop: NavItem[] } {
     return { mobile: m, desktop: m.filter((x) => x !== perfil) };
   }
   return {
-    mobile: [hoy, calendario, trabajos, inventario, perfil],
-    desktop: [hoy, calendario, ...(isWorkshop ? [mis] : []), trabajos, inventario, clientes, ...(canExport ? [exportar] : []), ...(isAdmin ? [usuarios] : [])],
+    mobile: [hoy, calendario, inventario, perfil],
+    desktop: [hoy, calendario, ...(isWorkshop ? [mis] : []), historial, inventario, clientes, ...(canExport ? [exportar] : []), ...(isAdmin ? [usuarios] : [])],
   };
 }
 

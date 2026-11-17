@@ -48,19 +48,34 @@ function rolesFromApi(values?: string[], fallback?: string): Role[] {
   return [...new Set(source.map(roleFromApi))];
 }
 
+// Solo 3 perfiles: Oficina, Taller (internamente «Técnico») y Administración.
+const ROLE_CHOICES: Array<{ value: Role; label: string; hint: string }> = [
+  { value: "Oficina", label: "Oficina", hint: "Citas, presupuestos, firmas, inventario" },
+  { value: "Técnico", label: "Taller", hint: "Mis trabajos: Empiezo y Terminado" },
+  { value: "Administración", label: "Administración", hint: "Todo, más usuarios y exportar" },
+];
+
+function roleLabel(r: string): string {
+  return r === "Técnico" ? "Taller" : r;
+}
+
 function RolePicker({ value, onChange }: { value: Role[]; onChange: (v: Role[]) => void }) {
   return (
-    <div className="flex flex-wrap gap-2">
-      {ALL_ROLES.map((r) => {
-        const on = value.includes(r);
+    <div className="space-y-2">
+      {ROLE_CHOICES.map((r) => {
+        const on = value.includes(r.value);
         return (
-          <button key={r} type="button"
+          <button key={r.value} type="button"
             onClick={() => {
-              const next = on ? value.filter((x) => x !== r) : [...value, r];
+              const next = on ? value.filter((x) => x !== r.value) : [...value, r.value];
               onChange(next.length ? next : ["Técnico"]);
             }}
-            className={`rounded-lg border px-3 py-2 text-[16px] ${on ? "border-[#0f2a44] bg-[#0f2a44] font-semibold text-white" : "border-slate-300 bg-white text-slate-700"}`}>
-            {r}
+            className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left ${on ? "border-[#0f2a44] bg-[#0f2a44] text-white" : "border-slate-300 bg-white text-slate-700"}`}>
+            <span>
+              <span className="block text-[17px] font-semibold">{r.label}</span>
+              <span className={`block text-[14px] ${on ? "text-white/80" : "text-slate-500"}`}>{r.hint}</span>
+            </span>
+            {on && <span className="text-[18px]">✓</span>}
           </button>
         );
       })}
@@ -282,7 +297,7 @@ export default function UsuariosAdminPage() {
                 {!u.isActive && <span className="ml-2 rounded-md bg-slate-100 px-2 py-0.5 align-middle text-[13px] font-semibold text-slate-600">Desactivado</span>}
               </span>
               <span className="block truncate text-[16px] text-slate-600">
-                {(u.roles ?? []).join(", ")}
+                {[...new Set((u.roles ?? []).map(roleLabel))].join(", ")}
                 {mustChange[u.id] && <span className="text-amber-700"> · Tiene que elegir PIN</span>}
               </span>
             </span>
