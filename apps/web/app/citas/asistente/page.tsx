@@ -2,9 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import MobileNav from "../../components/MobileNav";
-import { Icon } from "../../components/ui/Icon";
-import InfoHint from "../../components/ui/InfoHint";
+import { Button, Field, I, inputCls, PageHeader, SectionHeader, Shell } from "../../components/ds";
 import { useSession } from "../../components/useSession";
 import {
   createAppointment,
@@ -13,8 +11,8 @@ import {
   type AvailabilityDayDetail,
   type AvailabilityTechnicianDay,
 } from "../../core/ordersApi";
-import { semaphoreBadgeClass, semaphorePlainLabel } from "../../core/semaphore";
 import { trackUxEvent } from "../../core/uxMetrics";
+import { ChoiceRow, MicIcon, Msg, SlotPicker } from "../nueva/parts";
 
 type SpeechRecognitionResultLike = {
   isFinal: boolean;
@@ -218,10 +216,6 @@ function isAffirmative(text: string) {
 function isNegative(text: string) {
   const n = normalizeText(text);
   return n.includes("no") || n.includes("cancel");
-}
-
-function statusClass(status: "GREEN" | "YELLOW" | "RED") {
-  return semaphoreBadgeClass(status);
 }
 
 function speechErrorMessage(code?: string) {
@@ -819,202 +813,210 @@ export default function CitasAsistentePage() {
     }, 700);
   }, [assistantPrompt, voiceSupported, handsFreeMode, voiceStep, isListening, isSpeaking]);
 
+  const summaryRows: Array<[string, string]> = [
+    ["Cliente", name],
+    ["Teléfono", phone],
+    ["Matrícula", plate || "-"],
+    ["Trabajo", workType],
+    ["Duración", `${duration} min`],
+    ["Técnico", selectedTechnician?.name ?? "-"],
+    ["Día y hora", selectedSlot ? new Date(selectedSlot.startAt).toLocaleString("es-ES", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "-"],
+  ];
+
   return (
-    <main className="min-h-screen app-bg module-office px-4 pt-4 mobile-nav-safe">
-      <section className="module-hero module-office mx-auto w-full max-w-4xl p-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-2">
-            <h1 className="module-title inline-flex items-center gap-2">
-              <Icon name="new" className="h-6 w-6" />
-              Asistente de cita
-            </h1>
-            <InfoHint text="Crea citas rápido por voz o paso a paso." />
-          </div>
-          <Link href="/citas/nueva" className="module-map-chip">Modo normal</Link>
-        </div>
-        <p className="mt-2 surface-status p-3 text-sm font-extrabold text-blue-900">
-          {assistantPrompt}
+    <Shell back="/calendario">
+      <PageHeader
+        title="Asistente de cita"
+        subtitle="Crea la cita por voz o paso a paso."
+        right={<Link href="/citas/nueva" className="shrink-0 rounded-lg border border-slate-400 px-3 py-2 text-[16px] font-bold text-[#0f2a44] hover:bg-slate-50">Modo normal</Link>}
+      />
+
+      {/* Voz */}
+      <div className="rounded-xl border border-slate-300 p-4">
+        <p className="flex items-start gap-3 text-[18px] font-semibold text-[#0f2a44]">
+          <MicIcon className={`mt-0.5 h-6 w-6 shrink-0 ${isListening ? "animate-pulse text-red-600" : ""}`} />
+          <span>{assistantPrompt}</span>
         </p>
-        <div className="mt-2 flex items-center gap-2">
-          <InfoHint text="El asistente pregunta y avanza solo." />
-        </div>
-        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-4">
-          <button
-            onClick={() => void activateHandsFree()}
-            disabled={!voiceSupported || voiceArmed}
-            className="cta-primary p-2 text-xs disabled:opacity-40"
-          >
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button type="button" kind="outline" size="sm" onClick={() => void activateHandsFree()} disabled={!voiceSupported || voiceArmed}>
             {voiceArmed ? "Manos libres activo" : "Activar manos libres"}
-          </button>
-          <button onClick={() => stopListening()} disabled={!isListening} className="cta-secondary p-2 text-xs disabled:opacity-40">
+          </Button>
+          <Button type="button" kind="outline" size="sm" onClick={() => stopListening()} disabled={!isListening}>
             Detener escucha
-          </button>
-          <button onClick={() => setVoiceMode((v) => !v)} className="cta-secondary p-2 text-xs">
+          </Button>
+          <Button type="button" kind="outline" size="sm" onClick={() => setVoiceMode((v) => !v)} aria-pressed={voiceMode}>
             Voz asistente: {voiceMode ? "ON" : "OFF"}
-          </button>
-          <button onClick={() => setHandsFreeMode((v) => !v)} className="cta-secondary p-2 text-xs">
+          </Button>
+          <Button type="button" kind="outline" size="sm" onClick={() => setHandsFreeMode((v) => !v)} aria-pressed={handsFreeMode}>
             Manos libres: {handsFreeMode ? "ON" : "OFF"}
-          </button>
-          <button onClick={() => setVoiceText("")} className="cta-secondary p-2 text-xs">
+          </Button>
+          <Button type="button" kind="ghost" size="sm" onClick={() => setVoiceText("")}>
             Limpiar texto
-          </button>
+          </Button>
         </div>
-        <textarea className="mt-2 w-full rounded-xl border-2 border-slate-200 p-2 text-xs font-semibold text-slate-800" rows={3} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} placeholder={voiceSupported ? "Transcripción de voz..." : "Navegador sin reconocimiento de voz"} />
-        {voiceStatus && <p className="mt-1 text-xs font-semibold text-slate-600">{voiceStatus}</p>}
-      </section>
+        <div className="mt-4">
+          <Field label="Lo que he oído">
+            <textarea className={inputCls} rows={2} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} placeholder={voiceSupported ? "Transcripción de voz..." : "Navegador sin reconocimiento de voz"} />
+          </Field>
+        </div>
+        {voiceStatus && <p className="mt-2 text-[15px] text-slate-600">{voiceStatus}</p>}
+      </div>
 
       {!canCreate ? (
-        <section className="mx-auto mt-4 w-full max-w-4xl rounded-2xl border-2 border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
-          No tienes permiso para crear citas.
-        </section>
+        <div className="mt-6"><Msg tone="warn">No tienes permiso para crear citas.</Msg></div>
       ) : (
-        <section className="mx-auto mt-4 w-full max-w-4xl surface-content p-4">
-          {step === 1 && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="Nombre cliente*" value={name} onChange={(e) => setName(e.target.value)} />
-              <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="Teléfono*" value={phone} onChange={(e) => setPhone(e.target.value)} />
-              <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" placeholder="Matrícula" value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} />
-              <select className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
-                <option value={30}>30 min</option>
-                <option value={60}>60 min</option>
-                <option value={90}>90 min</option>
-                <option value={120}>120 min</option>
-                <option value={180}>180 min</option>
-              </select>
-              <input className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold sm:col-span-2" placeholder="Motivo / trabajo" value={workType} onChange={(e) => setWorkType(e.target.value)} />
-              <textarea className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold sm:col-span-2" rows={3} placeholder="Notas opcionales" value={notes} onChange={(e) => setNotes(e.target.value)} />
-              <button
-                onClick={() => {
-                  setStep(2);
-                  setVoiceStep("TECHNICIAN");
-                }}
-                disabled={!hasClientData || workType.trim().length < 3}
-                className="rounded-xl bg-blue-700 p-3 text-sm font-extrabold text-white disabled:opacity-40 sm:col-span-2"
-              >
-                Continuar: elegir técnico
-              </button>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div>
-              <p className="text-xs font-semibold text-slate-600">Fecha base de búsqueda</p>
-              <input type="date" className="mt-1 rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} />
-              <div className="mt-3 space-y-2">
-                {loading && <p className="text-sm font-semibold text-slate-500">Cargando técnicos...</p>}
-                {technicians.map((t) => (
-                  <button
-                    key={t.technicianId}
+        <>
+          <SectionHeader
+            title={["Cliente y trabajo", "Técnico", "Día", "Hora", "Resumen", "Cita creada"][step - 1] ?? ""}
+            right={step <= 5 ? `Paso ${step} de 5` : undefined}
+          />
+          <div className="mt-4">
+            {step === 1 && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Nombre del cliente *">
+                  <input className={inputCls} placeholder="Nombre y apellidos" value={name} onChange={(e) => setName(e.target.value)} />
+                </Field>
+                <Field label="Teléfono *">
+                  <input className={inputCls} placeholder="Número de contacto" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                </Field>
+                <Field label="Matrícula">
+                  <input className={`${inputCls} uppercase`} placeholder="1234-ABC" value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} />
+                </Field>
+                <Field label="Duración">
+                  <select className={inputCls} value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
+                    <option value={30}>30 min</option>
+                    <option value={60}>60 min</option>
+                    <option value={90}>90 min</option>
+                    <option value={120}>120 min</option>
+                    <option value={180}>180 min</option>
+                  </select>
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Motivo / trabajo *">
+                    <input className={inputCls} placeholder="Revisión tacógrafo" value={workType} onChange={(e) => setWorkType(e.target.value)} />
+                  </Field>
+                </div>
+                <div className="sm:col-span-2">
+                  <Field label="Notas (opcional)">
+                    <textarea className={inputCls} rows={3} placeholder="Notas opcionales" value={notes} onChange={(e) => setNotes(e.target.value)} />
+                  </Field>
+                </div>
+                <div className="sm:col-span-2">
+                  <Button
+                    type="button"
+                    full
+                    size="lg"
                     onClick={() => {
-                      setSelectedTechId(t.technicianId);
-                      setStep(3);
-                      setVoiceStep("DATE");
+                      setStep(2);
+                      setVoiceStep("TECHNICIAN");
                     }}
-                    className={`w-full rounded-xl border-2 p-3 text-left ${statusClass(t.dayStatus)}`}
+                    disabled={!hasClientData || workType.trim().length < 3}
                   >
-                    <p className="text-sm font-extrabold">{t.name}</p>
-                    <p className="text-xs font-semibold">Estado en fecha seleccionada: {semaphorePlainLabel(t.dayStatus)}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div>
-              <p className="text-sm font-extrabold text-slate-900">Días disponibles (7 días)</p>
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {rangeDays.map((d) => (
-                  <button key={d.date} onClick={() => void pickDay(d.date)} className={`rounded-xl border-2 p-3 text-left ${statusClass(d.status)}`}>
-                    <p className="text-xs font-extrabold">{new Date(`${d.date}T12:00:00`).toLocaleDateString("es-ES", { weekday: "short", day: "2-digit", month: "2-digit" })}</p>
-                    <p className="text-xs font-semibold">{d.status}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <article className="rounded-xl border-2 border-slate-200 p-3">
-                <h3 className="text-sm font-extrabold text-slate-800">Mañana</h3>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {(dayDetail?.morningSlots ?? []).map((s) => {
-                    const active = selectedSlot?.startAt === s.startAt;
-                    const label = new Date(s.startAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-                    return (
-                      <button key={s.startAt} onClick={() => setSelectedSlot(s)} className={`rounded-lg border-2 px-3 py-2 text-xs font-extrabold ${active ? "border-blue-600 bg-blue-600 text-white" : "border-emerald-300 bg-emerald-50 text-emerald-900"}`}>
-                        {label}
-                      </button>
-                    );
-                  })}
+                    Continuar: elegir técnico
+                  </Button>
                 </div>
-              </article>
-              <article className="rounded-xl border-2 border-slate-200 p-3">
-                <h3 className="text-sm font-extrabold text-slate-800">Tarde</h3>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {(dayDetail?.afternoonSlots ?? []).map((s) => {
-                    const active = selectedSlot?.startAt === s.startAt;
-                    const label = new Date(s.startAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-                    return (
-                      <button key={s.startAt} onClick={() => setSelectedSlot(s)} className={`rounded-lg border-2 px-3 py-2 text-xs font-extrabold ${active ? "border-blue-600 bg-blue-600 text-white" : "border-emerald-300 bg-emerald-50 text-emerald-900"}`}>
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </article>
-              <button
-                onClick={() => {
-                  setStep(5);
-                  setVoiceStep("CONFIRM");
-                }}
-                disabled={!selectedSlot}
-                className="rounded-xl bg-blue-700 p-3 text-sm font-extrabold text-white disabled:opacity-40 md:col-span-2"
-              >
-                Continuar: ver resumen
-              </button>
-            </div>
-          )}
-
-          {step === 5 && (
-            <div className="space-y-3">
-              <div className="rounded-xl border-2 border-slate-200 p-3 text-sm font-semibold text-slate-700">
-                <p><b>Cliente:</b> {name}</p>
-                <p><b>Teléfono:</b> {phone}</p>
-                <p><b>Matrícula:</b> {plate || "-"}</p>
-                <p><b>Trabajo:</b> {workType}</p>
-                <p><b>Duración:</b> {duration} min</p>
-                <p><b>Fecha/hora:</b> {selectedSlot ? new Date(selectedSlot.startAt).toLocaleString("es-ES") : "-"}</p>
               </div>
-              <button onClick={() => void confirmAppointment()} disabled={saving || !selectedSlot} className="w-full rounded-xl bg-emerald-700 p-3 text-sm font-extrabold text-white disabled:opacity-40">
-                {saving ? "Confirmando..." : "Confirmar cita"}
-              </button>
-            </div>
-          )}
+            )}
 
-          {step === 6 && okMsg && (
-            <div className="space-y-3">
-              <p className="rounded-xl border-2 border-emerald-200 bg-emerald-50 p-3 text-sm font-extrabold text-emerald-800">
-                {okMsg}
-              </p>
-              {lastWhatsappUrl && (
-                <a href={lastWhatsappUrl} target="_blank" rel="noreferrer" className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-sm font-extrabold text-emerald-800">
-                  <Icon name="alert" className="h-4 w-4" />
-                  Abrir WhatsApp manualmente
-                </a>
-              )}
-              <Link href="/citas/nueva" className="inline-flex w-full items-center justify-center rounded-xl border-2 border-slate-300 bg-white p-3 text-sm font-extrabold text-slate-800">
-                Crear otra cita
-              </Link>
-            </div>
-          )}
+            {step === 2 && (
+              <div>
+                <Field label="Día a partir del que buscar">
+                  <input type="date" className={inputCls} value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} />
+                </Field>
+                <div className="mt-4 space-y-2">
+                  {loading && <p className="text-[17px] text-slate-500">Cargando técnicos…</p>}
+                  {technicians.map((t) => (
+                    <ChoiceRow
+                      key={t.technicianId}
+                      title={t.name}
+                      status={t.dayStatus}
+                      selected={selectedTechId === t.technicianId}
+                      onClick={() => {
+                        setSelectedTechId(t.technicianId);
+                        setStep(3);
+                        setVoiceStep("DATE");
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
 
-          {error && <p className="mt-3 rounded-xl border-2 border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
-        </section>
+            {step === 3 && (
+              <div>
+                <p className="text-[17px] text-slate-600">Próximos 7 días de {selectedTechnician?.name ?? "este técnico"}. Toca un día.</p>
+                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {rangeDays.map((d) => (
+                    <ChoiceRow
+                      key={d.date}
+                      title={new Date(`${d.date}T12:00:00`).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "short" })}
+                      status={d.status}
+                      selected={d.date === selectedDate && !!dayDetail}
+                      onClick={() => void pickDay(d.date)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {step === 4 && (
+              <div>
+                <SlotPicker morning={dayDetail?.morningSlots ?? []} afternoon={dayDetail?.afternoonSlots ?? []} selected={selectedSlot} onPick={setSelectedSlot} />
+                <div className="mt-6">
+                  <Button
+                    type="button"
+                    full
+                    size="lg"
+                    onClick={() => {
+                      setStep(5);
+                      setVoiceStep("CONFIRM");
+                    }}
+                    disabled={!selectedSlot}
+                  >
+                    Continuar: ver resumen
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {step === 5 && (
+              <div>
+                <div>
+                  {summaryRows.map(([label, value]) => (
+                    <div key={label} className="flex items-baseline gap-3 border-b border-slate-200 py-3.5">
+                      <span className="w-28 shrink-0 text-[16px] text-slate-600">{label}</span>
+                      <span className="min-w-0 flex-1 break-words text-[18px] font-bold text-[#0f2a44]">{value}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-6">
+                  <Button type="button" full size="lg" icon="calendar" onClick={() => void confirmAppointment()} disabled={saving || !selectedSlot}>
+                    {saving ? "Confirmando…" : "Confirmar cita"}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {step === 6 && okMsg && (
+              <div className="space-y-3">
+                <Msg tone="ok">{okMsg}</Msg>
+                {lastWhatsappUrl && (
+                  <a href={lastWhatsappUrl} target="_blank" rel="noreferrer" className="flex w-full items-center justify-center gap-2 rounded-xl border border-green-600 bg-white px-5 py-3 text-[18px] font-bold text-green-700 hover:bg-green-50">
+                    <I name="whatsapp" className="h-5 w-5" strokeWidth={2.2} />
+                    Abrir WhatsApp manualmente
+                  </a>
+                )}
+                <Link href="/citas/nueva" className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-400 bg-white px-5 py-3 text-[18px] font-bold text-[#0f2a44] hover:bg-slate-50">
+                  <I name="plus" className="h-5 w-5" strokeWidth={2.2} />
+                  Crear otra cita
+                </Link>
+              </div>
+            )}
+
+            {error && <div className="mt-4"><Msg tone="error">{error}</Msg></div>}
+          </div>
+        </>
       )}
-
-      <MobileNav />
-    </main>
+    </Shell>
   );
 }
