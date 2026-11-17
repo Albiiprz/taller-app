@@ -3,23 +3,38 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { listInventoryProducts, listWorkOrders, type InventoryProduct } from "../core/ordersApi";
-import { empezar, getSummary, stepOf, STEP_LABEL, terminar, type OrdenStep, type OrdenSummary } from "../core/ordenApi";
+import {
+  empezar,
+  getSummary,
+  listTachoReminders,
+  markTachoReminderDone,
+  stepOf,
+  terminar,
+  type OrdenSummary,
+  type TachoReminder,
+} from "../core/ordenApi";
 import type { OtItem } from "../core/workflow";
-import { Icon } from "./ui/Icon";
 import { useSession } from "./useSession";
-import TachoRemindersCard from "./TachoRemindersCard";
+import {
+  AlertBar,
+  Button,
+  Empty,
+  Eyebrow,
+  I,
+  Kpis,
+  PageHeader,
+  Row,
+  SearchBox,
+  SectionHeader,
+  Shell,
+  StepPill,
+  setAlertsDot,
+} from "./ds";
 
-// «Hoy» (oficina) y «Mis trabajos» (taller): lo de hoy y lo que sigue abierto, en 4 estados.
+// «Hoy» (oficina) y «Mis trabajos» (taller), con el diseño claro.
 
 type Mode = "oficina" | "taller";
 type Product = InventoryProduct & { kind?: string | null };
-
-const STEP_STYLE: Record<OrdenStep, { card: string; stripe: string; badge: string }> = {
-  citado: { card: "bg-white border-slate-200", stripe: "bg-slate-300", badge: "bg-indigo-100 text-indigo-700" },
-  en_taller: { card: "bg-blue-50 border-blue-200", stripe: "bg-blue-500", badge: "bg-orange-100 text-orange-700" },
-  listo: { card: "bg-emerald-50 border-emerald-300", stripe: "bg-emerald-500", badge: "bg-green-100 text-green-700" },
-  entregado: { card: "bg-white border-slate-200", stripe: "bg-teal-500", badge: "bg-teal-100 text-teal-700" },
-};
 
 function localYmd(value?: string | null) {
   if (!value) return "";
@@ -29,122 +44,82 @@ function localYmd(value?: string | null) {
 function hour(value?: string | null) {
   return value ? new Date(value).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "";
 }
-function greeting() {
-  const h = new Date().getHours();
-  return h < 13 ? "Buenos días" : h < 21 ? "Buenas tardes" : "Buenas noches";
-}
 function todayLong() {
-  return new Date().toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+  const s = new Date().toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
-
-function SectionLabel({ id, children }: { id?: string; children: React.ReactNode }) {
-  return (
-    <div id={id} className="flex scroll-mt-4 items-center gap-2 px-1">
-      <span className="h-4 w-1 shrink-0 rounded-full bg-amber-400" />
-      <p className="text-xs font-extrabold uppercase tracking-widest text-slate-400">{children}</p>
-    </div>
-  );
+function startOf(o: OtItem) {
+  return o.appointmentStart ?? o.scheduledStart ?? null;
 }
-
-function Empty({ text }: { text: string }) {
-  return (
-    <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 p-5 text-center">
-      <p className="text-sm font-extrabold text-slate-500">{text}</p>
-    </div>
-  );
+function when(o: OtItem, today: string) {
+  const s = startOf(o);
+  if (!s) return "—";
+  return localYmd(s) === today ? hour(s) : new Date(s).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit" });
 }
-
-function CarCard({ o, children }: { o: OtItem; children?: React.ReactNode }) {
-  const step = stepOf(o.stage);
-  const st = STEP_STYLE[step];
-  const start = o.appointmentStart ?? o.scheduledStart;
-  const isToday = localYmd(start) === localYmd(new Date().toISOString());
-  return (
-    <div className={`relative overflow-hidden rounded-2xl border-2 ${st.card}`}>
-      <span className={`absolute inset-x-0 top-0 h-1 ${st.stripe}`} />
-      <div className="flex items-center gap-3 p-4 pt-5">
-        <Link href={`/ordenes/${o.id}`} className="btn-tap min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
-            {start && <p className="text-base font-black tabular-nums text-slate-900">{isToday ? hour(start) : new Date(start).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit" })}</p>}
-            <p className="text-lg font-black tracking-wide text-slate-900">{o.plate}</p>
-          </div>
-          <p className="mt-0.5 truncate text-sm font-extrabold text-slate-800">{o.clientName || "Sin cliente"}</p>
-          <p className="truncate text-xs font-semibold text-slate-600">{o.appointmentWorkType || o.title}{o.technicianName ? ` · ${o.technicianName}` : ""}</p>
-          <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-extrabold ${st.badge}`}>{STEP_LABEL[step]}</span>
-        </Link>
-        {children}
-      </div>
-    </div>
-  );
+function work(o: OtItem) {
+  return o.appointmentWorkType || o.title;
 }
-
-function Alert({ href, tone, icon, title, sub }: { href: string; tone: "amber" | "rose"; icon: "alert" | "inventory" | "bell"; title: string; sub: string }) {
-  const c = tone === "rose"
-    ? { box: "border-rose-300 bg-rose-50", iconBox: "bg-rose-100", icon: "text-rose-700", title: "text-rose-900", sub: "text-rose-700", chev: "text-rose-400" }
-    : { box: "border-amber-300 bg-amber-50", iconBox: "bg-amber-100", icon: "text-amber-700", title: "text-amber-900", sub: "text-amber-700", chev: "text-amber-400" };
-  return (
-    <Link href={href} className={`btn-tap flex items-center gap-3 rounded-2xl border p-4 ${c.box}`}>
-      <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${c.iconBox}`}>
-        <Icon name={icon} className={`h-5 w-5 ${c.icon}`} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className={`text-sm font-extrabold ${c.title}`}>{title}</p>
-        <p className={`mt-0.5 truncate text-xs font-semibold ${c.sub}`}>{sub}</p>
-      </div>
-      <svg className={`h-4 w-4 shrink-0 ${c.chev}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-      </svg>
-    </Link>
-  );
+function plural(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 export default function TodayBoard({ mode }: { mode: Mode }) {
   const { activeUser } = useSession();
   const roles = (activeUser?.roles ?? []) as string[];
+  const isOffice = roles.some((r) => ["Administración", "Oficina"].includes(r));
   const [orders, setOrders] = useState<OtItem[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [running, setRunning] = useState<Record<string, OrdenSummary>>({});
+  const [tacho, setTacho] = useState<TachoReminder[]>([]);
+  const [sums, setSums] = useState<Record<string, OrdenSummary>>({});
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [today, setToday] = useState("");
   const [loading, setLoading] = useState(true);
+  const [showAvisos, setShowAvisos] = useState(false);
+  const [showOthers, setShowOthers] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const rows = await listWorkOrders();
       setOrders(rows);
       setError("");
-      if (mode === "taller") {
-        const active = rows.filter((o) => stepOf(o.stage) === "en_taller");
-        const sums = await Promise.all(active.map((o) => getSummary(o.id).catch(() => null)));
-        setRunning(Object.fromEntries(sums.filter(Boolean).map((s) => [s!.id, s!])));
-      }
+      const active = rows.filter((o) => stepOf(o.stage) === "en_taller");
+      const list = await Promise.all(active.map((o) => getSummary(o.id).catch(() => null)));
+      setSums(Object.fromEntries(list.filter(Boolean).map((s) => [s!.id, s!])));
     } catch (e) {
       setError(e instanceof Error ? e.message : "No pude cargar los trabajos.");
     } finally {
       setLoading(false);
     }
-  }, [mode]);
+  }, []);
 
   useEffect(() => {
     setToday(localYmd(new Date().toISOString()));
+    setShowAvisos(typeof window !== "undefined" && window.location.hash === "#avisos");
     void load();
-    if (mode === "oficina") listInventoryProducts().then((p) => setProducts(p as Product[])).catch(() => null);
     const t = window.setInterval(() => void load(), 60_000);
     return () => window.clearInterval(t);
-  }, [load, mode]);
+  }, [load]);
+
+  useEffect(() => {
+    if (mode !== "oficina") return;
+    listInventoryProducts().then((p) => setProducts(p as Product[])).catch(() => null);
+    if (isOffice) listTachoReminders(31).then(setTacho).catch(() => null);
+  }, [mode, isOffice]);
+
+  const lowStock = products.filter((p) => p.kind !== "servicio" && p.minStock > 0 && p.stock <= p.minStock);
+  useEffect(() => {
+    if (mode === "oficina") setAlertsDot(lowStock.length + tacho.length > 0);
+  }, [mode, lowStock.length, tacho.length]);
 
   const groups = useMemo(() => {
-    const visible = orders.filter((o) => {
-      const step = stepOf(o.stage);
-      if (step === "en_taller" || step === "listo") return true;
-      return localYmd(o.appointmentStart ?? o.scheduledStart) === today;
-    });
-    const by = (s: OrdenStep) => visible
-      .filter((o) => stepOf(o.stage) === s)
-      .sort((a, b) => String(a.appointmentStart ?? a.scheduledStart ?? "").localeCompare(String(b.appointmentStart ?? b.scheduledStart ?? "")));
-    return { citado: by("citado"), en_taller: by("en_taller"), listo: by("listo") };
+    const by = (pred: (o: OtItem) => boolean) => orders.filter(pred).sort((a, b) => String(startOf(a) ?? "").localeCompare(String(startOf(b) ?? "")));
+    return {
+      llegan: by((o) => stepOf(o.stage) === "citado" && localYmd(startOf(o)) === today),
+      taller: by((o) => stepOf(o.stage) === "en_taller"),
+      listos: by((o) => stepOf(o.stage) === "listo"),
+    };
   }, [orders, today]);
 
   const found = useMemo(() => {
@@ -154,8 +129,6 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     return orders.filter((o) => norm(`${o.plate} ${o.clientName ?? ""}`).includes(t)).slice(0, 8);
   }, [q, orders]);
 
-  const lowStock = products.filter((p) => p.kind !== "servicio" && p.minStock > 0 && p.stock <= p.minStock);
-
   async function act(o: OtItem, action: "empezar" | "terminar") {
     setBusy(o.id);
     try { await (action === "empezar" ? empezar(o.id) : terminar(o.id)); await load(); }
@@ -163,125 +136,177 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     finally { setBusy(""); }
   }
 
-  const canWork = roles.some((r) => ["Técnico", "Jefe de Taller", "Administración", "Oficina"].includes(r));
-  const workshopButtons = (o: OtItem) => {
-    if (!canWork) return null;
-    const isRunning = running[o.id]?.running;
+  const errorBox = error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] text-red-700">{error}</p>;
+
+  // ── Mis trabajos (taller) ──────────────────────────────
+  if (mode === "taller") {
+    const me = activeUser?.id;
+    const mineOrFree = (o: OtItem) => !o.assignedToUserId || o.assignedToUserId === me;
+    const enCurso = groups.taller.filter((o) => mineOrFree(o) && sums[o.id]?.running);
+    const pendientes = [...groups.taller.filter((o) => mineOrFree(o) && !sums[o.id]?.running), ...groups.llegan.filter(mineOrFree)];
+    const otros = [...groups.taller, ...groups.llegan].filter((o) => !mineOrFree(o));
+    const firstName = (activeUser?.name ?? "").split(" ")[0];
     return (
-      <div className="flex shrink-0 flex-col gap-2">
-        {!isRunning && (
-          <button type="button" disabled={busy === o.id} onClick={() => void act(o, "empezar")} className="btn-tap rounded-xl bg-[#0b2a4a] px-4 py-3 text-sm font-black text-white shadow-md disabled:opacity-50">Empiezo</button>
-        )}
-        {(isRunning || stepOf(o.stage) === "en_taller") && (
-          <button type="button" disabled={busy === o.id} onClick={() => void act(o, "terminar")} className="btn-tap rounded-xl bg-emerald-600 px-4 py-3 text-sm font-black text-white shadow-md disabled:opacity-50">Terminado</button>
-        )}
-        {isRunning && <p className="text-center text-[10px] font-extrabold uppercase tracking-wide text-blue-700">En marcha</p>}
-      </div>
-    );
-  };
-
-  const mine = (list: OtItem[]) => mode === "taller" && activeUser
-    ? [...list.filter((o) => o.assignedToUserId === activeUser.id), ...list.filter((o) => o.assignedToUserId !== activeUser.id)]
-    : list;
-
-  const kpis = mode === "oficina"
-    ? [
-        { id: "llegan", label: "Llegan hoy", value: groups.citado.length, note: "Con cita", bg: "bg-[#0b2a4a]" },
-        { id: "taller", label: "En taller", value: groups.en_taller.length, note: "Trabajando", bg: "bg-amber-500" },
-        { id: "listos", label: "Listos", value: groups.listo.length, note: "Avisar y entregar", bg: "bg-emerald-600" },
-      ]
-    : [
-        { id: "taller", label: "En taller", value: groups.en_taller.length, note: "Abiertos", bg: "bg-amber-500" },
-        { id: "llegan", label: "Llegan hoy", value: groups.citado.length, note: "Con cita", bg: "bg-[#0b2a4a]" },
-        { id: "listos", label: "Terminados", value: groups.listo.length, note: "Esperan al cliente", bg: "bg-emerald-600" },
-      ];
-
-  return (
-    <>
-      {/* ── HERO ── */}
-      <div
-        className="relative overflow-hidden px-4 pb-5 pt-4 lg:pt-6"
-        style={{
-          backgroundImage: `linear-gradient(135deg, rgba(11,42,74,0.78) 0%, rgba(18,40,64,0.72) 55%, rgba(29,41,59,0.78) 100%), url('${mode === "oficina" ? "/banner-inicio.webp" : "/banner-taller.webp"}')`,
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-        }}
-      >
-        <div className="pointer-events-none absolute -top-16 right-0 h-64 w-64 rounded-full opacity-10" style={{ background: "radial-gradient(circle, #f59e0b 0%, transparent 70%)" }} />
-        <div className="pointer-events-none absolute -bottom-8 left-0 h-48 w-48 rounded-full opacity-5" style={{ background: "radial-gradient(circle, #60a5fa 0%, transparent 70%)" }} />
-        <div className="relative mx-auto w-full max-w-4xl">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-extrabold uppercase tracking-widest text-amber-400">{greeting()}</p>
-              <h1 className="mt-1 text-[2rem] font-black leading-tight text-white sm:text-3xl">{activeUser?.name ?? "—"}</h1>
-              <p className="mt-1 text-sm font-semibold capitalize text-white/50">{todayLong()}</p>
-            </div>
-            <span className="shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold text-white" style={{ background: "rgba(245,158,11,0.2)", border: "1px solid rgba(245,158,11,0.4)" }}>
-              {mode === "oficina" ? "Hoy" : "Mis trabajos"}
-            </span>
-          </div>
-          {mode === "oficina" && (
-            <div className="mt-4 flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 backdrop-blur-sm">
-              <Icon name="search" className="h-5 w-5 shrink-0 text-white/60" />
-              <input className="w-full bg-transparent text-base font-semibold text-white placeholder:text-white/50 outline-none" placeholder="Buscar matrícula o cliente" value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ── CONTENIDO ── */}
-      <div className="mx-auto w-full max-w-4xl space-y-5 px-4 pb-28 pt-5">
-        {error && <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</div>}
-
-        {found.length > 0 && (
-          <div className="space-y-2">
-            <SectionLabel>Resultados</SectionLabel>
-            {found.map((o) => <CarCard key={o.id} o={o} />)}
-          </div>
-        )}
-
-        <div className="grid grid-cols-3 gap-3">
-          {kpis.map((k) => (
-            <a key={k.id} href={`#${k.id}`} className={`btn-tap rounded-2xl p-3 text-white sm:p-4 ${k.bg}`}>
-              <p className="text-[10px] font-extrabold uppercase leading-tight tracking-[0.16em] opacity-70">{k.label}</p>
-              <p className="mt-1 text-4xl font-black leading-none sm:text-5xl">{k.value}</p>
-              <p className="mt-1 text-[11px] font-semibold leading-tight opacity-75 sm:text-xs">{k.note}</p>
-            </a>
-          ))}
-        </div>
-
-        {mode === "oficina" && (
+      <Shell title="Mis trabajos">
+        <p className="border-b border-slate-200 pb-4 text-[18px] text-slate-600">{firstName ? `${firstName} · ` : ""}Hoy, {todayLong().split(", ")[1] ?? todayLong()}</p>
+        {errorBox}
+        {loading ? <Empty>Cargando…</Empty> : (
           <>
-            <TachoRemindersCard role={roles.includes("Administración") ? "Administración" : roles.includes("Oficina") ? "Oficina" : ""} />
-            {lowStock.length > 0 && (
-              <Alert href="/inventario" tone="rose" icon="inventory" title={`Hay que pedir ${lowStock.length} pieza${lowStock.length > 1 ? "s" : ""}`}
-                sub={`${lowStock.slice(0, 4).map((p) => p.name).join(", ")}${lowStock.length > 4 ? "…" : ""} · ver lista de pedido`} />
+            {enCurso.length > 0 && (
+              <>
+                <Eyebrow>En curso</Eyebrow>
+                {enCurso.map((o) => (
+                  <div key={o.id} className="border-b border-slate-200 pb-6">
+                    <Link href={`/ordenes/${o.id}`} className="flex gap-4">
+                      <span className="w-1.5 shrink-0 rounded-full bg-green-600" />
+                      <span className="min-w-0">
+                        <span className="block text-[44px] font-extrabold leading-none tracking-tight text-[#0f2a44]">{o.plate}</span>
+                        <span className="mt-2 block text-[20px] font-extrabold text-[#0f2a44]">{o.clientName || "Sin cliente"}</span>
+                        <span className="block text-[19px] text-slate-700">{work(o)}</span>
+                        <span className="mt-1 block text-[17px] text-slate-500">En marcha desde las <b className="font-semibold text-slate-700">{hour(sums[o.id]?.startedAt)}</b></span>
+                      </span>
+                    </Link>
+                    <Button kind="success" size="lg" full className="mt-5" disabled={busy === o.id} onClick={() => void act(o, "terminar")}>Terminado</Button>
+                    <div className="mt-4 flex items-center justify-center gap-4 text-[17px] text-[#0f2a44]">
+                      <Link href={`/ordenes/${o.id}#extra`} className="flex items-center gap-2"><I name="plus" className="h-6 w-6" />Añadir extra</Link>
+                      <span className="text-slate-400">·</span>
+                      <Link href={`/ordenes/${o.id}#fotos`} className="flex items-center gap-2"><I name="camera" className="h-6 w-6" />Foto</Link>
+                      <span className="text-slate-400">·</span>
+                      <Link href={`/ordenes/${o.id}#fotos`} className="flex items-center gap-2"><I name="note" className="h-6 w-6" />Nota</Link>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+            <Eyebrow>Pendientes</Eyebrow>
+            {pendientes.length === 0 ? <Empty>No tienes nada pendiente.</Empty> : pendientes.map((o) => (
+              <Row key={o.id} lead={when(o, today)} title={o.plate} sub={work(o)} href={undefined}
+                right={<Button size="sm" disabled={busy === o.id} onClick={() => void act(o, "empezar")}>Empiezo</Button>} />
+            ))}
+            {otros.length > 0 && (
+              <>
+                <button type="button" onClick={() => setShowOthers((v) => !v)} className="flex w-full items-center justify-between border-b border-slate-200 py-5 text-[20px] font-extrabold text-[#0f2a44]">
+                  Ver trabajos de compañeros <I name="chevron" className={`h-6 w-6 text-slate-600 transition-transform ${showOthers ? "rotate-90" : ""}`} />
+                </button>
+                {showOthers && otros.map((o) => (
+                  <Row key={o.id} lead={when(o, today)} title={o.plate} sub={`${work(o)}${o.technicianName ? ` · ${o.technicianName}` : ""}`} href={`/ordenes/${o.id}`} right={<StepPill step={stepOf(o.stage)} />} />
+                ))}
+              </>
             )}
           </>
         )}
+      </Shell>
+    );
+  }
 
-        {loading ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm font-semibold text-slate-500">Cargando trabajos…</div>
-        ) : mode === "oficina" ? (
-          <>
-            <div className="space-y-2"><SectionLabel id="llegan">Llegan hoy</SectionLabel>
-              {groups.citado.length ? groups.citado.map((o) => <CarCard key={o.id} o={o} />) : <Empty text="No hay más citas para hoy." />}</div>
-            <div className="space-y-2"><SectionLabel id="taller">En el taller</SectionLabel>
-              {groups.en_taller.length ? groups.en_taller.map((o) => <CarCard key={o.id} o={o} />) : <Empty text="Nada en el taller ahora." />}</div>
-            <div className="space-y-2"><SectionLabel id="listos">Listos: avisar y entregar</SectionLabel>
-              {groups.listo.length ? groups.listo.map((o) => <CarCard key={o.id} o={o} />) : <Empty text="Nada pendiente de entregar." />}</div>
-          </>
-        ) : (
-          <>
-            <div className="space-y-2"><SectionLabel id="taller">Ahora en el taller</SectionLabel>
-              {groups.en_taller.length ? mine(groups.en_taller).map((o) => <CarCard key={o.id} o={o}>{workshopButtons(o)}</CarCard>) : <Empty text="Nada en marcha." />}</div>
-            <div className="space-y-2"><SectionLabel id="llegan">Llegan hoy</SectionLabel>
-              {groups.citado.length ? mine(groups.citado).map((o) => <CarCard key={o.id} o={o}>{workshopButtons(o)}</CarCard>) : <Empty text="No hay más citas para hoy." />}</div>
-            <div className="space-y-2"><SectionLabel id="listos">Terminados, esperando al cliente</SectionLabel>
-              {groups.listo.length ? groups.listo.map((o) => <CarCard key={o.id} o={o} />) : <Empty text="Nada esperando." />}</div>
-          </>
-        )}
+  // ── Hoy (oficina) ──────────────────────────────────────
+  const avisosText = [
+    tacho.length ? plural(tacho.length, "revisión próxima", "revisiones próximas") : "",
+    lowStock.length ? plural(lowStock.length, "pieza por pedir", "piezas por pedir") : "",
+  ].filter(Boolean).join(" · ");
+
+  const avisos = showAvisos && (tacho.length > 0 || lowStock.length > 0) && (
+    <div id="avisos" className="mt-3 rounded-xl border border-red-100 px-4">
+      {tacho.map((t) => (
+        <Row key={t.vehicleId} title={t.plate}
+          sub={<>{t.clientCompany || t.clientName || "Sin cliente"} · Revisión tacógrafo {t.overdue ? "caducada el" : "el"} {new Date(`${t.nextRevision}T12:00:00`).toLocaleDateString("es-ES")}{t.clientPhone ? <> · <a className="underline" href={`tel:${t.clientPhone}`}>{t.clientPhone}</a></> : null}</>}
+          right={<Button kind="outline" size="sm" onClick={async () => { try { await markTachoReminderDone(t.vehicleId); setTacho((p) => p.filter((x) => x.vehicleId !== t.vehicleId)); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); } }}>Ya avisado</Button>} />
+      ))}
+      {lowStock.length > 0 && (
+        <Row title="Piezas por pedir" sub={lowStock.map((p) => p.name).join(", ")} href="/inventario" right={<I name="chevron" className="h-6 w-6 text-slate-500" />} />
+      )}
+    </div>
+  );
+
+  const search = found.length > 0 && (
+    <div className="mt-3">
+      {found.map((o) => <Row key={o.id} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`} right={<StepPill step={stepOf(o.stage)} />} />)}
+    </div>
+  );
+
+  const kpis = (
+    <Kpis items={[
+      { value: groups.llegan.length, label: "Llegan", tone: "slate", href: "#llegan" },
+      { value: groups.taller.length, label: "En taller", tone: "amber", href: "#taller" },
+      { value: groups.listos.length, label: groups.listos.length === 1 ? "Listo" : "Listos", tone: "green", href: "#listos" },
+    ]} />
+  );
+
+  return (
+    <Shell wide>
+      {errorBox}
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10">
+        <div>
+          <PageHeader title="Hoy" subtitle={todayLong()} />
+          <SearchBox value={q} onChange={setQ} placeholder="Buscar matrícula o cliente" />
+          {search}
+          <div className="mt-5">{kpis}</div>
+          {avisosText && <AlertBar onClick={() => setShowAvisos((v) => !v)}>{avisosText}</AlertBar>}
+          {avisos}
+
+          <SectionHeader id="llegan" title="Llegan hoy" right={plural(groups.llegan.length, "vehículo", "vehículos")} />
+          {loading ? <Empty>Cargando…</Empty> : groups.llegan.length === 0 ? <Empty>No hay más citas para hoy.</Empty> : (
+            <>
+              <div className="lg:hidden">
+                {groups.llegan.map((o) => <Row key={o.id} lead={when(o, today)} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`} />)}
+              </div>
+              <table className="hidden w-full text-left lg:table">
+                <thead>
+                  <tr className="border-b border-slate-300 text-[16px] text-slate-600">
+                    <th className="py-3 font-normal">Hora</th><th className="py-3 font-normal">Matrícula</th><th className="py-3 font-normal">Cliente</th><th className="py-3 font-normal">Trabajo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {groups.llegan.map((o) => (
+                    <tr key={o.id} className="cursor-pointer border-b border-slate-200 text-[17px] hover:bg-slate-50" onClick={() => { window.location.href = `/ordenes/${o.id}`; }}>
+                      <td className="py-4 font-extrabold tabular-nums text-[#0f2a44]">{when(o, today)}</td>
+                      <td className="py-4 font-extrabold text-[#0f2a44]">{o.plate}</td>
+                      <td className="py-4 text-slate-700">{o.clientName || "—"}</td>
+                      <td className="py-4 text-slate-700">{work(o)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+
+          {/* En el móvil, debajo; en el ordenador, columna derecha */}
+          <div className="lg:hidden">
+            <SectionHeader id="taller" title="En taller" right={plural(groups.taller.length, "vehículo", "vehículos")} />
+            {groups.taller.length === 0 ? <Empty>Nada en el taller ahora.</Empty> : groups.taller.map((o) => (
+              <Row key={o.id} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`} right={<span className="text-[15px] text-slate-500">{o.technicianName ?? ""}</span>} />
+            ))}
+            <SectionHeader id="listos" title="Listos para entregar" right={plural(groups.listos.length, "vehículo", "vehículos")} />
+            {groups.listos.length === 0 ? <Empty>Nada pendiente de entregar.</Empty> : groups.listos.map((o) => (
+              <Row key={o.id} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`} right={<StepPill step="listo" />} />
+            ))}
+          </div>
+        </div>
+
+        <aside className="hidden border-l border-slate-200 pl-10 lg:block">
+          <h2 className="mt-2 text-[30px] font-extrabold tracking-tight text-[#0f2a44]">En taller y listos</h2>
+          <p className="mt-6 rounded-lg bg-amber-50 px-4 py-2 text-[18px] font-bold text-amber-700">En taller</p>
+          {groups.taller.length === 0 ? <Empty>Nada en el taller.</Empty> : groups.taller.map((o) => (
+            <Link key={o.id} href={`/ordenes/${o.id}`} className="flex items-center gap-3 border-b border-slate-200 px-1 py-3.5 text-[17px] hover:bg-slate-50">
+              <span className="min-w-0 flex-1">
+                <b className="block text-[#0f2a44]">{o.plate}</b>
+                <span className="block truncate text-[15px] text-slate-600">{o.clientName || "Sin cliente"} · {work(o)}</span>
+              </span>
+              <span className="shrink-0 text-[15px] text-slate-600">{sums[o.id]?.running ? `desde ${hour(sums[o.id]?.startedAt)}` : "parado"}</span>
+            </Link>
+          ))}
+          <p className="mt-8 rounded-lg bg-green-50 px-4 py-2 text-[18px] font-bold text-green-700">Listos</p>
+          {groups.listos.length === 0 ? <Empty>Nada por entregar.</Empty> : groups.listos.map((o) => (
+            <Link key={o.id} href={`/ordenes/${o.id}`} className="flex items-center gap-3 border-b border-slate-200 px-1 py-3.5 text-[17px] hover:bg-slate-50">
+              <span className="min-w-0 flex-1">
+                <b className="block text-[#0f2a44]">{o.plate}</b>
+                <span className="block truncate text-[15px] text-slate-600">{o.clientName || "Sin cliente"} · {work(o)}</span>
+              </span>
+              <I name="chevron" className="h-5 w-5 shrink-0 text-slate-400" />
+            </Link>
+          ))}
+        </aside>
       </div>
-    </>
+    </Shell>
   );
 }

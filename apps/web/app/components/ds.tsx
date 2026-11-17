@@ -129,9 +129,11 @@ export function Shell({ children, back, title, right, wide = false, hideNav = fa
   }, []);
 
   const bell = (
-    <Link href="/inicio#avisos" aria-label="Avisos" className="relative p-1 text-[#0f2a44]">
-      <I name="bell" className="h-7 w-7" />
-      {alerts && <span className="absolute right-0.5 top-0.5 h-3 w-3 rounded-full border-2 border-white bg-red-600" />}
+    <Link href="/inicio#avisos" aria-label="Avisos" className="inline-flex p-1 text-[#0f2a44]">
+      <span className="relative inline-flex">
+        <I name="bell" className="h-7 w-7" />
+        {alerts && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-white bg-red-600" />}
+      </span>
     </Link>
   );
 
@@ -212,7 +214,7 @@ export function SearchBox({ value, onChange, placeholder }: { value: string; onC
   return (
     <label className="flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3.5 focus-within:border-[#0f2a44]">
       <I name="search" className="h-6 w-6 shrink-0 text-slate-500" />
-      <input className="w-full bg-transparent text-[17px] text-slate-900 outline-none placeholder:text-slate-500" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      <input className="w-full bg-transparent text-[17px] font-normal text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-500" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
 }
@@ -399,7 +401,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export const inputCls = "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-[17px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#0f2a44]";
+export const inputCls = "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-[17px] font-normal text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#0f2a44]";
 
 export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="py-6 text-center text-[17px] text-slate-500">{children}</p>;

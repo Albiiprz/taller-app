@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import MobileNav from "../../components/MobileNav";
 import { useSession } from "../../components/useSession";
 import type { OtItem } from "../../core/workflow";
 import {
@@ -30,48 +29,61 @@ import {
   listPhotos,
   listSignatures,
   saveBudgetLines,
-  STEP_LABEL,
   terminar,
   type AuthVia,
   type BudgetLine,
   type OrdenBudget,
   type OrdenPhoto,
   type OrdenSignature,
-  type OrdenStep,
   type OrdenSummary,
 } from "../../core/ordenApi";
+import {
+  Button,
+  Empty,
+  Field,
+  I,
+  inputCls,
+  LinkRow,
+  MoneyRow,
+  SearchBox,
+  Sheet,
+  Shell,
+  StepPill,
+  Stepper,
+  TextLink,
+  Toast,
+} from "../../components/ds";
 
-// Orden de reparación sencilla: entrada (firma) → trabajo (Empiezo / Terminado) → salida (firma).
+// Orden de reparación: entrada (firma) → trabajo (Empiezo / Terminado) → salida (firma).
 
 type Product = InventoryProduct & { price?: number | null; kind?: string | null };
 
-const STEPS: OrdenStep[] = ["citado", "en_taller", "listo", "entregado"];
-const STEP_STRIPE: Record<OrdenStep, string> = { citado: "#6366f1", en_taller: "#f59e0b", listo: "#10b981", entregado: "#14b8a6" };
 const OFFICE = ["Administración", "Oficina", "Jefe de Taller", "Contabilidad"];
 const WORKSHOP = ["Administración", "Oficina", "Jefe de Taller", "Técnico"];
-
 const STORAGE_PHOTOS = "taller_photos_v1";
 const STORAGE_BUDGET = "taller_budget_v1";
 
 function eur(n: number) {
   return `${n.toFixed(2).replace(".", ",")} €`;
 }
+function when(value?: string | null) {
+  return value ? new Date(value).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "";
+}
+function hour(value?: string | null) {
+  return value ? new Date(value).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "";
+}
 function hm(seconds: number) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   return h > 0 ? `${h} h ${m} min` : `${m} min`;
 }
-function when(value?: string | null) {
-  return value ? new Date(value).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "";
+function plain(v: string) {
+  return v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 function waLink(phone: string | null | undefined, text: string) {
   const digits = (phone ?? "").replace(/\D+/g, "");
   if (!digits) return null;
-  const full = digits.length === 9 ? `34${digits}` : digits;
-  return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
-}
-function plain(v: string) {
-  return v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return `https://wa.me/${digits.length === 9 ? `34${digits}` : digits}?text=${encodeURIComponent(text)}`;
 }
 function safeParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -110,7 +122,6 @@ async function migrateLocalData() {
     if (failed === 0) delete photos[woId];
   }
   try { localStorage.setItem(STORAGE_PHOTOS, JSON.stringify(photos)); } catch { /* ignore */ }
-
   const budgets = safeParse<Record<string, { lines?: BudgetLine[] }>>(localStorage.getItem(STORAGE_BUDGET), {});
   for (const [woId, local] of Object.entries(budgets)) {
     try {
@@ -123,92 +134,100 @@ async function migrateLocalData() {
   try { localStorage.setItem(STORAGE_BUDGET, JSON.stringify(budgets)); } catch { /* ignore */ }
 }
 
-function SignaturePad({ text, defaultName, onSave, onCancel }: {
-  text: string; defaultName: string; onSave: (name: string, dataUrl: string) => Promise<void>; onCancel: () => void;
-}) {
+function SignaturePad({ text, defaultName, onSave }: { text: string; defaultName: string; onSave: (name: string, dataUrl: string) => Promise<void> }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawing = useRef(false);
   const [hasInk, setHasInk] = useState(false);
   const [name, setName] = useState(defaultName);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  function reset() {
     const c = canvasRef.current;
     if (!c) return;
     const ratio = window.devicePixelRatio || 1;
     c.width = c.offsetWidth * ratio;
     c.height = c.offsetHeight * ratio;
     const ctx = c.getContext("2d")!;
-    ctx.scale(ratio, ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.lineWidth = 2.5;
     ctx.lineCap = "round";
     ctx.strokeStyle = "#0f172a";
-  }, []);
+    setHasInk(false);
+  }
+  useEffect(reset, []);
 
-  function point(e: React.PointerEvent<HTMLCanvasElement>) {
+  const point = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
-  }
+  };
 
   return (
-    <div className="space-y-3 rounded-2xl border-2 border-slate-300 bg-slate-50 p-3">
-      <p className="rounded-xl bg-white p-3 text-sm font-semibold text-slate-800">{text}</p>
-      <input className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base font-semibold" placeholder="Nombre de quien firma" value={name} onChange={(e) => setName(e.target.value)} />
-      <canvas
-        ref={canvasRef}
-        className="h-44 w-full touch-none rounded-xl border border-slate-300 bg-white"
-        onPointerDown={(e) => {
-          drawing.current = true;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          const ctx = e.currentTarget.getContext("2d")!;
-          const p = point(e);
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-        }}
-        onPointerMove={(e) => {
-          if (!drawing.current) return;
-          const ctx = e.currentTarget.getContext("2d")!;
-          const p = point(e);
-          ctx.lineTo(p.x, p.y);
-          ctx.stroke();
-          setHasInk(true);
-        }}
-        onPointerUp={() => { drawing.current = false; }}
-      />
-      <p className="text-xs font-semibold text-slate-500">El cliente firma con el dedo dentro del recuadro.</p>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          disabled={!hasInk || !name.trim() || busy}
-          onClick={async () => { setBusy(true); try { await onSave(name.trim(), canvasRef.current!.toDataURL("image/png")); } finally { setBusy(false); } }}
-          className="btn-tap flex-1 rounded-2xl bg-emerald-600 px-4 py-4 text-base font-extrabold text-white disabled:opacity-40"
-        >
-          Guardar firma
-        </button>
-        <button type="button" onClick={onCancel} className="btn-tap rounded-2xl border border-slate-200 bg-white px-4 py-4 text-sm font-extrabold text-slate-700">Cancelar</button>
+    <div className="space-y-4">
+      <div className="rounded-xl bg-amber-50 px-4 py-3 text-[15px] text-amber-900">
+        <p className="font-semibold">{text}</p>
+        <p className="mt-1 text-[13px] text-amber-700">Texto legal pendiente de aprobación por el abogado.</p>
+      </div>
+      <Field label="Nombre de quien firma"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      <div>
+        <p className="mb-1.5 text-[16px] font-semibold text-slate-700">Firma con el dedo</p>
+        <canvas
+          ref={canvasRef}
+          className="h-48 w-full touch-none rounded-xl border border-dashed border-slate-400 bg-white"
+          onPointerDown={(e) => { drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const ctx = e.currentTarget.getContext("2d")!; const p = point(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }}
+          onPointerMove={(e) => { if (!drawing.current) return; const ctx = e.currentTarget.getContext("2d")!; const p = point(e); ctx.lineTo(p.x, p.y); ctx.stroke(); setHasInk(true); }}
+          onPointerUp={() => { drawing.current = false; }}
+        />
+      </div>
+      <div className="grid grid-cols-[auto_1fr] gap-3">
+        <Button kind="outline" onClick={reset}>Limpiar</Button>
+        <Button disabled={!hasInk || !name.trim() || busy} onClick={async () => { setBusy(true); try { await onSave(name.trim(), canvasRef.current!.toDataURL("image/png")); } finally { setBusy(false); } }}>
+          Confirmar firma
+        </Button>
       </div>
     </div>
   );
 }
 
-function CatalogPicker({ products, onPick }: { products: Product[]; onPick: (p: Product) => void }) {
+function CatalogSearch({ products, onPick }: { products: Product[]; onPick: (p: Product) => void }) {
   const [q, setQ] = useState("");
   const found = useMemo(() => {
     const t = plain(q.trim());
     if (t.length < 2) return [];
-    return products.filter((p) => plain(`${p.id} ${p.name} ${p.barcode ?? ""}`).includes(t)).slice(0, 6);
+    return products.filter((p) => plain(`${p.id} ${p.name} ${p.barcode ?? ""}`).includes(t)).slice(0, 8);
   }, [q, products]);
   return (
-    <div className="space-y-2">
-      <input className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base font-semibold" placeholder="Buscar en el catálogo (nombre o código)" value={q} onChange={(e) => setQ(e.target.value)} />
+    <div>
+      <SearchBox value={q} onChange={setQ} placeholder="Buscar en el catálogo" />
+      {found.length > 0 && <p className="mt-4 text-[15px] font-semibold text-slate-500">Resultados</p>}
       {found.map((p) => (
-        <button key={p.id} type="button" onClick={() => { onPick(p); setQ(""); }} className="btn-tap flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm font-semibold">
-          <span>{p.name}{p.kind !== "servicio" ? <span className="text-slate-400"> · quedan {p.stock}</span> : null}</span>
-          <span className="font-extrabold">{p.price !== null && p.price !== undefined ? eur(Number(p.price)) : "sin precio"}</span>
+        <button key={p.id} type="button" onClick={() => { onPick(p); setQ(""); }} className="flex w-full items-center gap-3 border-b border-slate-200 py-3.5 text-left">
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px] font-bold text-[#0f2a44]">{p.name}</span>
+            <span className="block text-[14px] text-slate-500">{p.kind === "servicio" ? "Servicio" : `Pieza · quedan ${p.stock}`}</span>
+          </span>
+          <span className="text-right">
+            <span className="block text-[17px] font-bold text-[#0f2a44]">{p.price !== null && p.price !== undefined ? eur(Number(p.price)) : "—"}</span>
+            <span className="block text-[14px] text-green-700">+ Añadir</span>
+          </span>
         </button>
       ))}
+    </div>
+  );
+}
+
+function FreeLine({ label, onAdd }: { label: string; onAdd: (concept: string, price: string) => void }) {
+  const [c, setC] = useState("");
+  const [p, setP] = useState("");
+  return (
+    <div className="mt-5 rounded-xl bg-slate-50 p-4">
+      <p className="text-[15px] font-semibold text-slate-700">{label}</p>
+      <div className="mt-2 grid grid-cols-[minmax(0,1fr)_96px] gap-2">
+        <input className={inputCls} placeholder="Concepto" value={c} onChange={(e) => setC(e.target.value)} />
+        <input className={inputCls} placeholder="€" inputMode="decimal" value={p} onChange={(e) => setP(e.target.value)} />
+      </div>
+      <Button kind="outline" full className="mt-3" disabled={!c.trim()} onClick={() => { onAdd(c.trim(), p); setC(""); setP(""); }}>Añadir</Button>
     </div>
   );
 }
@@ -232,27 +251,19 @@ export default function OrdenPage() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
-  const [signing, setSigning] = useState<"ENTRADA" | "ENTREGA" | null>(null);
-  const [lines, setLines] = useState<BudgetLine[]>([]);
-  const [linesDirty, setLinesDirty] = useState(false);
-  const [freeConcept, setFreeConcept] = useState("");
-  const [freePrice, setFreePrice] = useState("");
-  const [extraText, setExtraText] = useState("");
-  const [extraPrice, setExtraPrice] = useState("");
-  const [via, setVia] = useState<AuthVia>("Teléfono");
+  const [sheet, setSheet] = useState<"" | "entrada" | "entrega" | "linea" | "extra" | "datos">("");
+  const [panel, setPanel] = useState<"" | "fotos" | "historial">("");
+  const [via, setVia] = useState<AuthVia>("WhatsApp");
   const [noteText, setNoteText] = useState("");
-  const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState({ name: "", phone: "", plate: "", model: "", work: "" });
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const say = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 3500); };
-  const fail = (e: unknown) => say(e instanceof Error ? e.message : "No se pudo guardar.");
+  const say = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 3000); };
 
   const load = useCallback(async () => {
     try {
       const [o, s, b, sg, ph] = await Promise.all([getWorkOrderById(id), getSummary(id), getBudget(id), listSignatures(id), listPhotos(id)]);
       setOt(o); setSummary(s); setBudget(b); setSignatures(sg); setPhotos(ph);
-      setLines(b.lines); setLinesDirty(false);
       getWorkOrderNotes(id).then(setNotes).catch(() => null);
       getWorkOrderAudit(id).then(setAudit).catch(() => null);
     } catch (e) {
@@ -263,293 +274,244 @@ export default function OrdenPage() {
   useEffect(() => {
     void migrateLocalData().finally(() => void load());
     listInventoryProducts().then((p) => setProducts(p as Product[])).catch(() => setProducts([]));
+    const h = window.location.hash;
+    if (h === "#fotos") setPanel("fotos");
+    if (h === "#extra") setSheet("extra");
   }, [load]);
 
   async function run(action: () => Promise<unknown>, ok?: string) {
     setBusy(true);
-    try { await action(); await load(); if (ok) say(ok); } catch (e) { fail(e); } finally { setBusy(false); }
+    try { await action(); await load(); if (ok) say(ok); }
+    catch (e) { say(e instanceof Error ? e.message : "No se pudo guardar."); }
+    finally { setBusy(false); }
   }
 
-  if (error) return <main className="p-6 text-sm font-semibold text-rose-700">{error} <Link className="underline" href="/ordenes">Volver</Link></main>;
-  if (!ot || !summary || !budget) return <main className="p-6 text-sm font-semibold text-slate-500">Cargando…</main>;
+  if (error) return <Shell back="/inicio"><p className="text-[17px] text-red-700">{error}</p><TextLink href="/inicio">Volver</TextLink></Shell>;
+  if (!ot || !summary || !budget) return <Shell back="/inicio"><Empty>Cargando…</Empty></Shell>;
 
   const step = summary.step;
   const entrada = signatures.filter((s) => s.moment === "ENTRADA").at(-1);
   const salida = signatures.filter((s) => s.moment === "ENTREGA").at(-1);
-  const linesTotal = lines.reduce((a, l) => a + l.qty * l.price, 0);
   const work = ot.appointmentWorkType || ot.title;
-  const entradaText = lines.length > 0
-    ? `Acepto el presupuesto de ${eur(linesTotal)} (sin IVA) y dejo el vehículo ${ot.plate} en el taller.`
+  const total = budget.lines.reduce((a, l) => a + l.qty * l.price, 0);
+  const accepted = budget.extras.filter((e) => e.status === "AUTORIZADO");
+  const pending = budget.extras.filter((e) => e.status === "PENDIENTE");
+  const canEditLines = isOffice && !budget.accepted && step !== "entregado";
+  const entradaText = budget.lines.length > 0
+    ? `Acepto el presupuesto de ${eur(total)} (sin IVA) y dejo el vehículo ${ot.plate} en el taller.`
     : `Dejo el vehículo ${ot.plate} en el taller y autorizo el diagnóstico. El presupuesto se me comunicará antes de reparar.`;
   const salidaText = `Recojo el vehículo ${ot.plate}. ${summary.garantia}`;
-  const pendingExtras = budget.extras.filter((e) => e.status === "PENDIENTE");
-  const wa = (text: string) => waLink(ot.clientPhone, text);
+  const listoMsg = `Hola ${ot.clientName ?? ""}, su vehículo ${ot.plate} ya está listo en Talleres MALU. Importe: ${eur(budget.totalWithExtras)} (sin IVA).`;
 
-  function addLine(line: BudgetLine) {
-    setLines((prev) => [...prev, line]);
-    setLinesDirty(true);
-  }
+  const saveLines = (lines: BudgetLine[]) => run(() => saveBudgetLines(id, lines));
 
   return (
-    <main className="min-h-screen app-bg mobile-nav-safe module-office">
-      {/* ── HERO (como antes: foto del taller y franja de color del estado) ── */}
-      <div
-        className="relative overflow-hidden px-4 pb-6 pt-5 lg:pt-6"
-        style={{
-          backgroundImage: "linear-gradient(135deg, rgba(11,42,74,0.78) 0%, rgba(18,40,64,0.72) 55%, rgba(29,41,59,0.78) 100%), url('/banner-ordenes.webp')",
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-        }}
-      >
-        <div className="absolute inset-x-0 top-0 h-1" style={{ background: STEP_STRIPE[step] }} />
-        <div className="pointer-events-none absolute -top-16 right-0 h-64 w-64 rounded-full opacity-10" style={{ background: "radial-gradient(circle, #f59e0b 0%, transparent 70%)" }} />
-        <div className="pointer-events-none absolute -bottom-8 left-0 h-48 w-48 rounded-full opacity-5" style={{ background: "radial-gradient(circle, #60a5fa 0%, transparent 70%)" }} />
-        <div className="relative mx-auto w-full max-w-3xl">
-          <Link href="/inicio" className="inline-flex items-center gap-1 text-sm font-extrabold text-white/60">
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
-            Volver
-          </Link>
-          <div className="mt-2 flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold uppercase tracking-widest text-amber-400">Orden nº {ot.id}</p>
-              <h1 className="mt-1 text-[2rem] font-black leading-tight tracking-wide text-white">{ot.plate}</h1>
-              <p className="mt-0.5 text-base font-bold text-white/90">{work}</p>
-              <p className="mt-1 text-sm font-semibold text-white/60">
-                {ot.clientName || "Sin cliente"}{ot.clientPhone ? <> · <a className="underline" href={`tel:${ot.clientPhone}`}>{ot.clientPhone}</a></> : null}
-                {ot.appointmentStart ? ` · ${when(ot.appointmentStart)}` : ""}
-              </p>
-            </div>
-            <span className="shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold text-white" style={{ background: "rgba(245,158,11,0.2)", border: "1px solid rgba(245,158,11,0.4)" }}>
-              {STEP_LABEL[step]}
-            </span>
-          </div>
-          <div className="mt-4 grid grid-cols-4 gap-1.5">
-            {STEPS.map((s, i) => {
-              const reached = STEPS.indexOf(step) >= i;
-              return (
-                <div key={s} className={`rounded-xl px-1 py-2 text-center text-[11px] font-extrabold backdrop-blur-sm ${s === step ? "bg-amber-400 text-slate-900" : reached ? "bg-white/25 text-white" : "bg-white/10 text-white/40"}`}>
-                  {i + 1}. {STEP_LABEL[s]}
-                </div>
-              );
-            })}
-          </div>
+    <Shell back="/inicio" right={<StepPill step={step} />}>
+      {/* Cabecera del vehículo */}
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div>
+          <h1 className="text-[48px] font-extrabold leading-none tracking-tight text-[#0f2a44]">{ot.plate}</h1>
+          <p className="mt-3 text-[21px] text-slate-700">{ot.clientName || "Sin cliente"}</p>
+          <p className="text-[21px] text-slate-700">{work}</p>
+        </div>
+        <div className="text-[16px] text-slate-500">
+          {ot.clientPhone && <a href={`tel:${ot.clientPhone}`} className="flex items-center gap-2 text-[#0f2a44]"><I name="phone" className="h-5 w-5" />{ot.clientPhone}</a>}
+          {ot.vehicleModel && <p className="mt-1">{ot.vehicleModel}</p>}
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-3xl space-y-3 px-4 pb-24 pt-4">
-        {/* Qué toca ahora */}
-        <section className="rounded-3xl border-2 border-slate-200 bg-white p-4 space-y-3">
-          {step === "citado" && (
-            <>
-              <p className="text-lg font-black text-slate-900">1. Entrada del vehículo</p>
-              {isOffice ? (
-                signing === "ENTRADA" ? (
-                  <SignaturePad text={entradaText} defaultName={ot.clientName ?? ""} onCancel={() => setSigning(null)}
-                    onSave={(name, dataUrl) => run(async () => { if (linesDirty) await saveBudgetLines(id, lines); await addSignature(id, { moment: "ENTRADA", signerName: name, dataUrl }); setSigning(null); }, "Entrada firmada.")} />
-                ) : (
-                  <>
-                    <p className="text-sm font-semibold text-slate-600">Pon el presupuesto (abajo) si ya lo sabes y que el cliente firme. Esa firma vale de presupuesto aceptado y de resguardo.</p>
-                    <button type="button" onClick={() => setSigning("ENTRADA")} className="btn-tap w-full rounded-2xl bg-emerald-600 px-4 py-4 text-lg font-extrabold text-white">Firma del cliente al dejarlo</button>
-                  </>
-                )
-              ) : <p className="text-sm font-semibold text-slate-600">Esperando a que oficina recoja la firma de entrada.</p>}
-              {isWorkshop && signing !== "ENTRADA" && (
-                <button type="button" disabled={busy} onClick={() => run(() => empezar(id), "Trabajo empezado.")} className="btn-tap w-full rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-base font-extrabold text-slate-800">
-                  Empiezo sin firma de entrada
-                </button>
-              )}
-            </>
-          )}
+      <div className="mt-8 border-b border-slate-200 pb-6"><Stepper step={step} /></div>
 
-          {step === "en_taller" && (
-            <>
-              <p className="text-lg font-black text-slate-900">2. Trabajo en el taller</p>
-              <p className="text-sm font-semibold text-slate-600">
-                {summary.running ? `En marcha desde ${when(summary.startedAt)}` : summary.seconds > 0 ? `Llevamos ${hm(summary.seconds)}` : "Todavía sin empezar"}
-                {ot.technicianName ? ` · ${ot.technicianName}` : ""}
-              </p>
-              {isWorkshop && (
-                summary.running ? (
-                  <button type="button" disabled={busy} onClick={() => run(() => terminar(id), "Trabajo terminado.")} className="btn-tap w-full rounded-2xl bg-emerald-600 px-4 py-5 text-xl font-black text-white">Terminado</button>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" disabled={busy} onClick={() => run(() => empezar(id), "Trabajo empezado.")} className="btn-tap rounded-2xl bg-[#0b2a4a] px-4 py-5 text-xl font-black text-white">Empiezo</button>
-                    <button type="button" disabled={busy} onClick={() => run(() => terminar(id), "Trabajo terminado.")} className="btn-tap rounded-2xl bg-emerald-600 px-4 py-5 text-xl font-black text-white">Terminado</button>
-                  </div>
-                )
-              )}
-              {!entrada && <p className="text-xs font-bold text-amber-700">Falta la firma de entrada del cliente.</p>}
-            </>
-          )}
+      {/* Presupuesto */}
+      <section className="border-b border-slate-200 py-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[26px] font-extrabold tracking-tight text-[#0f2a44]">Presupuesto</h2>
+          {canEditLines && <Button kind="outline" size="sm" icon="pencil" onClick={() => setSheet("linea")}>Añadir concepto</Button>}
+        </div>
+        {budget.lines.length === 0 && accepted.length === 0 ? (
+          <p className="mt-3 text-[17px] text-slate-500">Sin conceptos todavía.</p>
+        ) : (
+          <div className="mt-2">
+            {budget.lines.map((l) => (
+              <MoneyRow key={l.id} label={`${l.qty !== 1 ? `${l.qty} × ` : ""}${l.concept}`} value={eur(l.qty * l.price)}
+                right={canEditLines ? <button type="button" aria-label="Quitar" onClick={() => void saveLines(budget.lines.filter((x) => x.id !== l.id))} className="p-1 text-slate-500"><I name="trash" className="h-5 w-5" /></button> : undefined} />
+            ))}
+            {accepted.map((e) => <MoneyRow key={e.id} label={<>{e.description} <span className="text-[14px] text-green-700">· extra aceptado</span></>} value={e.amount !== null ? eur(e.amount) : "—"} />)}
+            <MoneyRow label="Total" value={eur(budget.totalWithExtras)} strong />
+          </div>
+        )}
+        {budget.accepted && <p className="text-[15px] text-green-700">Aceptado por {budget.authorizedBy} ({budget.authorizedVia}) · {when(budget.authorizedAt)}</p>}
+        {canEditLines && budget.lines.length > 0 && waLink(ot.clientPhone, "") && (
+          <a className="mt-3 inline-flex items-center gap-2 text-[16px] text-slate-600 underline underline-offset-4"
+            href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, el presupuesto para ${ot.plate} es de ${eur(total)} (sin IVA): ${budget.lines.map((l) => l.concept).join(", ")}. ¿Le parece bien?`)!} target="_blank" rel="noreferrer">
+            <I name="whatsapp" className="h-5 w-5" />Mandar presupuesto por WhatsApp
+          </a>
+        )}
+      </section>
 
-          {step === "listo" && (
+      {/* Extras pendientes de que el cliente diga sí o no */}
+      {pending.map((e) => (
+        <section key={e.id} className="border-b border-slate-200 py-6">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[22px] font-extrabold text-[#0f2a44]">Extra pendiente</h2>
+            <span className="rounded-lg bg-amber-50 px-3 py-1 text-[15px] font-semibold text-amber-700">Pendiente</span>
+          </div>
+          <p className="mt-3 text-[19px] font-bold text-[#0f2a44]">{e.description}</p>
+          <p className="text-[15px] text-slate-500">Lo pidió {e.createdBy || "el taller"}</p>
+          <MoneyRow label="Importe del extra" value={e.amount !== null ? eur(e.amount) : "—"} />
+          {isOffice ? (
             <>
-              <p className="text-lg font-black text-slate-900">3. Listo para entregar</p>
-              {summary.seconds > 0 && <p className="text-sm font-semibold text-slate-600">Tiempo de trabajo: {hm(summary.seconds)}</p>}
-              {wa(`Hola ${ot.clientName ?? ""}, su vehículo ${ot.plate} ya está listo en Talleres MALU. Importe: ${eur(budget.totalWithExtras)} (sin IVA).`) && (
-                <a href={wa(`Hola ${ot.clientName ?? ""}, su vehículo ${ot.plate} ya está listo en Talleres MALU. Importe: ${eur(budget.totalWithExtras)} (sin IVA).`)!} target="_blank" rel="noreferrer" className="btn-tap block w-full rounded-2xl border-2 border-emerald-600 bg-white px-4 py-3 text-center text-base font-extrabold text-emerald-700">
-                  Avisar por WhatsApp de que está listo
+              <p className="mt-4 text-[16px] font-semibold text-slate-700">¿Cómo ha respondido el cliente?</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {AUTH_VIAS.map((v) => (
+                  <button key={v} type="button" onClick={() => setVia(v)} className={`rounded-lg border px-4 py-2 text-[16px] ${via === v ? "border-[#0f2a44] bg-[#0f2a44] text-white" : "border-slate-300 text-slate-700"}`}>{v}</button>
+                ))}
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <Button onClick={() => run(() => decideExtraWork(id, e.id, { status: "AUTORIZADO", authorizedVia: via }), "Apuntado: lo acepta.")}>Registrar aceptación</Button>
+                <Button kind="outline" onClick={() => run(() => decideExtraWork(id, e.id, { status: "RECHAZADO", authorizedVia: via }), "Apuntado: no lo acepta.")}>El cliente no acepta</Button>
+              </div>
+              {waLink(ot.clientPhone, "") && (
+                <a className="mt-3 inline-flex items-center gap-2 text-[16px] text-slate-600 underline underline-offset-4" target="_blank" rel="noreferrer"
+                  href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, en ${ot.plate} hace falta también: ${e.description}${e.amount !== null ? ` (${eur(e.amount)} sin IVA)` : ""}. ¿Lo hacemos?`)!}>
+                  <I name="whatsapp" className="h-5 w-5" />Preguntar por WhatsApp
                 </a>
               )}
-              {isOffice && (signing === "ENTREGA" ? (
-                <SignaturePad text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onCancel={() => setSigning(null)}
-                  onSave={(name, dataUrl) => run(async () => { await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl }); setSigning(null); }, "Vehículo entregado.")} />
-              ) : (
-                <button type="button" onClick={() => setSigning("ENTREGA")} className="btn-tap w-full rounded-2xl bg-emerald-600 px-4 py-4 text-lg font-extrabold text-white">Firma del cliente al recogerlo</button>
-              ))}
             </>
-          )}
-
-          {step === "entregado" && (
-            <>
-              <p className="text-lg font-black text-emerald-700">Entregado ✓</p>
-              <p className="text-sm font-semibold text-slate-600">{salida ? `Recogido por ${salida.signerName} · ${when(salida.createdAt)}` : "Entregado."}</p>
-              <p className="text-xs font-semibold text-slate-500">{summary.garantia}</p>
-            </>
-          )}
-          <Link href={`/ordenes/${id}/hoja`} className="block text-center text-sm font-extrabold text-sky-700 underline">Ver la hoja para imprimir o PDF</Link>
+          ) : <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-[15px] text-amber-800">Oficina lo confirma con el cliente. No se hace hasta que diga que sí.</p>}
         </section>
+      ))}
 
-        {/* Presupuesto */}
-        <section className="rounded-3xl border-2 border-slate-200 bg-white p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-extrabold uppercase tracking-widest text-slate-500">Presupuesto</p>
-            <p className="text-xl font-black text-slate-900">{eur(budget.accepted ? budget.totalWithExtras : linesTotal)}</p>
-          </div>
-          {budget.accepted && <p className="text-xs font-bold text-emerald-700">Aceptado por {budget.authorizedBy} ({budget.authorizedVia}) · {when(budget.authorizedAt)}</p>}
-          {lines.length === 0 && <p className="text-sm font-semibold text-slate-400">Sin líneas todavía.</p>}
-          {lines.map((l) => (
-            <div key={l.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm font-semibold">
-              <span className="min-w-0 flex-1">{l.qty !== 1 ? `${l.qty} × ` : ""}{l.concept}</span>
-              <span className="font-extrabold">{eur(l.qty * l.price)}</span>
-              {!budget.accepted && isOffice && (
-                <button type="button" onClick={() => { setLines((p) => p.filter((x) => x.id !== l.id)); setLinesDirty(true); }} className="text-xs font-extrabold text-rose-600">Quitar</button>
-              )}
-            </div>
-          ))}
-          {!budget.accepted && isOffice && (
-            <>
-              <CatalogPicker products={products} onPick={(p) => addLine({ id: `${Date.now()}`, concept: p.name, qty: 1, price: Number(p.price ?? 0), productId: p.id })} />
-              <div className="grid grid-cols-[minmax(0,1fr)_72px_auto] gap-2">
-                <input className="min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="Otra cosa" value={freeConcept} onChange={(e) => setFreeConcept(e.target.value)} />
-                <input className="min-w-0 rounded-xl border border-slate-200 px-2 py-2 text-sm font-semibold" placeholder="€" inputMode="decimal" value={freePrice} onChange={(e) => setFreePrice(e.target.value)} />
-                <button type="button" disabled={!freeConcept.trim()} onClick={() => { addLine({ id: `${Date.now()}`, concept: freeConcept.trim(), qty: 1, price: Number(freePrice.replace(",", ".")) || 0, productId: null }); setFreeConcept(""); setFreePrice(""); }} className="btn-tap rounded-xl bg-slate-900 px-3 text-sm font-extrabold text-white disabled:opacity-40">Añadir</button>
+      {/* Acción principal */}
+      <section className="border-b border-slate-200 py-6">
+        <h2 className="text-[26px] font-extrabold tracking-tight text-[#0f2a44]">Acción principal</h2>
+
+        {step === "citado" && (
+          <>
+            <p className="mt-2 text-[17px] text-slate-600">{isOffice ? "El cliente debe firmar para aceptar el trabajo y el presupuesto." : "Esperando a que el cliente firme la entrada en oficina."}</p>
+            {isOffice && <Button size="lg" full className="mt-5" onClick={() => setSheet("entrada")}>Firmar entrada</Button>}
+            {isWorkshop && <p className="mt-4 text-center"><TextLink onClick={() => void run(() => empezar(id), "Trabajo empezado.")}>Empezar sin firma (solo si es necesario)</TextLink></p>}
+          </>
+        )}
+
+        {step === "en_taller" && (
+          <>
+            <p className="mt-2 text-[17px] text-slate-600">
+              {summary.running ? <>En marcha desde las <b className="text-slate-800">{hour(summary.startedAt)}</b>{ot.technicianName ? ` · ${ot.technicianName}` : ""}</> : summary.seconds > 0 ? `Parado. Llevamos ${hm(summary.seconds)}.` : "Pulsa Empiezo cuando te pongas con él."}
+            </p>
+            {isWorkshop && (summary.running ? (
+              <Button kind="success" size="lg" full className="mt-5" disabled={busy} onClick={() => void run(() => terminar(id), "Trabajo terminado.")}>Terminado</Button>
+            ) : (
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                <Button size="lg" disabled={busy} onClick={() => void run(() => empezar(id), "Trabajo empezado.")}>Empiezo</Button>
+                <Button kind="success" size="lg" disabled={busy} onClick={() => void run(() => terminar(id), "Trabajo terminado.")}>Terminado</Button>
               </div>
-              {linesDirty && (
-                <button type="button" disabled={busy} onClick={() => run(() => saveBudgetLines(id, lines), "Presupuesto guardado.")} className="btn-tap w-full rounded-2xl bg-slate-900 px-4 py-3 text-base font-extrabold text-white">Guardar presupuesto</button>
-              )}
-              {lines.length > 0 && !linesDirty && wa(`Hola ${ot.clientName ?? ""}, el presupuesto para ${ot.plate} es de ${eur(linesTotal)} (sin IVA): ${lines.map((l) => l.concept).join(", ")}. ¿Le parece bien?`) && (
-                <a href={wa(`Hola ${ot.clientName ?? ""}, el presupuesto para ${ot.plate} es de ${eur(linesTotal)} (sin IVA): ${lines.map((l) => l.concept).join(", ")}. ¿Le parece bien?`)!} target="_blank" rel="noreferrer" className="block text-center text-sm font-extrabold text-emerald-700 underline">Mandar el presupuesto por WhatsApp</a>
-              )}
-            </>
-          )}
+            ))}
+            {!entrada && <p className="mt-3 text-[15px] text-amber-700">Falta la firma de entrada del cliente.</p>}
+          </>
+        )}
 
-          {/* Trabajos adicionales */}
-          {(budget.accepted || budget.extras.length > 0) && (
-            <div className="space-y-2 border-t border-slate-100 pt-3">
-              <p className="text-sm font-black text-slate-800">Algo más que hace falta</p>
-              {budget.extras.map((e) => (
-                <div key={e.id} className="rounded-xl bg-slate-50 px-3 py-2 text-sm">
-                  <div className="flex justify-between font-semibold"><span>{e.description}</span><span className="font-extrabold">{e.amount !== null ? eur(e.amount) : ""}</span></div>
-                  {e.status === "PENDIENTE" ? (
-                    isOffice ? (
-                      <div className="mt-2 space-y-2">
-                        <div className="flex flex-wrap gap-1">
-                          {AUTH_VIAS.map((v) => <button key={v} type="button" onClick={() => setVia(v)} className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${via === v ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-600"}`}>{v}</button>)}
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button type="button" onClick={() => run(() => decideExtraWork(id, e.id, { status: "AUTORIZADO", authorizedVia: via }), "Apuntado: lo acepta.")} className="btn-tap rounded-xl bg-emerald-600 px-3 py-2 text-sm font-extrabold text-white">El cliente acepta</button>
-                          <button type="button" onClick={() => run(() => decideExtraWork(id, e.id, { status: "RECHAZADO", authorizedVia: via }), "Apuntado: no lo acepta.")} className="btn-tap rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-extrabold text-slate-700">No lo acepta</button>
-                        </div>
-                        {wa(`Hola ${ot.clientName ?? ""}, en ${ot.plate} hace falta también: ${e.description}${e.amount !== null ? ` (${eur(e.amount)} sin IVA)` : ""}. ¿Lo hacemos?`) && (
-                          <a href={wa(`Hola ${ot.clientName ?? ""}, en ${ot.plate} hace falta también: ${e.description}${e.amount !== null ? ` (${eur(e.amount)} sin IVA)` : ""}. ¿Lo hacemos?`)!} target="_blank" rel="noreferrer" className="block text-xs font-extrabold text-emerald-700 underline">Preguntar por WhatsApp</a>
-                        )}
-                      </div>
-                    ) : <p className="text-xs font-bold text-amber-700">Pendiente de que el cliente lo acepte (oficina le pregunta).</p>
-                  ) : (
-                    <p className={`text-xs font-bold ${e.status === "AUTORIZADO" ? "text-emerald-700" : "text-rose-700"}`}>
-                      {e.status === "AUTORIZADO" ? "Aceptado" : "No aceptado"} · {e.authorizedBy} · {e.authorizedVia} · {when(e.authorizedAt)}
-                    </p>
-                  )}
-                </div>
-              ))}
-              {step !== "entregado" && isWorkshop && (
-                <>
-                  <CatalogPicker products={products} onPick={(p) => run(() => addExtraWork(id, { productId: p.id }), "Añadido. Oficina lo consulta con el cliente.")} />
-                  <div className="grid grid-cols-[minmax(0,1fr)_72px_auto] gap-2">
-                    <input className="min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="Qué más hace falta" value={extraText} onChange={(e) => setExtraText(e.target.value)} />
-                    <input className="min-w-0 rounded-xl border border-slate-200 px-2 py-2 text-sm font-semibold" placeholder="€" inputMode="decimal" value={extraPrice} onChange={(e) => setExtraPrice(e.target.value)} />
-                    <button type="button" disabled={!extraText.trim()} onClick={() => run(async () => { await addExtraWork(id, { description: extraText, amount: extraPrice }); setExtraText(""); setExtraPrice(""); }, "Añadido. Oficina lo consulta con el cliente.")} className="btn-tap rounded-xl bg-slate-900 px-3 text-sm font-extrabold text-white disabled:opacity-40">Añadir</button>
-                  </div>
-                </>
-              )}
-              {pendingExtras.length > 0 && <p className="text-xs font-semibold text-slate-500">No se hace nada extra sin que el cliente diga que sí.</p>}
+        {step === "listo" && (
+          <>
+            <p className="mt-2 text-[17px] text-slate-600">Trabajo terminado{summary.finishedAt ? ` a las ${hour(summary.finishedAt)}` : ""}{summary.seconds > 0 ? ` · ${hm(summary.seconds)} de trabajo` : ""}. Avisa al cliente y recoge su firma al entregar.</p>
+            {waLink(ot.clientPhone, listoMsg) && (
+              <a href={waLink(ot.clientPhone, listoMsg)!} target="_blank" rel="noreferrer" className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-400 px-5 py-3 text-[18px] font-bold text-[#0f2a44]">
+                <I name="whatsapp" className="h-6 w-6" />Avisar al cliente por WhatsApp
+              </a>
+            )}
+            {isOffice && <Button size="lg" full className="mt-3" onClick={() => setSheet("entrega")}>Firmar entrega</Button>}
+          </>
+        )}
+
+        {step === "entregado" && (
+          <>
+            <div className="mt-3 flex items-start gap-3 rounded-xl bg-green-50 px-4 py-4 text-green-800">
+              <I name="check" className="mt-0.5 h-6 w-6 shrink-0" strokeWidth={2.6} />
+              <div>
+                <p className="text-[18px] font-bold">Vehículo entregado</p>
+                <p className="text-[16px]">{salida ? `Recogido por ${salida.signerName} · ${when(salida.createdAt)}` : "Entregado."}</p>
+              </div>
             </div>
-          )}
-        </section>
+            <p className="mt-4 text-[16px] text-slate-600">{summary.garantia}</p>
+          </>
+        )}
+      </section>
 
-        {/* Fotos y nota (opcionales) */}
-        <section className="rounded-3xl border-2 border-slate-200 bg-white p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-extrabold uppercase tracking-widest text-slate-500">Fotos y notas <span className="normal-case tracking-normal font-semibold text-slate-400">(si hacen falta)</span></p>
-            <button type="button" onClick={() => fileRef.current?.click()} className="btn-tap rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-extrabold text-slate-800">+ Foto</button>
-            <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) void run(async () => addPhoto(id, { tag: step === "citado" ? "Recepción" : step === "entregado" || step === "listo" ? "Entrega" : "Reparación", dataUrl: await compressImage(f) }), "Foto guardada.");
-            }} />
-          </div>
-          {photos.length > 0 && (
-            <div className="flex gap-2 overflow-x-auto">
+      {/* Más cosas (opcionales) */}
+      <div>
+        {isWorkshop && step !== "entregado" && <LinkRow icon="plus" label="Añadir extra" onClick={() => setSheet("extra")} />}
+        <LinkRow icon="camera" label={`Fotos y notas (opcional)${photos.length + notes.length > 0 ? ` · ${photos.length + notes.length}` : ""}`} open={panel === "fotos"} onClick={() => setPanel(panel === "fotos" ? "" : "fotos")} />
+        {panel === "fotos" && (
+          <div className="border-b border-slate-200 pb-5">
+            <div className="flex flex-wrap gap-3">
               {photos.map((p) => (
-                <div key={p.id} className="relative shrink-0">
+                <div key={p.id} className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={p.dataUrl} alt={`Foto ${p.tag}`} className="h-24 w-24 rounded-xl object-cover" />
-                  <button type="button" onClick={() => { if (window.confirm("¿Borrar esta foto?")) void run(() => deletePhoto(id, p.id)); }} className="absolute right-1 top-1 rounded-full bg-slate-900/70 px-1.5 text-xs font-black text-white">×</button>
+                  <button type="button" aria-label="Borrar foto" onClick={() => { if (window.confirm("¿Borrar esta foto?")) void run(() => deletePhoto(id, p.id)); }} className="absolute right-1 top-1 rounded-full bg-white/90 p-1 text-slate-700"><I name="trash" className="h-4 w-4" /></button>
                 </div>
               ))}
+              <button type="button" onClick={() => fileRef.current?.click()} className="flex h-24 w-24 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-400 text-[14px] text-slate-600">
+                <I name="camera" className="h-7 w-7" />Foto
+              </button>
+              <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void run(async () => addPhoto(id, { tag: step === "citado" ? "Recepción" : step === "en_taller" ? "Reparación" : "Entrega", dataUrl: await compressImage(f) }), "Foto guardada.");
+              }} />
             </div>
-          )}
-          {notes.map((n) => <p key={n.id} className="rounded-xl bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">{n.text} <span className="text-xs text-slate-400">· {n.actorName} · {when(n.createdAt)}</span></p>)}
-          <div className="flex gap-2">
-            <input className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="Escribe una nota" value={noteText} onChange={(e) => setNoteText(e.target.value)} />
-            <button type="button" disabled={!noteText.trim()} onClick={() => run(async () => { await createWorkOrderNote({ id, text: noteText.trim(), actorName: activeUser?.name }); setNoteText(""); }, "Nota guardada.")} className="btn-tap rounded-xl bg-slate-900 px-3 text-sm font-extrabold text-white disabled:opacity-40">Guardar</button>
+            {notes.map((n) => <p key={n.id} className="mt-3 text-[16px] text-slate-700">{n.text} <span className="text-[14px] text-slate-400">· {n.actorName} · {when(n.createdAt)}</span></p>)}
+            <div className="mt-3 flex gap-2">
+              <input className={inputCls} placeholder="Escribe una nota" value={noteText} onChange={(e) => setNoteText(e.target.value)} />
+              <Button kind="outline" disabled={!noteText.trim()} onClick={() => run(async () => { await createWorkOrderNote({ id, text: noteText.trim(), actorName: activeUser?.name }); setNoteText(""); }, "Nota guardada.")}>Guardar</Button>
+            </div>
           </div>
-        </section>
-
-        {/* Corregir datos e historial */}
-        <details className="rounded-3xl border-2 border-slate-200 bg-white p-4">
-          <summary className="cursor-pointer text-sm font-extrabold text-slate-600">Corregir datos · Historial</summary>
-          <div className="mt-3 space-y-3">
+        )}
+        <LinkRow icon="history" label="Historial y datos" open={panel === "historial"} onClick={() => setPanel(panel === "historial" ? "" : "historial")} />
+        {panel === "historial" && (
+          <div className="border-b border-slate-200 pb-5">
             {isOffice && ot.appointmentId && (
-              editing ? (
-                <div className="space-y-2">
-                  {([["name", "Cliente"], ["phone", "Teléfono"], ["plate", "Matrícula"], ["model", "Marca y modelo"], ["work", "Trabajo"]] as const).map(([k, label]) => (
-                    <input key={k} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder={label} value={edit[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
-                  ))}
-                  <div className="flex gap-2">
-                    <button type="button" onClick={() => run(async () => {
-                      await updateAppointment({ id: ot.appointmentId!, client: { name: edit.name || undefined, phone: edit.phone || undefined }, vehicle: { plate: edit.plate || undefined, model: edit.model || undefined }, workType: edit.work || undefined });
-                      setEditing(false);
-                    }, "Datos corregidos.")} className="btn-tap flex-1 rounded-xl bg-slate-900 px-3 py-2 text-sm font-extrabold text-white">Guardar</button>
-                    <button type="button" onClick={() => setEditing(false)} className="btn-tap rounded-xl border border-slate-200 px-3 py-2 text-sm font-extrabold">Cancelar</button>
-                  </div>
-                </div>
-              ) : (
-                <button type="button" onClick={() => { setEdit({ name: ot.clientName ?? "", phone: ot.clientPhone ?? "", plate: ot.plate ?? "", model: ot.vehicleModel ?? "", work: work ?? "" }); setEditing(true); }} className="btn-tap rounded-xl border border-slate-200 px-3 py-2 text-sm font-extrabold text-slate-800">Corregir cliente, matrícula o trabajo</button>
-              )
+              <Button kind="outline" size="sm" className="mb-3" onClick={() => { setEdit({ name: ot.clientName ?? "", phone: ot.clientPhone ?? "", plate: ot.plate ?? "", model: ot.vehicleModel ?? "", work: work ?? "" }); setSheet("datos"); }}>Corregir cliente, matrícula o trabajo</Button>
             )}
-            <ul className="space-y-1">
-              {audit.map((a) => (
-                <li key={a.id} className="text-xs font-semibold text-slate-600">{when(a.createdAt)} · {a.message}{a.actorName ? ` · ${a.actorName}` : ""}</li>
-              ))}
-            </ul>
+            {audit.length === 0 ? <p className="text-[15px] text-slate-500">Sin movimientos todavía.</p> : audit.map((a) => (
+              <p key={a.id} className="border-b border-slate-100 py-2 text-[15px] text-slate-700"><span className="text-slate-500">{when(a.createdAt)}</span> · {a.message}{a.actorName ? <span className="text-slate-500"> · {a.actorName}</span> : null}</p>
+            ))}
           </div>
-        </details>
+        )}
+        <LinkRow icon="doc" label="Hoja para el cliente (PDF)" href={`/ordenes/${id}/hoja`} />
       </div>
 
-      {toast && <div className="fixed inset-x-4 bottom-24 z-50 mx-auto max-w-md rounded-2xl bg-slate-900 px-4 py-3 text-center text-sm font-extrabold text-white shadow-xl">{toast}</div>}
-      <MobileNav />
-    </main>
+      {/* Ventanas */}
+      <Sheet open={sheet === "entrada"} title="Firma de entrada" onClose={() => setSheet("")}>
+        <SignaturePad text={entradaText} defaultName={ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await addSignature(id, { moment: "ENTRADA", signerName: name, dataUrl }); setSheet(""); }, "Entrada firmada.")} />
+      </Sheet>
+      <Sheet open={sheet === "entrega"} title="Firma de entrega" onClose={() => setSheet("")}>
+        <SignaturePad text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl }); setSheet(""); }, "Vehículo entregado.")} />
+      </Sheet>
+      <Sheet open={sheet === "linea"} title="Añadir al presupuesto" onClose={() => setSheet("")}>
+        <CatalogSearch products={products} onPick={(p) => { void saveLines([...budget.lines, { id: `${Date.now()}`, concept: p.name, qty: 1, price: Number(p.price ?? 0), productId: p.id }]); setSheet(""); }} />
+        <FreeLine label="¿No está en el catálogo? Escríbelo:" onAdd={(c, p) => { void saveLines([...budget.lines, { id: `${Date.now()}`, concept: c, qty: 1, price: Number(p.replace(",", ".")) || 0, productId: null }]); setSheet(""); }} />
+      </Sheet>
+      <Sheet open={sheet === "extra"} title="Añadir extra" onClose={() => setSheet("")}>
+        <p className="mb-4 text-[16px] text-slate-600">Oficina lo consulta con el cliente. No se hace hasta que diga que sí.</p>
+        <CatalogSearch products={products} onPick={(p) => { void run(() => addExtraWork(id, { productId: p.id }), "Extra añadido."); setSheet(""); }} />
+        <FreeLine label="O escribe qué hace falta:" onAdd={(c, p) => { void run(() => addExtraWork(id, { description: c, amount: p }), "Extra añadido."); setSheet(""); }} />
+      </Sheet>
+      <Sheet open={sheet === "datos"} title="Corregir datos" onClose={() => setSheet("")}>
+        <div className="space-y-3">
+          {([["name", "Cliente"], ["phone", "Teléfono"], ["plate", "Matrícula"], ["model", "Marca y modelo"], ["work", "Trabajo"]] as const).map(([k, label]) => (
+            <Field key={k} label={label}><input className={inputCls} value={edit[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></Field>
+          ))}
+          <Button full onClick={() => run(async () => {
+            await updateAppointment({ id: ot.appointmentId!, client: { name: edit.name || undefined, phone: edit.phone || undefined }, vehicle: { plate: edit.plate || undefined, model: edit.model || undefined }, workType: edit.work || undefined });
+            setSheet("");
+          }, "Datos corregidos.")}>Guardar</Button>
+        </div>
+      </Sheet>
+
+      <Toast message={toast} />
+      {busy && <span className="sr-only">Guardando…</span>}
+      <Link href="/inicio" className="sr-only">Volver</Link>
+    </Shell>
   );
 }
