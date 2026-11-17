@@ -140,3 +140,32 @@ export async function listTachoReminders(days = 31) {
 export async function markTachoReminderDone(vehicleId: string) {
   return unwrap(await apiFetch<{ done: true }>(`/work-orders/avisos/revision-tacografo/${vehicleId}/hecho`, { method: "POST" }));
 }
+
+// ── IVA: el catálogo y el presupuesto van sin IVA; al cliente se le enseña con IVA ──
+export const IVA_PCT = 21;
+export function conIva(base: number) {
+  const b = Math.round(base * 100) / 100;
+  const iva = Math.round(b * IVA_PCT) / 100;
+  return { base: b, iva, total: Math.round((b + iva) * 100) / 100 };
+}
+export function eur(n: number) {
+  return `${n.toFixed(2).replace(".", ",")} €`;
+}
+
+// ── Por facturar: entregados que aún no se han facturado ──
+export type PorFacturar = {
+  id: string;
+  plate: string;
+  clientName: string | null;
+  deliveredAt: string;
+  base: number;
+  iva: number;
+  total: number;
+};
+
+export async function listPorFacturar() {
+  return unwrap(await apiFetch<PorFacturar[]>(`/work-orders/facturacion/pendientes`));
+}
+export async function marcarFacturado(id: string) {
+  return unwrap(await apiFetch<{ invoiced: true }>(`/work-orders/${id}/facturado`, { method: "POST" }));
+}

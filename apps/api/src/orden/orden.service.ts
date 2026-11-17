@@ -39,6 +39,26 @@ export const GARANTIA =
 
 type BudgetLine = { id: string; concept: string; qty: number; price: number; productId?: string | null };
 
+// Los precios del catálogo y del presupuesto van sin IVA. Al cliente se le enseña también con IVA.
+export const IVA_PCT = 21;
+export function conIva(base: number) {
+  const b = Math.round(base * 100) / 100;
+  const iva = Math.round(b * IVA_PCT) / 100;
+  return { base: b, iva, total: Math.round((b + iva) * 100) / 100 };
+}
+
+const SISTEMA: Actor = { roles: [], name: 'Automático' };
+
+// «Revisión tacógrafo - 1234KLM» → «revision tacografo 1234klm»
+function normWork(v: string | null | undefined) {
+  return (v ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 @Injectable()
 export class OrdenService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
@@ -252,6 +272,7 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
 
   async getBudget(id: string) {
     const wo = await this.workOrder(id);
+    await this.autoBudget(wo);
     const res = await this.db.query('SELECT * FROM work_order_budgets WHERE work_order_id = $1', [wo.id]);
     const extras = await this.db.query(
       'SELECT * FROM work_order_extra_works WHERE work_order_id = $1 ORDER BY created_at ASC, id ASC',
@@ -402,9 +423,9 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     const accepted =
       moment === 'ENTRADA'
         ? budget.lines.length > 0
-          ? `Acepta el presupuesto de ${this.eur(budget.total)} (sin IVA) y deja el vehículo ${wo.plate} en el taller.`
-          : `Deja el vehículo ${wo.plate} en el taller y autoriza el diagnóstico; el presupuesto se le comunicará antes de reparar.`
-        : `Recoge el vehículo ${wo.plate}. ${GARANTIA}`;
+          ? `Acepto el presupuesto de ${this.eur(conIva(budget.total).total)} IVA incluido y dejo el vehículo ${wo.plate} en el taller.`
+          : `Dejo el vehículo ${wo.plate} en el taller y autorizo el diagnóstico. El presupuesto se me comunicará antes de reparar.`
+        : `Recojo el vehículo ${wo.plate}. ${GARANTIA}`;
 
     await this.db.query(
       `INSERT INTO work_order_signatures (work_order_id, moment, signer_name, data_url, accepted_text, recorded_by)
@@ -483,7 +504,144 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
 
   private async housekeeping() {
     await this.linkVehiclesToClients();
+    await this.autoBudgetsTodayTomorrow();
+    await this.backfillTachoRevisions();
     await this.queueDailyTachoPush();
+  }
+
+  // ── Presupuesto automático desde el catálogo ───────────
+  // Si la orden aún no tiene presupuesto y está citada o en taller, se crea con el servicio
+  // del catálogo que mejor encaja con el trabajo. Nunca toca una orden que ya tenga presupuesto.
+  private async autoBudget(wo: { id: number; status: string; title?: string | null; work_type?: string | null }) {
+    if (!CITADO.includes(wo.status) && !EN_TALLER.includes(wo.status)) return false;
+    const has = await this.db.query('SELECT 1 FROM work_order_budgets WHERE work_order_id = $1', [wo.id]);
+    if (has.rows[0]) return false;
+    const product = await this.matchService([wo.work_type, wo.title]);
+    if (!product) return false;
+    const line: BudgetLine = {
+      id: `auto-${product.id}`,
+      concept: product.name,
+      qty: 1,
+      price: Math.round(Number(product.price ?? 0) * 100) / 100,
+      productId: product.id,
+    };
+    const ins = await this.db.query(
+      `INSERT INTO work_order_budgets (work_order_id, status, lines_json, updated_at)
+       VALUES ($1, 'BORRADOR', $2::jsonb, NOW())
+       ON CONFLICT (work_order_id) DO NOTHING RETURNING work_order_id`,
+      [wo.id, JSON.stringify([line])],
+    );
+    if (!ins.rows[0]) return false;
+    await this.audit(wo.id, 'presupuesto', `Presupuesto automático: ${line.concept} (${this.eur(line.price)} sin IVA)`, SISTEMA);
+    return true;
+  }
+
+  // Igual exacto primero; si no, el nombre del catálogo más largo que aparece dentro del trabajo.
+  private async matchService(works: Array<string | null | undefined>) {
+    const targets = works.map(normWork).filter(Boolean);
+    if (targets.length === 0) return null;
+    const res = await this.db.query(
+      `SELECT id, name, price FROM products WHERE kind = 'servicio' ORDER BY LENGTH(name) DESC, id ASC`,
+    );
+    const catalog = res.rows.map((p) => ({ ...p, n: normWork(p.name) })).filter((p) => p.n);
+    for (const t of targets) {
+      const exact = catalog.find((p) => p.n === t);
+      if (exact) return exact;
+    }
+    for (const t of targets) {
+      const inside = catalog.find((p) => ` ${t} `.includes(` ${p.n} `));
+      if (inside) return inside;
+    }
+    return null;
+  }
+
+  private async autoBudgetsTodayTomorrow() {
+    const res = await this.db.query(
+      `SELECT wo.id, wo.status, wo.title,
+              (SELECT a.work_type FROM appointments a WHERE a.work_order_id = wo.id ORDER BY a.id DESC LIMIT 1) AS work_type
+       FROM work_orders wo
+       WHERE wo.status = ANY($1::text[])
+         AND NOT EXISTS (SELECT 1 FROM work_order_budgets b WHERE b.work_order_id = wo.id)
+         AND (COALESCE((SELECT a.start_at FROM appointments a WHERE a.work_order_id = wo.id ORDER BY a.id DESC LIMIT 1), wo.scheduled_start)
+               AT TIME ZONE 'Europe/Madrid')::date
+             BETWEEN (NOW() AT TIME ZONE 'Europe/Madrid')::date AND (NOW() AT TIME ZONE 'Europe/Madrid')::date + 1`,
+      [[...CITADO, ...EN_TALLER]],
+    );
+    let made = 0;
+    for (const wo of res.rows) if (await this.autoBudget({ ...wo, id: Number(wo.id) })) made += 1;
+    return made;
+  }
+
+  // Vehículos sin próxima revisión: se calcula desde su última revisión de tacógrafo entregada (+2 años).
+  async backfillTachoRevisions() {
+    const res = await this.db.query(`
+      UPDATE vehicles v
+      SET next_tacho_revision = ((last.done_at AT TIME ZONE 'Europe/Madrid')::date + INTERVAL '2 years')::date,
+          tacho_reminder_done_for = NULL
+      FROM (
+        SELECT v2.id AS vehicle_id, MAX(COALESCE(a.start_at, wo.scheduled_start, wo.updated_at)) AS done_at
+        FROM vehicles v2
+        JOIN work_orders wo
+          ON wo.vehicle_id = v2.id
+          OR regexp_replace(UPPER(wo.plate), '[^A-Z0-9]', '', 'g') = regexp_replace(UPPER(v2.plate), '[^A-Z0-9]', '', 'g')
+        LEFT JOIN LATERAL (
+          SELECT ap.start_at, ap.work_type FROM appointments ap WHERE ap.work_order_id = wo.id ORDER BY ap.id DESC LIMIT 1
+        ) a ON TRUE
+        WHERE v2.next_tacho_revision IS NULL
+          AND wo.status IN ('ENTREGADO', 'FACTURADO', 'CERRADO')
+          AND (wo.title ~* 'tac[oóÓ]grafo' OR a.work_type ~* 'tac[oóÓ]grafo')
+        GROUP BY v2.id
+      ) last
+      WHERE v.id = last.vehicle_id AND v.next_tacho_revision IS NULL
+      RETURNING v.id
+    `);
+    return res.rowCount ?? res.rows.length;
+  }
+
+  // ── Por facturar: entregados que aún no se han facturado ─
+
+  async porFacturar(actor: Actor) {
+    this.require(actor, OFFICE_ROLES, 'Solo oficina ve lo que falta por facturar');
+    const res = await this.db.query(`
+      SELECT wo.id, wo.plate, wo.updated_at, c.name AS client_name,
+             COALESCE(
+               (SELECT MAX(e.created_at) FROM audit_events e
+                WHERE e.work_order_id = wo.id AND e.after_json->>'status' = 'ENTREGADO'),
+               (SELECT MAX(s.created_at) FROM work_order_signatures s
+                WHERE s.work_order_id = wo.id AND s.moment = 'ENTREGA'),
+               wo.updated_at
+             ) AS delivered_at,
+             COALESCE((SELECT SUM((l->>'qty')::numeric * (l->>'price')::numeric)
+                       FROM work_order_budgets b, jsonb_array_elements(b.lines_json) l
+                       WHERE b.work_order_id = wo.id), 0) AS budget,
+             COALESCE((SELECT SUM(x.amount) FROM work_order_extra_works x
+                       WHERE x.work_order_id = wo.id AND x.status = 'AUTORIZADO'), 0) AS extras
+      FROM work_orders wo
+      LEFT JOIN clients c ON c.id = wo.client_id
+      WHERE wo.status = 'ENTREGADO'
+      ORDER BY delivered_at ASC, wo.id ASC
+    `);
+    return res.rows.map((r) => {
+      const v = conIva(Number(r.budget) + Number(r.extras));
+      return {
+        id: String(r.id),
+        plate: r.plate,
+        clientName: r.client_name ?? null,
+        deliveredAt: r.delivered_at,
+        base: v.base,
+        iva: v.iva,
+        total: v.total,
+      };
+    });
+  }
+
+  async marcarFacturado(id: string, actor: Actor) {
+    this.require(actor, [ADMIN, OFICINA], 'Solo administración u oficina marcan como facturado');
+    const wo = await this.workOrder(id);
+    if (wo.status === 'FACTURADO') return { invoiced: true };
+    if (wo.status !== 'ENTREGADO') throw new BadRequestException('Solo se factura un trabajo ya entregado');
+    await this.setStatus(wo, 'FACTURADO', actor, 'Facturado');
+    return { invoiced: true };
   }
 
   // Los vehículos que llegan desde Google Calendar se guardan sin cliente: se enlazan con el de su última orden.

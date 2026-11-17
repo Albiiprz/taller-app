@@ -20,11 +20,14 @@ import {
   addPhoto,
   addSignature,
   AUTH_VIAS,
+  conIva,
   decideExtraWork,
   deletePhoto,
   empezar,
+  eur,
   getBudget,
   getSummary,
+  IVA_PCT,
   listPhotos,
   listSignatures,
   saveBudgetLines,
@@ -62,9 +65,6 @@ const WORKSHOP = ["Administración", "Oficina", "Jefe de Taller", "Técnico"];
 const STORAGE_PHOTOS = "taller_photos_v1";
 const STORAGE_BUDGET = "taller_budget_v1";
 
-function eur(n: number) {
-  return `${n.toFixed(2).replace(".", ",")} €`;
-}
 function when(value?: string | null) {
   return value ? new Date(value).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "";
 }
@@ -295,11 +295,12 @@ export default function OrdenPage() {
   const accepted = budget.extras.filter((e) => e.status === "AUTORIZADO");
   const pending = budget.extras.filter((e) => e.status === "PENDIENTE");
   const canEditLines = isOffice && !budget.accepted && step !== "entregado";
+  const vat = conIva(budget.totalWithExtras);
   const entradaText = budget.lines.length > 0
-    ? `Acepto el presupuesto de ${eur(total)} (sin IVA) y dejo el vehículo ${ot.plate} en el taller.`
+    ? `Acepto el presupuesto de ${eur(conIva(total).total)} IVA incluido y dejo el vehículo ${ot.plate} en el taller.`
     : `Dejo el vehículo ${ot.plate} en el taller y autorizo el diagnóstico. El presupuesto se me comunicará antes de reparar.`;
   const salidaText = `Recojo el vehículo ${ot.plate}. ${summary.garantia}`;
-  const listoMsg = `Hola ${ot.clientName ?? ""}, su vehículo ${ot.plate} ya está listo en Talleres MALU. Importe: ${eur(budget.totalWithExtras)} (sin IVA).`;
+  const listoMsg = `Hola ${ot.clientName ?? ""}, su vehículo ${ot.plate} ya está listo en Talleres MALU. Importe: ${eur(vat.total)} IVA incluido.`;
 
   const saveLines = (lines: BudgetLine[]) => run(() => saveBudgetLines(id, lines));
 
@@ -335,13 +336,15 @@ export default function OrdenPage() {
                 right={canEditLines ? <button type="button" aria-label="Quitar" onClick={() => void saveLines(budget.lines.filter((x) => x.id !== l.id))} className="p-1 text-slate-500"><I name="trash" className="h-5 w-5" /></button> : undefined} />
             ))}
             {accepted.map((e) => <MoneyRow key={e.id} label={<>{e.description} <span className="text-[14px] text-green-700">· extra aceptado</span></>} value={e.amount !== null ? eur(e.amount) : "—"} />)}
-            <MoneyRow label="Total" value={eur(budget.totalWithExtras)} strong />
+            <MoneyRow label="Total sin IVA" value={eur(vat.base)} />
+            <MoneyRow label={`IVA ${IVA_PCT} %`} value={eur(vat.iva)} />
+            <MoneyRow label="Total con IVA" value={eur(vat.total)} strong />
           </div>
         )}
         {budget.accepted && <p className="text-[15px] text-green-700">Aceptado por {budget.authorizedBy} ({budget.authorizedVia}) · {when(budget.authorizedAt)}</p>}
         {canEditLines && budget.lines.length > 0 && waLink(ot.clientPhone, "") && (
           <a className="mt-3 inline-flex items-center gap-2 text-[16px] text-slate-600 underline underline-offset-4"
-            href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, el presupuesto para ${ot.plate} es de ${eur(total)} (sin IVA): ${budget.lines.map((l) => l.concept).join(", ")}. ¿Le parece bien?`)!} target="_blank" rel="noreferrer">
+            href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, el presupuesto para ${ot.plate} es de ${eur(conIva(total).total)} IVA incluido: ${budget.lines.map((l) => l.concept).join(", ")}. ¿Le parece bien?`)!} target="_blank" rel="noreferrer">
             <I name="whatsapp" className="h-5 w-5" />Mandar presupuesto por WhatsApp
           </a>
         )}
@@ -356,7 +359,7 @@ export default function OrdenPage() {
           </div>
           <p className="mt-3 text-[19px] font-bold text-[#0f2a44]">{e.description}</p>
           <p className="text-[15px] text-slate-500">Lo pidió {e.createdBy || "el taller"}</p>
-          <MoneyRow label="Importe del extra" value={e.amount !== null ? eur(e.amount) : "—"} />
+          <MoneyRow label="Importe del extra (sin IVA)" value={e.amount !== null ? eur(e.amount) : "—"} />
           {isOffice ? (
             <>
               <p className="mt-4 text-[16px] font-semibold text-slate-700">¿Cómo ha respondido el cliente?</p>
@@ -371,7 +374,7 @@ export default function OrdenPage() {
               </div>
               {waLink(ot.clientPhone, "") && (
                 <a className="mt-3 inline-flex items-center gap-2 text-[16px] text-slate-600 underline underline-offset-4" target="_blank" rel="noreferrer"
-                  href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, en ${ot.plate} hace falta también: ${e.description}${e.amount !== null ? ` (${eur(e.amount)} sin IVA)` : ""}. ¿Lo hacemos?`)!}>
+                  href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, en ${ot.plate} hace falta también: ${e.description}${e.amount !== null ? ` (${eur(conIva(e.amount).total)} IVA incluido)` : ""}. ¿Lo hacemos?`)!}>
                   <I name="whatsapp" className="h-5 w-5" />Preguntar por WhatsApp
                 </a>
               )}

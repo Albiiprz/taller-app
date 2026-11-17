@@ -27,6 +27,16 @@ export class OrdenController {
     return this.orden.markTachoReminderDone(vehicleId, actor(req));
   }
 
+  @Get('facturacion/pendientes')
+  porFacturar(@Req() req: Request) {
+    return this.orden.porFacturar(actor(req));
+  }
+
+  @Post(':id/facturado')
+  marcarFacturado(@Param('id') id: string, @Req() req: Request) {
+    return this.orden.marcarFacturado(id, actor(req));
+  }
+
   @Get(':id/resumen')
   summary(@Param('id') id: string) {
     return this.orden.summary(id);
