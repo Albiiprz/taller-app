@@ -1,38 +1,31 @@
 'use client';
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { Button, Empty, Field, I, inputCls, PageHeader, Shell, Sheet, Toast } from "../../components/ds";
 import { Role, User, useSession } from "../../components/useSession";
-import { createUser, deleteUser as deleteUserApi, listUsers, updateUser as updateUserApi } from "../../core/ordersApi";
+import { createUser, listUsers, updateUser as updateUserApi } from "../../core/ordersApi";
 
-const ALL_ROLES: Role[] = ["Administración","Oficina","Jefe de Taller","Técnico","Inventario","Contabilidad"];
+const ALL_ROLES: Role[] = ["Administración", "Oficina", "Jefe de Taller", "Técnico", "Inventario", "Contabilidad"];
 
 async function fileToCompressedDataUrl(file: File): Promise<string> {
   const img = document.createElement("img");
   const url = URL.createObjectURL(file);
-
   return new Promise((resolve, reject) => {
     img.onload = () => {
       const max = 256;
-      const { width, height } = img;
-      const scale = Math.min(1, max / Math.max(width, height));
-      const w = Math.round(width * scale);
-      const h = Math.round(height * scale);
-
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
       const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
       const ctx = canvas.getContext("2d");
       if (!ctx) {
         URL.revokeObjectURL(url);
         reject(new Error("No canvas"));
         return;
       }
-
-      ctx.drawImage(img, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.7);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
-      resolve(dataUrl);
+      resolve(canvas.toDataURL("image/jpeg", 0.7));
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
@@ -42,46 +35,69 @@ async function fileToCompressedDataUrl(file: File): Promise<string> {
   });
 }
 
+function normalizeLogin(value: string) {
+  return value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, "");
+}
+
+function roleFromApi(value: string): Role {
+  return (ALL_ROLES as string[]).includes(value) ? (value as Role) : "Técnico";
+}
+
+function rolesFromApi(values?: string[], fallback?: string): Role[] {
+  const source = Array.isArray(values) && values.length > 0 ? values : (fallback ? [fallback] : []);
+  return [...new Set(source.map(roleFromApi))];
+}
+
+function RolePicker({ value, onChange }: { value: Role[]; onChange: (v: Role[]) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {ALL_ROLES.map((r) => {
+        const on = value.includes(r);
+        return (
+          <button key={r} type="button"
+            onClick={() => {
+              const next = on ? value.filter((x) => x !== r) : [...value, r];
+              onChange(next.length ? next : ["Técnico"]);
+            }}
+            className={`rounded-lg border px-3 py-2 text-[16px] ${on ? "border-[#0f2a44] bg-[#0f2a44] font-semibold text-white" : "border-slate-300 bg-white text-slate-700"}`}>
+            {r}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Initials({ user }: { user: User }) {
+  if (user.avatarDataUrl) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={user.avatarDataUrl} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />;
+  }
+  const parts = user.name.split(/[^\p{L}]+/u).filter(Boolean);
+  const ini = ((parts[0]?.[0] ?? "U") + (parts[1]?.[0] ?? "")).toUpperCase();
+  return <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[16px] font-bold text-[#0f2a44]">{ini}</span>;
+}
+
+type Form = { name: string; login: string; roles: Role[]; phone: string; email: string; birthDate: string; extra: string; avatarDataUrl: string };
+const EMPTY: Form = { name: "", login: "", roles: ["Técnico"], phone: "", email: "", birthDate: "", extra: "", avatarDataUrl: "" };
+
 export default function UsuariosAdminPage() {
-  const { users, activeUser, saveUsers, hasRole } = useSession();
+  const { users, saveUsers, hasRole } = useSession();
   const isAdmin = hasRole("Administración");
   const [loading, setLoading] = useState(false);
-
-  // form crear
-  const [name, setName] = useState("");
-  const [login, setLogin] = useState("");
-  const [roles, setRoles] = useState<Role[]>(["Técnico"]);
-  const [pin, setPin] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [birthDate, setBirthDate] = useState("");
-  const [extra, setExtra] = useState("");
-  // PIN temporal que escribe administración (nunca se ve el PIN actual de nadie)
-  const [tempPins, setTempPins] = useState<Record<string, string>>({});
   const [mustChange, setMustChange] = useState<Record<string, boolean>>({});
+  const [toast, setToast] = useState("");
 
-  function normalizeLogin(value: string) {
-    return value
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, "");
-  }
+  // Ventana de alta / edición
+  const [editId, setEditId] = useState<string | "new" | null>(null);
+  const [form, setForm] = useState<Form>(EMPTY);
+  // PIN temporal que escribe administración (nunca se ve el PIN actual de nadie)
+  const [tempPin, setTempPin] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  function roleFromApi(value: string): Role {
-    if (value === "Administración") return "Administración";
-    if (value === "Oficina") return "Oficina";
-    if (value === "Jefe de Taller") return "Jefe de Taller";
-    if (value === "Técnico") return "Técnico";
-    if (value === "Inventario") return "Inventario";
-    if (value === "Contabilidad") return "Contabilidad";
-    return "Técnico";
-  }
-
-  function rolesFromApi(values?: string[], fallback?: string): Role[] {
-    const source = Array.isArray(values) && values.length > 0 ? values : (fallback ? [fallback] : []);
-    const normalized = source.map((role) => roleFromApi(role));
-    return [...new Set(normalized)];
+  function flash(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3500);
   }
 
   async function loadRemoteUsers() {
@@ -105,7 +121,7 @@ export default function UsuariosAdminPage() {
       saveUsers(mapped);
       setMustChange(Object.fromEntries(rows.map((u) => [u.id, Boolean(u.mustChangePin)])));
     } catch (e) {
-      alert(e instanceof Error ? e.message : "No se pudieron cargar usuarios reales");
+      alert(e instanceof Error ? e.message : "No se pudieron cargar los usuarios.");
     } finally {
       setLoading(false);
     }
@@ -114,293 +130,224 @@ export default function UsuariosAdminPage() {
   useEffect(() => {
     if (!isAdmin) return;
     void loadRemoteUsers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin]);
 
-  const sorted = useMemo(() => [...users].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)), [users]);
+  const sorted = useMemo(() => [...users].sort((a, b) => a.name.localeCompare(b.name, "es")), [users]);
+  const editing = editId && editId !== "new" ? users.find((u) => u.id === editId) ?? null : null;
 
-  function toggleCreateRole(r: Role) {
-    const next = roles.includes(r) ? roles.filter(x => x !== r) : [...roles, r];
-    setRoles(next.length ? next : ["Técnico"]);
+  function openNew() {
+    setForm(EMPTY);
+    setTempPin("");
+    setEditId("new");
   }
 
+  function openEdit(u: User) {
+    setForm({
+      name: u.name, login: u.login ?? "", roles: u.roles?.length ? u.roles : ["Técnico"],
+      phone: u.phone ?? "", email: u.email ?? "", birthDate: u.birthDate ?? "", extra: u.extra ?? "", avatarDataUrl: u.avatarDataUrl ?? "",
+    });
+    setTempPin("");
+    setEditId(u.id);
+  }
+
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+
   async function addUser() {
-    if (!isAdmin) return alert("Solo Administración puede crear usuarios.");
-    const nm = name.trim();
-    if (!nm) return alert("Falta el nombre");
-    const role = (roles[0] ?? "Técnico");
-    const lg = normalizeLogin(login || nm);
-    if (!/^\d{4,8}$/.test(pin.trim())) return alert("El PIN temporal debe tener entre 4 y 8 números");
+    const nm = form.name.trim();
+    if (!nm) return alert("Falta el nombre.");
+    if (!/^\d{4,8}$/.test(tempPin.trim())) return alert("El PIN temporal debe tener entre 4 y 8 números.");
+    setBusy(true);
     try {
       await createUser({
         name: nm,
-        role,
-        roles,
-        login: lg,
-        pin: pin.trim(),
-        phone: phone.trim() || undefined,
-        email: email.trim() || undefined,
-        birthDate: birthDate || undefined,
-        extra: extra.trim() || undefined,
+        role: form.roles[0] ?? "Técnico",
+        roles: form.roles,
+        login: normalizeLogin(form.login || nm),
+        pin: tempPin.trim(),
+        phone: form.phone.trim() || undefined,
+        email: form.email.trim() || undefined,
+        birthDate: form.birthDate || undefined,
+        extra: form.extra.trim() || undefined,
       });
-      setName(""); setLogin(""); setRoles(["Técnico"]); setPin(""); setPhone(""); setEmail(""); setBirthDate(""); setExtra("");
+      setEditId(null);
+      flash(`${nm} creado. Tendrá que elegir su PIN al entrar.`);
       await loadRemoteUsers();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "No se pudo crear usuario");
+      alert(e instanceof Error ? e.message : "No se pudo crear el usuario.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function updateUser(id: string, patch: Partial<User>) {
-    if (!isAdmin) return;
-    const current = users.find((u) => u.id === id);
-    if (!current) return;
-    const next = { ...current, ...patch };
+  async function saveUser(u: User, patch: Partial<Form> & { isActive?: boolean } = {}) {
+    const next = { ...form, ...patch };
+    const isActive = patch.isActive ?? u.isActive;
+    setBusy(true);
     try {
       await updateUserApi({
-        id,
-        name: next.name,
-        role: (next.roles?.[0] ?? "Técnico"),
-        roles: next.roles ?? ["Técnico"],
+        id: u.id,
+        name: next.name.trim() || u.name,
+        role: next.roles[0] ?? "Técnico",
+        roles: next.roles,
         login: normalizeLogin(next.login || next.name),
         phone: next.phone || undefined,
         email: next.email || undefined,
         birthDate: next.birthDate || undefined,
         extra: next.extra || undefined,
         avatarDataUrl: next.avatarDataUrl || undefined,
-        isActive: next.isActive,
+        isActive,
       });
-      const merged = users.map((u) => (u.id === id ? next : u));
-      saveUsers(merged);
+      saveUsers(users.map((x) => (x.id === u.id ? { ...x, ...next, isActive } : x)));
+      return true;
     } catch (e) {
-      alert(e instanceof Error ? e.message : "No se pudo editar usuario");
+      alert(e instanceof Error ? e.message : "No se pudo guardar.");
+      return false;
+    } finally {
+      setBusy(false);
     }
   }
 
   async function setTemporaryPin(u: User) {
-    if (!isAdmin) return;
-    const value = (tempPins[u.id] ?? "").trim();
-    if (!/^\d{4,8}$/.test(value)) return alert("El PIN temporal debe tener entre 4 y 8 números");
+    const value = tempPin.trim();
+    if (!/^\d{4,8}$/.test(value)) return alert("El PIN temporal debe tener entre 4 y 8 números.");
+    setBusy(true);
     try {
       await updateUserApi({ id: u.id, pin: value });
-      setTempPins((prev) => ({ ...prev, [u.id]: "" }));
+      setTempPin("");
       setMustChange((prev) => ({ ...prev, [u.id]: true }));
-      alert(`PIN temporal guardado. ${u.name} tendrá que elegir uno nuevo al entrar.`);
+      flash(`PIN temporal puesto. ${u.name} tendrá que elegir uno nuevo al entrar.`);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "No se pudo guardar el PIN temporal");
+      alert(e instanceof Error ? e.message : "No se pudo poner el PIN temporal.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function deleteUser(id: string) {
-    if (!isAdmin) return alert("Solo Administración puede borrar usuarios.");
-    try {
-      await deleteUserApi({ id });
-      await loadRemoteUsers();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "No se pudo borrar usuario");
-    }
-  }
-
-  function toggleRole(u: User, r: Role) {
-    if (!isAdmin) return;
-    const current = u.roles ?? [];
-    const next = current.includes(r) ? current.filter(x => x !== r) : [...current, r];
-    void updateUser(u.id, { roles: next.length ? next : ["Técnico"] });
-  }
-
-  async function onPickAvatar(u: User, file: File | null) {
+  async function onPickAvatar(file: File | null) {
     if (!file) return;
     try {
-      const dataUrl = await fileToCompressedDataUrl(file);
-      await updateUser(u.id, { avatarDataUrl: dataUrl });
+      set("avatarDataUrl", await fileToCompressedDataUrl(file));
     } catch {
-      alert("No pude procesar la foto. Prueba con otra más pequeña.");
+      alert("No pude usar esa foto. Prueba con otra más pequeña.");
     }
   }
 
-  return (
-    <main className="min-h-screen app-bg module-admin px-4 pt-4 pb-24">
-      <header className="module-hero module-admin mx-auto mb-4 w-full max-w-6xl p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="module-kicker">Administración</p>
-            <h1 className="module-title">Perfiles</h1>
-            <p className="module-copy text-sm">Alta y edición de usuarios reales en base de datos.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Link className="module-map-chip" href="/taller">Taller</Link>
-            <Link className="module-map-chip" href="/perfil">Mi perfil</Link>
-          </div>
-        </div>
+  if (!isAdmin) {
+    return (
+      <Shell back="/inicio">
+        <PageHeader title="Usuarios" />
+        <Empty>Solo Administración puede gestionar usuarios.</Empty>
+      </Shell>
+    );
+  }
 
-        {!isAdmin && (
-          <div className="mt-4 rounded-2xl bg-yellow-50 p-4 text-sm text-yellow-800">
-            ⛔ Solo Administración puede gestionar perfiles.
+  const commonFields = (
+    <>
+      <Field label="Nombre">
+        <input className={inputCls} value={form.name} onChange={(e) => set("name", e.target.value)} />
+      </Field>
+      <Field label="Usuario para entrar" hint="Sin espacios ni tildes. Ej.: paco">
+        <input className={inputCls} value={form.login} onChange={(e) => set("login", normalizeLogin(e.target.value))} autoCapitalize="none" autoComplete="off" />
+      </Field>
+      <div>
+        <span className="mb-1.5 block text-[16px] font-semibold text-slate-700">Puesto</span>
+        <RolePicker value={form.roles} onChange={(v) => set("roles", v)} />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Teléfono">
+          <input className={inputCls} value={form.phone} onChange={(e) => set("phone", e.target.value)} inputMode="tel" />
+        </Field>
+        <Field label="Email">
+          <input className={inputCls} value={form.email} onChange={(e) => set("email", e.target.value)} inputMode="email" />
+        </Field>
+      </div>
+    </>
+  );
+
+  return (
+    <Shell back="/administracion">
+      <PageHeader title="Usuarios"
+        right={<Button icon="plus" onClick={openNew} className="hidden lg:inline-flex">Nuevo usuario</Button>} />
+
+      {loading && users.length === 0 && <Empty>Cargando…</Empty>}
+
+      <div>
+        {sorted.map((u) => (
+          <button key={u.id} type="button" onClick={() => openEdit(u)} className="flex w-full items-center gap-4 border-b border-slate-200 py-4 text-left">
+            <Initials user={u} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[19px] font-extrabold tracking-tight text-[#0f2a44]">
+                {u.name}
+                {!u.isActive && <span className="ml-2 rounded-md bg-slate-100 px-2 py-0.5 align-middle text-[13px] font-semibold text-slate-600">Desactivado</span>}
+              </span>
+              <span className="block truncate text-[16px] text-slate-600">
+                {(u.roles ?? []).join(", ")}
+                {mustChange[u.id] && <span className="text-amber-700"> · Tiene que elegir PIN</span>}
+              </span>
+            </span>
+            <I name="chevron" className="h-6 w-6 shrink-0 text-slate-500" />
+          </button>
+        ))}
+      </div>
+
+      <Button icon="plus" full onClick={openNew} className="mt-6 lg:hidden">Nuevo usuario</Button>
+
+      <Sheet open={editId === "new"} title="Nuevo usuario" onClose={() => setEditId(null)}>
+        <div className="space-y-4">
+          {commonFields}
+          <Field label="PIN temporal" hint="De 4 a 8 números. Al entrar la primera vez elegirá su propio PIN.">
+            <input className={inputCls} value={tempPin} onChange={(e) => setTempPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
+              inputMode="numeric" autoComplete="off" />
+          </Field>
+          <Button full onClick={() => void addUser()} disabled={busy || !form.name.trim() || !tempPin.trim()}>
+            {busy ? "Creando…" : "Crear usuario"}
+          </Button>
+        </div>
+      </Sheet>
+
+      <Sheet open={Boolean(editing)} title={editing?.name ?? ""} onClose={() => setEditId(null)}>
+        {editing && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-4">
+              <Initials user={{ ...editing, avatarDataUrl: form.avatarDataUrl }} />
+              <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-[16px] font-semibold text-[#0f2a44]">
+                Cambiar foto
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => void onPickAvatar(e.target.files?.[0] ?? null)} />
+              </label>
+            </div>
+            {commonFields}
+            <Field label="Fecha de nacimiento">
+              <input type="date" className={inputCls} value={form.birthDate} onChange={(e) => set("birthDate", e.target.value)} />
+            </Field>
+            <Field label="Otros datos">
+              <textarea className={inputCls} rows={2} value={form.extra} onChange={(e) => set("extra", e.target.value)} />
+            </Field>
+            <Button full disabled={busy} onClick={async () => { if (await saveUser(editing)) { setEditId(null); flash("Guardado."); } }}>
+              Guardar
+            </Button>
+
+            <div className="rounded-xl bg-slate-50 p-4">
+              <p className="text-[17px] font-bold text-[#0f2a44]">¿Ha olvidado su PIN?</p>
+              <p className="mt-1 text-[15px] text-slate-600">Pon un PIN temporal. Al entrar tendrá que elegir uno nuevo. Nadie puede ver los PIN.</p>
+              {mustChange[editing.id] && <p className="mt-1 text-[15px] font-semibold text-amber-700">Ahora mismo tiene que elegir PIN nuevo al entrar.</p>}
+              <div className="mt-3 flex gap-2">
+                <input className={`${inputCls} min-w-0 flex-1`} placeholder="4 a 8 números" value={tempPin}
+                  onChange={(e) => setTempPin(e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" autoComplete="off" />
+                <Button kind="outline" disabled={busy || !tempPin.trim()} onClick={() => void setTemporaryPin(editing)}>Poner</Button>
+              </div>
+            </div>
+
+            {/* Borrar en la API solo desactiva: un único botón para no liar. */}
+            <Button kind={editing.isActive ? "danger" : "outline"} full disabled={busy}
+              onClick={() => void saveUser(editing, { isActive: !editing.isActive })}>
+              {editing.isActive ? "Desactivar (ya no podrá entrar)" : "Activar otra vez"}
+            </Button>
           </div>
         )}
+      </Sheet>
 
-        <div className="mt-4 surface-status p-4">
-          <p className="text-sm text-gray-700">
-            Sesión: <b>{activeUser?.name ?? "—"}</b> — {(activeUser?.roles ?? []).join(", ")}
-          </p>
-          <div className="mt-2">
-            <Link className="text-sm font-semibold text-blue-600" href="/login">Cambiar usuario</Link>
-          </div>
-        </div>
-      </header>
-
-      {/* Crear */}
-      <section className="mx-auto w-full max-w-6xl surface-content p-4">
-        <h2 className="text-base font-semibold text-gray-900">Crear perfil</h2>
-
-        <div className="mt-3 space-y-3">
-          <input className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-base outline-none focus:border-blue-400"
-            placeholder="Nombre" value={name} onChange={(e)=>setName(e.target.value)} disabled={!isAdmin} />
-          <input className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-base outline-none focus:border-blue-400"
-            placeholder="Login (ej: paquito)" value={login} onChange={(e)=>setLogin(normalizeLogin(e.target.value))} disabled={!isAdmin} />
-
-          <div>
-            <p className="text-xs font-semibold text-gray-600">Roles (multi)</p>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              {ALL_ROLES.map(r => (
-                <label key={r} className="flex items-center gap-2 rounded-xl border border-gray-200 p-2 text-sm">
-                  <input type="checkbox" checked={roles.includes(r)} onChange={() => toggleCreateRole(r)} disabled={!isAdmin} />
-                  {r}
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <input className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-base outline-none focus:border-blue-400"
-            placeholder="PIN temporal (4 a 8 números)" value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} disabled={!isAdmin} inputMode="numeric" autoComplete="off" />
-          <p className="-mt-1 text-xs text-gray-500">Al entrar por primera vez tendrá que elegir su propio PIN.</p>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <input className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-base outline-none focus:border-blue-400"
-              placeholder="Teléfono" value={phone} onChange={(e)=>setPhone(e.target.value)} disabled={!isAdmin} />
-            <input className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-base outline-none focus:border-blue-400"
-              placeholder="Email" value={email} onChange={(e)=>setEmail(e.target.value)} disabled={!isAdmin} />
-          </div>
-
-          <input type="date" className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-base outline-none focus:border-blue-400"
-            value={birthDate} onChange={(e)=>setBirthDate(e.target.value)} disabled={!isAdmin} />
-
-          <textarea className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-base outline-none focus:border-blue-400"
-            rows={3} placeholder="Otros datos (opcional)" value={extra} onChange={(e)=>setExtra(e.target.value)} disabled={!isAdmin} />
-
-          <button className="w-full rounded-2xl bg-gray-900 p-4 text-sm font-semibold text-white disabled:opacity-40 active:scale-[0.99]"
-            onClick={() => void addUser()} disabled={!isAdmin || !name.trim() || !pin.trim()}>
-            Crear
-          </button>
-        </div>
-      </section>
-
-      {/* Lista */}
-      <section className="mx-auto mt-4 w-full max-w-6xl surface-history p-4">
-        <h2 className="text-base font-semibold text-gray-900">Usuarios</h2>
-        {loading && <p className="mt-2 text-xs text-slate-500">Cargando usuarios reales...</p>}
-
-        <div className="mt-3 space-y-3">
-          {sorted.map(u => (
-            <div key={u.id} className="rounded-2xl border border-gray-100 p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">
-                    {u.name} {!u.isActive && <span className="ml-2 rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-600">DESACTIVADO</span>}
-                  </p>
-                  <p className="text-xs text-gray-500">{(u.roles ?? []).join(", ")} · ID: {u.id}</p>
-                  <p className="text-xs text-gray-500">Login: {u.login || "-"}</p>
-                  {mustChange[u.id] && (
-                    <p className="mt-1 text-xs font-semibold text-amber-700">Tiene que elegir PIN nuevo al entrar</p>
-                  )}
-                  <p className="mt-1 text-xs text-gray-400">Creado: {new Date(u.createdAt).toLocaleString()}</p>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <button className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 disabled:opacity-40"
-                    disabled={!isAdmin} onClick={() => void updateUser(u.id, { isActive: !u.isActive })}>
-                    {u.isActive ? "Desactivar" : "Activar"}
-                  </button>
-                  <button className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 disabled:opacity-40"
-                    disabled={!isAdmin} onClick={() => void deleteUser(u.id)}>
-                    Borrar
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-semibold text-gray-600">Nombre</label>
-                  <input className="mt-1 w-full rounded-2xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-blue-400 disabled:opacity-60"
-                    value={u.name} disabled={!isAdmin} onChange={(e)=>void updateUser(u.id, { name: e.target.value })} />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-gray-600">Login</label>
-                  <input className="mt-1 w-full rounded-2xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-blue-400 disabled:opacity-60"
-                    value={u.login ?? ""} disabled={!isAdmin} onChange={(e)=>void updateUser(u.id, { login: normalizeLogin(e.target.value) })} />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-gray-600">PIN temporal</label>
-                  <div className="mt-1 flex gap-2">
-                    <input className="min-w-0 flex-1 rounded-2xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-blue-400 disabled:opacity-60"
-                      placeholder="4 a 8 números" value={tempPins[u.id] ?? ""} disabled={!isAdmin} inputMode="numeric" autoComplete="off"
-                      onChange={(e)=>setTempPins((prev) => ({ ...prev, [u.id]: e.target.value.replace(/\D/g, "").slice(0, 8) }))} />
-                    <button className="shrink-0 rounded-2xl bg-gray-900 px-3 text-xs font-semibold text-white disabled:opacity-40"
-                      disabled={!isAdmin || !(tempPins[u.id] ?? "").trim()} onClick={() => void setTemporaryPin(u)}>
-                      Poner
-                    </button>
-                  </div>
-                  <p className="mt-1 text-xs text-gray-400">Si olvida su PIN. Tendrá que cambiarlo al entrar.</p>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-gray-600">Teléfono</label>
-                  <input className="mt-1 w-full rounded-2xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-blue-400 disabled:opacity-60"
-                    value={u.phone ?? ""} disabled={!isAdmin} onChange={(e)=>void updateUser(u.id, { phone: e.target.value })} />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-gray-600">Email</label>
-                  <input className="mt-1 w-full rounded-2xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-blue-400 disabled:opacity-60"
-                    value={u.email ?? ""} disabled={!isAdmin} onChange={(e)=>void updateUser(u.id, { email: e.target.value })} />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="text-xs font-semibold text-gray-600">Fecha nacimiento</label>
-                  <input type="date" className="mt-1 w-full rounded-2xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-blue-400 disabled:opacity-60"
-                    value={u.birthDate ?? ""} disabled={!isAdmin} onChange={(e)=>void updateUser(u.id, { birthDate: e.target.value })} />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="text-xs font-semibold text-gray-600">Otros datos</label>
-                  <textarea className="mt-1 w-full rounded-2xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-blue-400 disabled:opacity-60"
-                    rows={3} value={u.extra ?? ""} disabled={!isAdmin} onChange={(e)=>void updateUser(u.id, { extra: e.target.value })} />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="text-xs font-semibold text-gray-600">Foto</label>
-                  <input type="file" accept="image/*" className="mt-2 block w-full text-sm"
-                    disabled={!isAdmin} onChange={(e)=>onPickAvatar(u, e.target.files?.[0] ?? null)} />
-                  <p className="mt-1 text-xs text-gray-400">Se guarda comprimida para no petar localStorage.</p>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <p className="text-xs font-semibold text-gray-600">Roles (multi)</p>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    {ALL_ROLES.map(r => (
-                      <label key={r} className="flex items-center gap-2 rounded-xl border border-gray-200 p-2 text-sm">
-                        <input type="checkbox" checked={(u.roles ?? []).includes(r)} disabled={!isAdmin} onChange={() => toggleRole(u, r)} />
-                        {r}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-    </main>
+      <Toast message={toast} />
+    </Shell>
   );
 }

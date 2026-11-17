@@ -1,0 +1,23 @@
+'use client';
+
+import { Empty, LinkRow, PageHeader, Shell } from "../components/ds";
+import { useSession } from "../components/useSession";
+
+export default function AdministracionPage() {
+  const { hasRole } = useSession();
+  const isAdmin = hasRole("Administración");
+
+  return (
+    <Shell>
+      <PageHeader title="Administración" />
+      {isAdmin ? (
+        <div>
+          <LinkRow icon="user" label="Usuarios" href="/ajustes/usuarios" />
+          <LinkRow icon="download" label="Exportar datos" href="/exportar" />
+        </div>
+      ) : (
+        <Empty>Solo Administración puede entrar aquí.</Empty>
+      )}
+    </Shell>
+  );
+}
