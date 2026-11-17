@@ -2,7 +2,6 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import MobileNav from "../components/MobileNav";
 import { useSession } from "../components/useSession";
 import {
   createInventoryProduct,
@@ -16,7 +15,23 @@ import {
   type InventoryMove,
   type InventoryProduct,
 } from "../core/ordersApi";
-import { Icon } from "../components/ui/Icon";
+import {
+  AlertBar,
+  Button,
+  Empty,
+  Field,
+  I,
+  PageHeader,
+  Row,
+  SearchBox,
+  Segmented,
+  Sheet,
+  Shell,
+  TextLink,
+  Toast,
+  inputCls,
+  setAlertsDot,
+} from "../components/ds";
 
 type Kind = "pieza" | "servicio";
 
@@ -56,7 +71,7 @@ function fmtWhen(iso: string): string {
 
 /** Minúsculas y sin tildes: «revision» encuentra «Revisión». */
 function plain(v: string): string {
-  return v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
 function isLow(p: InventoryProduct): boolean {
@@ -101,8 +116,15 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-function emptyForm(barcode = ""): ProductForm {
-  return { isNew: true, id: "", name: "", kind: "pieza", price: "", stock: "0", minStock: "0", barcode };
+function emptyForm(barcode = "", kind: Kind = "pieza"): ProductForm {
+  return { isNew: true, id: "", name: "", kind, price: "", stock: "0", minStock: "0", barcode };
+}
+
+/** «bajo mínimo» / «sin stock» en rojo, o nada. */
+function stockStatus(p: InventoryProduct): string {
+  if (p.kind !== "pieza") return "";
+  if (p.stock <= 0) return "sin stock";
+  return isLow(p) ? "bajo mínimo" : "";
 }
 
 function InventarioPageContent() {
@@ -116,12 +138,17 @@ function InventarioPageContent() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<Kind>("pieza");
   const [saving, setSaving] = useState(false);
 
   const [form, setForm] = useState<ProductForm | null>(null);
   const [counting, setCounting] = useState<{ product: InventoryProduct; value: string } | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [importResult, setImportResult] = useState<InventoryImportResult | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
+  /** Piezas que se han añadido a mano a la lista de pedido con «Pedir». */
+  const [extraOrder, setExtraOrder] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const [scanTarget, setScanTarget] = useState<"search" | "form" | null>(null);
@@ -160,27 +187,33 @@ function InventarioPageContent() {
     if (view === "new" && canManage) setForm(emptyForm());
   }, [searchParams, canManage]);
 
+  const lowCount = useMemo(() => products.filter(isLow).length, [products]);
+
+  useEffect(() => {
+    if (!loading) setAlertsDot(lowCount > 0);
+  }, [loading, lowCount]);
+
   const orderList = useMemo(
     () =>
       products
-        .filter(isLow)
+        .filter((p) => p.kind === "pieza" && (isLow(p) || extraOrder.includes(p.id)))
         .map((p) => ({ product: p, toOrder: Math.max(p.minStock * 2 - p.stock, 1) }))
         .sort((a, b) => a.product.name.localeCompare(b.product.name, "es")),
-    [products],
+    [products, extraOrder],
   );
 
-  const filtered = useMemo(() => {
+  const matches = useMemo(() => {
     const q = plain(query.trim());
     const list = q
-      ? products.filter(
-          (p) =>
-            plain(p.name).includes(q) ||
-            plain(p.id).includes(q) ||
-            (p.barcode ?? "").includes(q),
-        )
+      ? products.filter((p) => plain(p.name).includes(q) || plain(p.id).includes(q) || (p.barcode ?? "").includes(q))
       : products;
     return [...list].sort((a, b) => a.name.localeCompare(b.name, "es"));
   }, [products, query]);
+
+  const shown = matches.filter((p) => p.kind === tab);
+  const otherTab: Kind = tab === "pieza" ? "servicio" : "pieza";
+  const otherCount = query.trim() ? matches.filter((p) => p.kind === otherTab).length : 0;
+  const pieceCount = products.filter((p) => p.kind === "pieza").length;
 
   function flash(msg: string) {
     setNotice(msg);
@@ -193,7 +226,14 @@ function InventarioPageContent() {
       `Pedido TALLERES MALU (${today}):`,
       ...orderList.map(({ product, toOrder }) => `- ${toOrder} x ${product.name} (${product.id})`),
     ].join("\n");
-    flash((await copyText(text)) ? "Lista copiada. Pégala en WhatsApp o en un email." : "No se pudo copiar.");
+    const ok = await copyText(text);
+    if (ok) setOrderOpen(false);
+    flash(ok ? "Lista copiada. Pégala en WhatsApp o en un email." : "No se pudo copiar.");
+  }
+
+  function askToOrder(p: InventoryProduct) {
+    if (!extraOrder.includes(p.id)) setExtraOrder((ids) => [...ids, p.id]);
+    setOrderOpen(true);
   }
 
   function downloadExample() {
@@ -218,6 +258,7 @@ function InventarioPageContent() {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo cargar la lista");
+      setImportOpen(false);
     } finally {
       setSaving(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -350,11 +391,11 @@ function InventarioPageContent() {
     }
     setQuery(code);
     const found = products.find((p) => p.barcode === code);
-    if (!found) {
-      if (canManage && window.confirm(`No hay nada con el código ${code}. ¿Darlo de alta?`)) {
-        setQuery("");
-        setForm(emptyForm(code));
-      }
+    if (found) {
+      setTab(found.kind);
+    } else if (canManage && window.confirm(`No hay nada con el código ${code}. ¿Darlo de alta?`)) {
+      setQuery("");
+      setForm(emptyForm(code));
     }
   }
 
@@ -395,231 +436,232 @@ function InventarioPageContent() {
     }, 350);
   }
 
-  const inputCls = "mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold text-slate-900";
+  const rowAction = (p: InventoryProduct) =>
+    canManage && p.kind === "pieza" ? (
+      p.stock <= 0 ? (
+        <Button kind="outline" size="sm" className="w-[104px] shrink-0" onClick={() => askToOrder(p)}>Pedir</Button>
+      ) : (
+        <Button kind="outline" size="sm" className="w-[104px] shrink-0" onClick={() => setCounting({ product: p, value: String(p.stock) })}>
+          Ajustar
+        </Button>
+      )
+    ) : null;
+
+  const counted = counting ? Number(counting.value || 0) : 0;
+  const diff = counting ? counted - counting.product.stock : 0;
+
+  const errorBox = error ? <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p> : null;
 
   return (
-    <main className="min-h-screen app-bg module-inventory mobile-nav-safe">
-      <div className="bg-slate-900 px-4 pb-5 pt-5">
-        <div className="mx-auto w-full max-w-3xl">
-          <h1 className="text-2xl font-black text-white">Inventario</h1>
-          <p className="mt-1 text-sm font-semibold text-white/70">
-            Piezas y servicios con su precio. Busca, cuenta y pide lo que falta.
-          </p>
+    <Shell wide>
+      <PageHeader
+        title="Inventario"
+        right={canManage ? <Button kind="ghost" size="sm" icon="plus" onClick={() => setForm(emptyForm("", tab))}>Nuevo</Button> : undefined}
+      />
+
+      {!form && !counting && errorBox}
+
+      <div className="flex gap-2">
+        <div className="min-w-0 flex-1">
+          <SearchBox value={query} onChange={setQuery} placeholder="Buscar pieza o servicio" />
         </div>
+        <button
+          type="button"
+          onClick={() => void startScan("search")}
+          aria-label="Escanear código de barras"
+          className="flex shrink-0 items-center gap-2 rounded-xl border border-slate-300 px-4 text-[17px] text-[#0f2a44] hover:bg-slate-50"
+        >
+          <I name="scan" className="h-6 w-6" />
+          <span className="hidden lg:inline">Escanear</span>
+        </button>
       </div>
 
-      <div className="mx-auto w-full max-w-3xl space-y-4 px-4 pb-8 pt-4">
-        {error && (
-          <p className="rounded-2xl border-2 border-red-200 bg-red-50 p-4 text-sm font-bold text-red-700">{error}</p>
-        )}
-        {notice && (
-          <p className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-800">{notice}</p>
-        )}
+      <div className="mt-4">
+        <Segmented
+          options={[{ value: "pieza", label: "Piezas" }, { value: "servicio", label: "Servicios" }]}
+          value={tab}
+          onChange={setTab}
+        />
+      </div>
 
-        {/* ── LISTA DE PEDIDO ── */}
-        {canManage && orderList.length > 0 && (
-          <section className="rounded-3xl border-2 border-red-200 bg-white p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-black text-slate-900">Hay que pedir ({orderList.length})</h2>
-              <button type="button" onClick={() => void copyOrderList()} className="cta-primary px-5 py-3 text-base">
-                Copiar lista
-              </button>
+      {tab === "pieza" && !loading && (
+        <>
+          {/* Móvil: barra roja. Ordenador: resumen con botón de pedir. */}
+          {lowCount > 0 && (
+            <div className="lg:hidden">
+              <AlertBar onClick={() => setOrderOpen(true)}>
+                {lowCount} {lowCount === 1 ? "pieza" : "piezas"} bajo mínimo{canManage ? " · Copiar lista" : ""}
+              </AlertBar>
             </div>
-            <p className="mt-1 text-xs font-semibold text-slate-500">Lo que está en el mínimo o por debajo. Cantidad para llegar al doble del mínimo.</p>
-            <ul className="mt-3 divide-y divide-slate-100">
-              {orderList.map(({ product, toOrder }) => (
-                <li key={product.id} className="flex items-center justify-between gap-3 py-2">
-                  <span className="min-w-0 text-sm font-bold text-slate-900">
-                    {product.name} <span className="font-semibold text-slate-500">({product.id})</span>
-                  </span>
-                  <span className="shrink-0 text-sm font-black text-red-700">
-                    Pedir {toOrder} <span className="font-semibold text-slate-500">· hay {product.stock}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {/* ── ACCIONES DE OFICINA ── */}
-        {canManage && (
-          <section className="rounded-3xl border-2 border-slate-200 bg-white p-4">
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setForm(emptyForm())} className="cta-secondary px-5 py-3 text-base">
-                <Icon name="new" className="h-4 w-4" />
-                Nuevo
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => fileRef.current?.click()}
-                className="cta-primary px-5 py-3 text-base"
-              >
-                {saving ? "Cargando…" : "Cargar lista (Excel/CSV)"}
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".csv,.txt,text/csv"
-                className="hidden"
-                onChange={(e) => void onFileChosen(e.target.files?.[0])}
-              />
+          )}
+          <div className="mt-5 hidden items-center gap-6 rounded-xl bg-slate-50 px-5 py-4 lg:flex">
+            <div className="flex items-center gap-3 text-[#0f2a44]">
+              <I name="box" className="h-8 w-8" />
+              <p><span className="block text-[26px] font-extrabold leading-none">{pieceCount}</span><span className="text-[15px] text-slate-600">Piezas</span></p>
             </div>
-            <p className="mt-2 text-sm font-semibold text-slate-600">
-              En Excel: Archivo › Guardar como › CSV. Si el código ya existe se actualiza; si no, se crea.{" "}
-              <button type="button" onClick={downloadExample} className="font-extrabold text-blue-700 underline">
-                Descargar ejemplo
-              </button>
-            </p>
-
-            {importResult && (
-              <div className="mt-3 rounded-2xl border-2 border-slate-200 bg-slate-50 p-3">
-                <p className="text-sm font-black text-slate-900">
-                  Nuevos: {importResult.created} · Actualizados: {importResult.updated} ·{" "}
-                  <span className={importResult.failed ? "text-red-700" : ""}>Con error: {importResult.failed}</span>
-                </p>
-                {importResult.failed > 0 && (
-                  <ul className="mt-2 space-y-1">
-                    {importResult.lines
-                      .filter((l) => l.status === "error")
-                      .map((l) => (
-                        <li key={l.line} className="text-sm font-semibold text-red-700">
-                          Línea {l.line}
-                          {l.code ? ` (${l.code})` : ""}: {l.message}
-                        </li>
-                      ))}
-                  </ul>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setImportResult(null)}
-                  className="mt-2 text-xs font-extrabold text-slate-500 underline"
-                >
-                  Cerrar
-                </button>
-              </div>
+            <span className="h-10 w-px bg-slate-300" />
+            <div className={`flex items-center gap-3 ${lowCount ? "text-red-600" : "text-slate-500"}`}>
+              <I name="alert" className="h-8 w-8" />
+              <p><span className="block text-[26px] font-extrabold leading-none">{lowCount}</span><span className="text-[15px] text-slate-600">Bajo mínimo</span></p>
+            </div>
+            {orderList.length > 0 && (
+              <Button kind="success" icon="cart" className="ml-auto" onClick={() => setOrderOpen(true)}>
+                {canManage ? "Pedir material" : "Ver lo que falta"}
+              </Button>
             )}
-          </section>
-        )}
-
-        {/* ── BUSCAR + LISTA ── */}
-        <section className="rounded-3xl border-2 border-slate-200 bg-white p-4">
-          <div className="flex gap-2">
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar pieza o servicio"
-              className="min-w-0 flex-1 rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold"
-            />
-            <button
-              type="button"
-              onClick={() => void startScan("search")}
-              className="cta-secondary shrink-0 px-4 py-3 text-base"
-              aria-label="Escanear código"
-            >
-              <Icon name="scan" className="h-5 w-5" />
-              <span className="hidden sm:inline">Escanear</span>
-            </button>
           </div>
+        </>
+      )}
 
-          {loading ? (
-            <p className="mt-4 text-sm font-semibold text-slate-500">Cargando…</p>
-          ) : filtered.length === 0 ? (
-            <p className="mt-4 text-sm font-semibold text-slate-500">
-              {products.length === 0
-                ? canManage
-                  ? "Todavía no hay nada. Carga vuestra lista de precios con «Cargar lista»."
-                  : "Todavía no hay nada en el inventario."
-                : "No hay nada con ese nombre o código."}
-            </p>
-          ) : (
-            <ul className="mt-3 divide-y divide-slate-100">
-              {filtered.map((p) => (
-                <li key={p.id} className="flex items-center gap-3 py-3">
-                  <button
-                    type="button"
-                    disabled={!canManage}
-                    onClick={() => openEdit(p)}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <span className="line-clamp-2 block text-base font-extrabold text-slate-900">{p.name}</span>
-                    <span className="block text-xs font-semibold text-slate-500">
-                      {p.id} · {fmtPrice(p.price)}
-                      {p.price !== null ? " sin IVA" : ""}
-                    </span>
-                  </button>
-                  {p.kind === "servicio" ? (
-                    <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-xs font-extrabold text-blue-800">Servicio</span>
-                  ) : (
-                    <span className="flex shrink-0 items-center gap-1.5 text-base font-black text-slate-900">
-                      {isLow(p) && <span className="h-3 w-3 rounded-full bg-red-600" title="Hay que pedir" />}
-                      {p.stock}
-                    </span>
-                  )}
-                  {canManage && p.kind === "pieza" && (
-                    <button
-                      type="button"
-                      onClick={() => setCounting({ product: p, value: String(p.stock) })}
-                      className="cta-secondary shrink-0 px-4 py-2 text-sm"
-                    >
-                      Ajustar
+      {/* ── LISTA ── */}
+      <div className="mt-3">
+        {loading ? (
+          <Empty>Cargando…</Empty>
+        ) : shown.length === 0 ? (
+          <Empty>
+            {products.length === 0
+              ? canManage
+                ? "Todavía no hay nada. Carga vuestra lista de precios con «Cargar Excel»."
+                : "Todavía no hay nada en el inventario."
+              : query.trim()
+                ? "No hay nada con ese nombre o código."
+                : tab === "pieza" ? "No hay piezas." : "No hay servicios."}
+          </Empty>
+        ) : (
+          <>
+            {/* Móvil: lista */}
+            <div className="lg:hidden">
+              {shown.map((p) =>
+                p.kind === "servicio" ? (
+                  <Row key={p.id} title={p.name} sub={`Servicio · ${fmtPrice(p.price)}`} onClick={canManage ? () => openEdit(p) : undefined} />
+                ) : (
+                  <div key={p.id} className="flex items-center gap-4 border-b border-slate-200 py-4">
+                    <button type="button" disabled={!canManage} onClick={() => openEdit(p)} className="min-w-0 flex-1 text-left">
+                      <p className="truncate text-[20px] font-extrabold tracking-tight text-[#0f2a44]">{p.name}</p>
+                      <p className="mt-0.5 truncate text-[16px] text-slate-600">
+                        Stock: {p.stock}
+                        {stockStatus(p) && <span className="text-red-600"> · {stockStatus(p)}</span>}
+                        {p.price !== null && <> · {fmtPrice(p.price)}</>}
+                      </p>
                     </button>
-                  )}
+                    {rowAction(p)}
+                  </div>
+                ),
+              )}
+            </div>
+
+            {/* Ordenador: tabla */}
+            <table className="hidden w-full lg:table">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-[16px] font-semibold text-slate-500">
+                  <th className="py-3 font-semibold">{tab === "pieza" ? "Pieza" : "Servicio"}</th>
+                  {tab === "pieza" && <th className="w-28 py-3 text-center font-semibold">Stock</th>}
+                  {tab === "pieza" && <th className="w-28 py-3 text-center font-semibold">Mínimo</th>}
+                  <th className="w-36 py-3 text-right font-semibold">Precio</th>
+                  <th className="w-40" />
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((p) => {
+                  const low = p.kind === "pieza" && (isLow(p) || p.stock <= 0);
+                  return (
+                    <tr
+                      key={p.id}
+                      onClick={canManage ? () => openEdit(p) : undefined}
+                      className={`border-b border-slate-200 ${low ? "bg-red-50" : canManage ? "hover:bg-slate-50" : ""} ${canManage ? "cursor-pointer" : ""}`}
+                    >
+                      <td className="py-3 pl-3">
+                        <p className="text-[18px] font-extrabold tracking-tight text-[#0f2a44]">{p.name}</p>
+                        <p className="text-[15px] text-slate-500">Ref. {p.id}</p>
+                      </td>
+                      {tab === "pieza" && (
+                        <td className={`py-3 text-center text-[20px] font-extrabold tabular-nums ${low ? "text-red-600" : "text-[#0f2a44]"}`}>{p.stock}</td>
+                      )}
+                      {tab === "pieza" && <td className="py-3 text-center text-[18px] tabular-nums text-slate-600">{p.minStock}</td>}
+                      <td className="py-3 text-right text-[18px] tabular-nums text-slate-800">{fmtPrice(p.price)}</td>
+                      <td className="py-3 pr-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        {rowAction(p)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </>
+        )}
+        {otherCount > 0 && (
+          <p className="mt-4 text-center">
+            <TextLink onClick={() => setTab(otherTab)}>
+              {otherCount} más en {otherTab === "pieza" ? "Piezas" : "Servicios"}
+            </TextLink>
+          </p>
+        )}
+      </div>
+
+      {/* ── ACCIONES SECUNDARIAS ── */}
+      <div className="mt-8 flex items-center justify-center border-t border-slate-200 pt-4 text-[17px] text-[#0f2a44]">
+        {canManage && (
+          <>
+            <button type="button" onClick={() => setImportOpen(true)} className="flex flex-1 items-center justify-center gap-2 py-2 hover:underline">
+              <I name="upload" className="h-6 w-6" /> Cargar Excel
+            </button>
+            <span className="h-7 w-px bg-slate-300" />
+          </>
+        )}
+        <button type="button" onClick={() => setHistoryOpen(true)} className="flex flex-1 items-center justify-center gap-2 py-2 hover:underline">
+          <I name="list" className="h-6 w-6" /> Movimientos
+        </button>
+      </div>
+
+      <input ref={fileRef} type="file" accept=".csv,.txt,text/csv" className="hidden" onChange={(e) => void onFileChosen(e.target.files?.[0])} />
+
+      {/* ── LISTA DE PEDIDO ── */}
+      <Sheet open={orderOpen} title="Lista de pedido" onClose={() => setOrderOpen(false)}>
+        {orderList.length === 0 ? (
+          <Empty>No falta nada.</Empty>
+        ) : (
+          <>
+            <p className="text-[16px] text-slate-600">Lo que está en el mínimo o por debajo. Cantidad para llegar al doble del mínimo.</p>
+            <ul className="mt-2">
+              {orderList.map(({ product, toOrder }) => (
+                <li key={product.id} className="flex items-center justify-between gap-3 border-b border-slate-200 py-3">
+                  <span className="min-w-0">
+                    <span className="block truncate text-[17px] font-bold text-[#0f2a44]">{product.name}</span>
+                    <span className="text-[15px] text-slate-500">Ref. {product.id} · hay {product.stock}</span>
+                  </span>
+                  <span className="shrink-0 text-[17px] font-extrabold text-red-600">Pedir {toOrder}</span>
                 </li>
               ))}
             </ul>
-          )}
-        </section>
+            {canManage && (
+              <Button full icon="cart" className="mt-5" onClick={() => void copyOrderList()}>Copiar lista</Button>
+            )}
+            {canManage && <p className="mt-2 text-center text-[15px] text-slate-500">Pégala en WhatsApp o en un email al proveedor.</p>}
+          </>
+        )}
+      </Sheet>
 
-        {/* ── HISTORIAL ── */}
-        <section className="rounded-3xl border-2 border-slate-200 bg-white p-4">
-          <button
-            type="button"
-            onClick={() => setHistoryOpen((v) => !v)}
-            className="flex w-full items-center justify-between text-left text-base font-extrabold text-slate-900"
-          >
-            Movimientos
-            <span className="text-sm font-bold text-slate-500">{historyOpen ? "Ocultar" : "Ver"}</span>
-          </button>
-          {historyOpen && (
-            moves.length === 0 ? (
-              <p className="mt-3 text-sm font-semibold text-slate-500">Aún no hay movimientos.</p>
-            ) : (
-              <ul className="mt-3 divide-y divide-slate-100">
-                {moves.map((m) => (
-                  <li key={m.id} className="flex items-center justify-between gap-3 py-2">
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-bold text-slate-900">{m.productName}</span>
-                      <span className="block text-xs font-semibold text-slate-500">
-                        {fmtWhen(m.createdAt)} · {moveReason(m)}
-                        {m.actorName ? ` · ${m.actorName}` : ""}
-                      </span>
-                    </span>
-                    <span className={`shrink-0 text-base font-black ${m.qty < 0 ? "text-red-700" : "text-emerald-700"}`}>
-                      {m.qty > 0 ? `+${m.qty}` : m.qty}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )
-          )}
-        </section>
-      </div>
-
-      {/* ── AJUSTAR (RECUENTO) ── */}
-      {counting && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/60 p-3 sm:items-center">
-          <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl">
-            <h3 className="text-lg font-black text-slate-900">{counting.product.name}</h3>
-            <p className="mt-1 text-sm font-semibold text-slate-600">
-              ¿Cuántas hay ahora? (el sistema dice {counting.product.stock})
-            </p>
-            <div className="mt-4 flex items-center gap-2">
+      {/* ── AJUSTAR STOCK (RECUENTO) ── */}
+      <Sheet open={!!counting} title="Ajustar stock" onClose={() => setCounting(null)}>
+        {counting && (
+          <>
+            {errorBox}
+            <p className="text-[16px] text-slate-600">Pon cuántas unidades hay de verdad. La diferencia se apunta en Movimientos.</p>
+            <div className="mt-4 rounded-xl border border-slate-200 px-4 py-3">
+              <p className="text-[19px] font-extrabold text-[#0f2a44]">{counting.product.name}</p>
+              <p className="text-[15px] text-slate-500">Ref. {counting.product.id}</p>
+              <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-3 text-[17px]">
+                <span className="text-slate-600">Stock registrado</span>
+                <span className="text-[20px] font-extrabold tabular-nums text-[#0f2a44]">{counting.product.stock}</span>
+              </div>
+            </div>
+            <p className="mb-1.5 mt-5 text-[16px] font-semibold text-slate-700">Unidades contadas</p>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
+                aria-label="Una menos"
                 onClick={() => setCounting((c) => c && { ...c, value: String(Math.max(Number(c.value || 0) - 1, 0)) })}
-                className="cta-secondary h-14 w-14 shrink-0 text-2xl"
+                className="h-14 w-14 shrink-0 rounded-xl border border-slate-400 text-[26px]! text-[#0f2a44]"
               >
                 −
               </button>
@@ -627,58 +669,47 @@ function InventarioPageContent() {
                 type="number"
                 inputMode="numeric"
                 min={0}
+                aria-label="Unidades contadas"
                 value={counting.value}
                 onChange={(e) => setCounting((c) => c && { ...c, value: e.target.value })}
-                className="h-14 min-w-0 flex-1 rounded-2xl border-2 border-slate-200 text-center text-2xl font-black"
+                className="h-14 min-w-0 flex-1 rounded-xl border border-slate-300 text-center text-[24px]! font-extrabold text-[#0f2a44] outline-none focus:border-[#0f2a44]"
               />
               <button
                 type="button"
+                aria-label="Una más"
                 onClick={() => setCounting((c) => c && { ...c, value: String(Number(c.value || 0) + 1) })}
-                className="cta-secondary h-14 w-14 shrink-0 text-2xl"
+                className="h-14 w-14 shrink-0 rounded-xl border border-slate-400 text-[26px]! text-[#0f2a44]"
               >
                 +
               </button>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setCounting(null)} className="cta-secondary py-3 text-base">
-                Cancelar
-              </button>
-              <button type="button" disabled={saving} onClick={() => void saveCount()} className="cta-primary py-3 text-base">
-                Guardar
-              </button>
+            <div className="mt-4 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-[17px]">
+              <span className="text-slate-600">Diferencia</span>
+              <span className={`font-extrabold ${diff < 0 ? "text-red-600" : diff > 0 ? "text-green-700" : "text-slate-600"}`}>
+                {diff === 0 ? "Cuadra" : `${diff > 0 ? "+" : ""}${diff} ${Math.abs(diff) === 1 ? "unidad" : "unidades"}`}
+              </span>
             </div>
-          </div>
-        </div>
-      )}
+            <Button full className="mt-5" disabled={saving} onClick={() => void saveCount()}>Guardar ajuste</Button>
+            <button type="button" onClick={() => setCounting(null)} className="mt-2 w-full py-3 text-[17px] text-slate-600">Cancelar</button>
+          </>
+        )}
+      </Sheet>
 
       {/* ── NUEVO / EDITAR ── */}
-      {form && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center overflow-y-auto bg-slate-900/60 p-3 sm:items-center">
-          <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl">
-            <h3 className="text-lg font-black text-slate-900">{form.isNew ? "Nuevo" : form.name}</h3>
-
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {(["pieza", "servicio"] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setForm({ ...form, kind: k })}
-                  className={`rounded-2xl border-2 py-3 text-base font-extrabold ${
-                    form.kind === k ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700"
-                  }`}
-                >
-                  {k === "pieza" ? "Pieza" : "Servicio"}
-                </button>
-              ))}
-            </div>
-
-            <label className="mt-3 block text-sm font-extrabold text-slate-700">
-              Nombre
+      <Sheet open={!!form} title={form?.isNew ? "Nuevo" : "Editar"} onClose={() => setForm(null)}>
+        {form && (
+          <div className="space-y-4">
+            {errorBox}
+            <Segmented
+              options={[{ value: "pieza", label: "Pieza" }, { value: "servicio", label: "Servicio" }]}
+              value={form.kind}
+              onChange={(k) => setForm({ ...form, kind: k })}
+            />
+            <Field label="Nombre">
               <input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </label>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <label className="block text-sm font-extrabold text-slate-700">
-                Código
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Código">
                 <input
                   className={`${inputCls} ${form.isNew ? "" : "bg-slate-100 text-slate-500"}`}
                   value={form.id}
@@ -686,124 +717,134 @@ function InventarioPageContent() {
                   placeholder="TACO-001"
                   onChange={(e) => setForm({ ...form, id: e.target.value.toUpperCase() })}
                 />
-              </label>
-              <label className="block text-sm font-extrabold text-slate-700">
-                Precio sin IVA
-                <input
-                  className={inputCls}
-                  inputMode="decimal"
-                  value={form.price}
-                  placeholder="12,50"
-                  onChange={(e) => setForm({ ...form, price: e.target.value })}
-                />
-              </label>
+              </Field>
+              <Field label="Precio sin IVA">
+                <input className={inputCls} inputMode="decimal" value={form.price} placeholder="12,50" onChange={(e) => setForm({ ...form, price: e.target.value })} />
+              </Field>
             </div>
-
             {form.kind === "pieza" && (
               <>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <label className="block text-sm font-extrabold text-slate-700">
-                    Hay ahora
-                    <input
-                      className={inputCls}
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      value={form.stock}
-                      onChange={(e) => setForm({ ...form, stock: e.target.value })}
-                    />
-                  </label>
-                  <label className="block text-sm font-extrabold text-slate-700">
-                    Mínimo
-                    <input
-                      className={inputCls}
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      value={form.minStock}
-                      onChange={(e) => setForm({ ...form, minStock: e.target.value })}
-                    />
-                  </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Hay ahora">
+                    <input className={inputCls} type="number" inputMode="numeric" min={0} value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} />
+                  </Field>
+                  <Field label="Mínimo">
+                    <input className={inputCls} type="number" inputMode="numeric" min={0} value={form.minStock} onChange={(e) => setForm({ ...form, minStock: e.target.value })} />
+                  </Field>
                 </div>
-                <label className="mt-3 block text-sm font-extrabold text-slate-700">
-                  Código de barras (opcional)
+                <div>
+                  <span className="mb-1.5 block text-[16px] font-semibold text-slate-700">Código de barras (opcional)</span>
                   <div className="flex gap-2">
                     <input
                       className={inputCls}
                       inputMode="numeric"
+                      aria-label="Código de barras"
                       value={form.barcode}
                       onChange={(e) => setForm({ ...form, barcode: e.target.value.replace(/\D+/g, "") })}
                     />
                     <button
                       type="button"
                       onClick={() => void startScan("form")}
-                      className="cta-secondary mt-1 shrink-0 px-4"
                       aria-label="Escanear código de barras"
+                      className="shrink-0 rounded-xl border border-slate-300 px-4 text-[#0f2a44]"
                     >
-                      <Icon name="scan" className="h-5 w-5" />
+                      <I name="scan" className="h-6 w-6" />
                     </button>
                   </div>
-                </label>
+                </div>
               </>
             )}
-
-            <div className="mt-5 grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setForm(null)} className="cta-secondary py-3 text-base">
-                Cancelar
-              </button>
-              <button type="button" disabled={saving} onClick={() => void saveForm()} className="cta-primary py-3 text-base">
-                Guardar
-              </button>
+            <Button full disabled={saving} onClick={() => void saveForm()}>Guardar</Button>
+            <div className="flex items-center justify-between">
+              <button type="button" onClick={() => setForm(null)} className="py-2 text-[17px] text-slate-600">Cancelar</button>
+              {!form.isNew && (
+                <button type="button" onClick={() => void removeProduct()} className="py-2 text-[17px] text-red-600 underline underline-offset-4">Borrar</button>
+              )}
             </div>
-            {!form.isNew && (
-              <button
-                type="button"
-                onClick={() => void removeProduct()}
-                className="mt-3 w-full text-center text-sm font-bold text-red-700 underline"
-              >
-                Borrar
-              </button>
+          </div>
+        )}
+      </Sheet>
+
+      {/* ── CARGAR EXCEL ── */}
+      <Sheet open={importOpen} title="Cargar Excel" onClose={() => { setImportOpen(false); setImportResult(null); }}>
+        <p className="text-[16px] text-slate-600">
+          En Excel: Archivo › Guardar como › CSV. Si el código ya existe se actualiza; si no, se crea.
+        </p>
+        <Button full icon="upload" className="mt-4" disabled={saving} onClick={() => fileRef.current?.click()}>
+          {saving ? "Cargando…" : "Elegir archivo"}
+        </Button>
+        <p className="mt-3 text-center"><TextLink onClick={downloadExample}>Descargar ejemplo</TextLink></p>
+        {importResult && (
+          <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3">
+            <p className="text-[17px] font-bold text-[#0f2a44]">
+              Nuevos: {importResult.created} · Actualizados: {importResult.updated} ·{" "}
+              <span className={importResult.failed ? "text-red-600" : ""}>Con error: {importResult.failed}</span>
+            </p>
+            {importResult.failed > 0 && (
+              <ul className="mt-2 space-y-1">
+                {importResult.lines
+                  .filter((l) => l.status === "error")
+                  .map((l) => (
+                    <li key={l.line} className="text-[15px] text-red-600">
+                      Línea {l.line}
+                      {l.code ? ` (${l.code})` : ""}: {l.message}
+                    </li>
+                  ))}
+              </ul>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </Sheet>
+
+      {/* ── MOVIMIENTOS ── */}
+      <Sheet open={historyOpen} title="Movimientos" onClose={() => setHistoryOpen(false)}>
+        {moves.length === 0 ? (
+          <Empty>Aún no hay movimientos.</Empty>
+        ) : (
+          <ul>
+            {moves.map((m) => (
+              <li key={m.id} className="flex items-center justify-between gap-3 border-b border-slate-200 py-3">
+                <span className="min-w-0">
+                  <span className="block truncate text-[17px] font-bold text-[#0f2a44]">{m.productName}</span>
+                  <span className="block text-[15px] text-slate-500">
+                    {fmtWhen(m.createdAt)} · {moveReason(m)}
+                    {m.actorName ? ` · ${m.actorName}` : ""}
+                  </span>
+                </span>
+                <span className={`shrink-0 text-[18px] font-extrabold tabular-nums ${m.qty < 0 ? "text-red-600" : "text-green-700"}`}>
+                  {m.qty > 0 ? `+${m.qty}` : m.qty}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Sheet>
 
       {/* ── ESCÁNER ── */}
-      {scanTarget && (
-        <div className="fixed inset-0 z-[80] bg-slate-900/85 p-4">
-          <div className="mx-auto w-full max-w-md rounded-3xl bg-white p-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-slate-900">Apunta al código de barras</h3>
-              <button type="button" onClick={closeScan} className="cta-secondary px-4 py-2 text-sm">
-                Cerrar
-              </button>
-            </div>
-            <video ref={videoRef} className="mt-3 h-56 w-full rounded-2xl bg-slate-900 object-cover" playsInline muted />
-            {scanError && <p className="mt-2 text-sm font-semibold text-red-700">{scanError}</p>}
-            <div className="mt-3 flex gap-2">
-              <input
-                className="min-w-0 flex-1 rounded-2xl border-2 border-slate-200 p-3 text-base font-semibold"
-                placeholder="O escribe el código"
-                inputMode="numeric"
-                value={typedCode}
-                onChange={(e) => setTypedCode(e.target.value.replace(/\D+/g, ""))}
-              />
-              <button type="button" onClick={() => applyCode(typedCode, scanTarget)} className="cta-primary px-4 text-base">
-                Buscar
-              </button>
-            </div>
-          </div>
+      <Sheet open={!!scanTarget} title="Escanear código" onClose={closeScan}>
+        <p className="text-[16px] text-slate-600">Apunta la cámara al código de barras.</p>
+        <video ref={videoRef} className="mt-3 h-56 w-full rounded-xl bg-slate-900 object-cover" playsInline muted />
+        {scanError && <p className="mt-2 text-[15px] font-semibold text-red-600">{scanError}</p>}
+        <div className="mt-3 flex gap-2">
+          <input
+            className={inputCls}
+            placeholder="O escribe el código"
+            inputMode="numeric"
+            value={typedCode}
+            onChange={(e) => setTypedCode(e.target.value.replace(/\D+/g, ""))}
+          />
+          <Button className="shrink-0" onClick={() => applyCode(typedCode, scanTarget)}>Buscar</Button>
         </div>
-      )}
+      </Sheet>
 
-      <MobileNav />
-    </main>
+      <Toast message={notice} />
+    </Shell>
   );
 }
 
 export default function InventarioPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen app-bg p-6 text-sm font-semibold text-slate-500">Cargando inventario...</main>}>
+    <Suspense fallback={<main className="min-h-screen bg-white p-6 text-[17px] text-slate-500">Cargando inventario…</main>}>
       <InventarioPageContent />
     </Suspense>
   );
