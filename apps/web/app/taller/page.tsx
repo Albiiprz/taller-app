@@ -53,7 +53,9 @@ function orderSortWeight(item: OtItem) {
 }
 
 function pickCurrentWork(items: OtItem[]) {
-  const ranked = [...items].sort((a, b) => orderSortWeight(a).localeCompare(orderSortWeight(b)));
+  // Lo ya terminado o entregado no es «trabajo actual».
+  const open = items.filter((i) => !["LISTO_ENTREGA", "ENTREGADO", "FACTURADO", "CERRADO"].includes(i.stage));
+  const ranked = [...open].sort((a, b) => orderSortWeight(a).localeCompare(orderSortWeight(b)));
   return ranked[0] ?? null;
 }
 
