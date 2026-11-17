@@ -30,13 +30,16 @@ export async function findOrCreateClient(
 ): Promise<number | null> {
   const name = input.name?.trim() || '';
   const phone = input.phone?.trim() || '';
-  const digits = phone.replace(/\D/g, '');
+  // Teléfono español sin prefijo: «+34 699…», «0034699…» y «699…» son el mismo.
+  const digits = phone.replace(/\D/g, '').replace(/^(0034|34)(?=\d{9}$)/, '');
   const company = input.company?.trim() || null;
   if (!name && !digits) return null;
 
   if (digits) {
     const byPhone = await db.query<{ id: number }>(
-      `SELECT id FROM clients WHERE regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $1 ORDER BY id LIMIT 1`,
+      `SELECT id FROM clients
+       WHERE regexp_replace(regexp_replace(COALESCE(phone, ''), '\\D', '', 'g'), '^(0034|34)(?=[0-9]{9}$)', '') = $1
+       ORDER BY id LIMIT 1`,
       [digits],
     );
     if (byPhone.rows[0]) return byPhone.rows[0].id;
