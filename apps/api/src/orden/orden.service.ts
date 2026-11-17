@@ -517,7 +517,8 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     const has = await this.db.query('SELECT 1 FROM work_order_budgets WHERE work_order_id = $1', [wo.id]);
     if (has.rows[0]) return false;
     const product = await this.matchService([wo.work_type, wo.title]);
-    if (!product) return false;
+    // La app no se inventa precios: solo se pone si MALU ha puesto precio a ese servicio en el catálogo.
+    if (!product || !(Number(product.price) > 0)) return false;
     const line: BudgetLine = {
       id: `auto-${product.id}`,
       concept: product.name,
