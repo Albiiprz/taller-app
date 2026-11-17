@@ -648,8 +648,8 @@ label {
   min-height: 48px;
 }
 
-button,
-a[data-tap] {
+button:not(.ds *),
+a[data-tap]:not(.ds *) {
   min-height: 48px;
 }
 
@@ -658,16 +658,17 @@ a[data-tap] {
     font-size: 16px;
   }
 
-  main {
+  main:not(.ds *) {
     padding-left: 0.85rem;
     padding-right: 0.85rem;
   }
 
-  button,
-  input,
-  select,
-  textarea,
-  a.touch-target {
+  /* Las pantallas con el diseño claro (.ds) ponen sus propios tamaños. */
+  button:not(.ds *),
+  input:not(.ds *),
+  select:not(.ds *),
+  textarea:not(.ds *),
+  a.touch-target:not(.ds *) {
     min-height: 52px;
     font-size: 16px;
   }
