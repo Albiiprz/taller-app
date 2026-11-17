@@ -3,21 +3,15 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import MobileNav from "../components/MobileNav";
 import { useSession, type Role } from "../components/useSession";
-import { Button } from "../components/ui/Button";
-import { Input } from "../components/ui/Input";
-import { Badge } from "../components/ui/Badge";
-import { Icon } from "../components/ui/Icon";
-import InfoHint from "../components/ui/InfoHint";
+import { Empty, Eyebrow, I, PageHeader, Row, SearchBox, SectionHeader, Shell, StepPill, type IconName } from "../components/ds";
 import { listWorkOrders, updateWorkOrderStatus } from "../core/ordersApi";
+import { stepOf } from "../core/ordenApi";
 import {
   canRoleMoveOt,
   filterOrdersForRoleDay,
   getAllowedNextStatuses,
   isOrderForDay,
-  prioBadgeClass,
-  statusBadgeClass,
   statusLabel,
   WORKSHOP_BOARD_COLUMNS,
   type OtItem,
@@ -25,12 +19,8 @@ import {
 } from "../core/workflow";
 import { listOpenHelpRequests, type HelpRequest } from "../core/helpRequests";
 
-function roleModuleClass(role: Role) {
-  if (role === "Técnico" || role === "Jefe de Taller") return "module-tech";
-  if (role === "Oficina") return "module-office";
-  if (role === "Inventario") return "module-inventory";
-  return "module-admin";
-}
+// Tablero del taller con el diseño claro: mismas vistas por rol, mismo buscador
+// y mismas formas de mover trabajos (arrastrar o elegir en la lista y «Mover»).
 
 function roleIntro(role: Role) {
   switch (role) {
@@ -83,34 +73,53 @@ function isOverduePending(item: OtItem): boolean {
   return new Date(item.scheduledStart).getTime() < Date.now();
 }
 
-function Section({ title, text, children, tone = "content" }: { title: string; text?: string; children: React.ReactNode; tone?: "action" | "status" | "content" | "history" }) {
-  const cls = tone === "action" ? "surface-action" : tone === "status" ? "surface-status" : tone === "history" ? "surface-history" : "surface-content";
+// ── Piezas ──────────────────────────────────────────────────
+
+function PrioChip({ prio }: { prio: OtItem["prio"] }) {
+  if (prio === "Normal") return null;
+  const cls = prio === "Urgente" ? "bg-red-50 text-red-600" : "bg-amber-50 text-amber-700";
+  return <span className={`inline-flex shrink-0 rounded-lg px-2.5 py-0.5 text-[14px] font-bold ${cls}`}>{prio}</span>;
+}
+
+type KpiColor = "amber" | "navy" | "green" | "rose" | "slate";
+const KPI_TONE: Record<KpiColor, string> = {
+  amber: "bg-amber-50 text-amber-600",
+  navy: "bg-slate-100 text-[#0f2a44]",
+  green: "bg-green-50 text-green-700",
+  rose: "bg-red-50 text-red-600",
+  slate: "bg-slate-100 text-[#0f2a44]",
+};
+
+function KpiStrip({ items }: { items: Array<{ label: string; value: number; note: string; color: KpiColor; href: string }> }) {
   return (
-    <section className={`${cls} p-4`}>
-      <div className="flex items-center gap-2">
-        <h2 className="text-base font-extrabold text-slate-900">{title}</h2>
-      </div>
-      {text ? <p className="mt-1 text-sm font-semibold text-slate-600">{text}</p> : null}
-      <div className="mt-3">{children}</div>
-    </section>
+    <div className={`grid gap-3 ${items.length === 4 ? "grid-cols-2 sm:grid-cols-4" : items.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+      {items.map((item) => (
+        <Link key={item.label} href={item.href} className={`block rounded-xl px-4 py-3.5 ${KPI_TONE[item.color]}`}>
+          <p className="text-[36px] font-extrabold leading-none">{item.value}</p>
+          <p className="mt-1.5 text-[17px] font-semibold leading-tight">{item.label}</p>
+          <p className="mt-0.5 text-[14px] opacity-80">{item.note}</p>
+        </Link>
+      ))}
+    </div>
   );
 }
 
-function StatCard({ label, value, note, tone = "neutral" }: { label: string; value: string; note: string; tone?: "neutral" | "warn" | "danger" | "ok" }) {
-  const toneClass = tone === "danger"
-    ? "border-rose-200 bg-rose-50 text-rose-900"
-    : tone === "warn"
-      ? "border-amber-200 bg-amber-50 text-amber-900"
-      : tone === "ok"
-        ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-        : "border-slate-200 bg-white text-slate-900";
-
+function HelpList({ title, helps, hrefSuffix = "", showTech = true }: { title: string; helps: HelpRequest[]; hrefSuffix?: string; showTech?: boolean }) {
+  if (helps.length === 0) return null;
   return (
-    <article className={`rounded-2xl border p-4 ${toneClass}`}>
-      <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] opacity-70">{label}</p>
-      <p className="mt-1 text-3xl font-extrabold">{value}</p>
-      <p className="mt-1 text-sm font-semibold opacity-80">{note}</p>
-    </article>
+    <div>
+      <SectionHeader title={title} right={`${helps.length}`} />
+      {helps.map((help) => (
+        <Row
+          key={help.id}
+          highlight="red"
+          href={`/ordenes/${help.workOrderId}${hrefSuffix}`}
+          title={<span className="text-red-700">{showTech ? `${help.technicianName} · ${help.plate}` : help.plate}</span>}
+          sub={<span className="text-red-600">{help.message}</span>}
+          right={<I name="chevron" className="h-6 w-6 shrink-0 text-red-400" />}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -128,24 +137,24 @@ function OrderMiniCard({
   secondaryLabel?: string;
 }) {
   return (
-    <article className="surface-content p-4">
+    <article className="border-b border-slate-200 py-4">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-base font-extrabold text-slate-900">{item.clientName || item.title}</p>
-          <p className="mt-1 text-sm font-semibold text-slate-700">{item.plate}</p>
+        <div className="min-w-0">
+          <p className="truncate text-[20px] font-extrabold tracking-tight text-[#0f2a44]">{item.plate}</p>
+          <p className="mt-0.5 truncate text-[16px] text-slate-600">{item.clientName || item.title}</p>
         </div>
-        <Badge className={prioBadgeClass(item.prio)}>{item.prio}</Badge>
+        <div className="flex shrink-0 items-center gap-2">
+          <PrioChip prio={item.prio} />
+          <StepPill step={stepOf(item.stage)} />
+        </div>
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Badge className={statusBadgeClass(item.stage)}>{statusLabel(item.stage)}</Badge>
-        <span className="text-xs font-semibold text-slate-500">Trabajo #{item.id}</span>
-      </div>
-      <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <Link href={primaryHref} className="cta-primary rounded-2xl px-4 text-sm">
+      <p className="mt-1 text-[14px] text-slate-500">Trabajo #{item.id}</p>
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <Link href={primaryHref} className="inline-flex items-center justify-center rounded-xl bg-[#0f2a44] px-4 py-3 text-[17px] font-bold text-white hover:bg-[#163a5c]">
           {primaryLabel}
         </Link>
         {secondaryHref && secondaryLabel ? (
-          <Link href={secondaryHref} className="cta-secondary rounded-2xl px-4 text-sm">
+          <Link href={secondaryHref} className="inline-flex items-center justify-center rounded-xl border border-slate-400 bg-white px-4 py-3 text-[17px] font-bold text-[#0f2a44] hover:bg-slate-50">
             {secondaryLabel}
           </Link>
         ) : null}
@@ -154,18 +163,27 @@ function OrderMiniCard({
   );
 }
 
+// Colores por columna: banda suave arriba y barra a la izquierda de cada tarjeta.
+const COLUMN_TONE: Partial<Record<OtStatus, { band: string; bar: string }>> = {
+  PROGRAMADA: { band: "bg-slate-100 text-[#0f2a44]", bar: "bg-slate-400" },
+  RECEPCION: { band: "bg-amber-50 text-amber-700", bar: "bg-amber-400" },
+  REPARACION: { band: "bg-orange-50 text-orange-700", bar: "bg-orange-500" },
+  LISTO_ENTREGA: { band: "bg-green-50 text-green-700", bar: "bg-green-600" },
+};
+const DEFAULT_TONE = { band: "bg-slate-100 text-[#0f2a44]", bar: "bg-slate-400" };
+
 function MoveCard({
   item,
   currentRole,
-  activeUserName,
   onMoved,
   busy,
+  bar,
 }: {
   item: OtItem;
   currentRole: Role;
-  activeUserName: string;
   onMoved: (id: string, next: OtStatus) => Promise<void>;
   busy: boolean;
+  bar: string;
 }) {
   const forceRoles: Role[] = ["Administración", "Oficina", "Jefe de Taller"];
   const canForce = forceRoles.includes(currentRole);
@@ -175,42 +193,39 @@ function MoveCard({
     : [item.stage, ...getAllowedNextStatuses(item.stage).filter((stage) => stage !== item.stage && canRoleMoveOt(currentRole, item.stage, stage))];
   const canMove = options.length > 1;
   const [nextStage, setNextStage] = useState<OtStatus>(() => item.stage);
+  const work = item.appointmentWorkType || item.title;
 
   return (
-    <article className="surface-content p-4">
+    <article className="relative overflow-hidden rounded-xl border border-slate-200 bg-white py-3 pl-5 pr-3">
+      <span className={`absolute inset-y-0 left-0 w-1.5 ${bar}`} aria-hidden="true" />
       <Link href={`/ordenes/${item.id}`} className="block">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-sm font-extrabold text-slate-900">{item.clientName || item.title}</p>
-            <p className="mt-1 text-sm font-semibold text-slate-700">{item.plate}</p>
-            {(item.appointmentWorkType || item.title) ? (
-              <p className="mt-0.5 text-xs font-semibold text-slate-500 line-clamp-1">{item.appointmentWorkType || item.title}</p>
-            ) : null}
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              {item.scheduledStart ? (
-                <span className="text-xs font-extrabold text-slate-500">
-                  {new Date(item.scheduledStart).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit" })} · {formatTimeShort(item.scheduledStart)}
-                </span>
-              ) : null}
-              {isOverduePending(item) ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
-                  <Icon name="bell" className="h-3 w-3" />
-                  Hora pasada
-                </span>
-              ) : null}
-            </div>
-          </div>
-          <Badge className={prioBadgeClass(item.prio)}>{item.prio}</Badge>
+        <div className="flex items-start justify-between gap-2">
+          <p className="min-w-0 truncate text-[20px] font-extrabold tracking-tight text-[#0f2a44]">{item.plate}</p>
+          <PrioChip prio={item.prio} />
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Badge className={statusBadgeClass(item.stage)}>{statusLabel(item.stage)}</Badge>
+        <p className="mt-0.5 truncate text-[16px] font-semibold text-slate-700">{item.clientName || item.title}</p>
+        {work ? <p className="truncate text-[15px] text-slate-500">{work}</p> : null}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <StepPill step={stepOf(item.stage)} />
+          {item.scheduledStart ? (
+            <span className="text-[15px] font-semibold tabular-nums text-slate-600">
+              {new Date(item.scheduledStart).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit" })} · {formatTimeShort(item.scheduledStart)}
+            </span>
+          ) : null}
+          {isOverduePending(item) ? (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-0.5 text-[14px] font-bold text-amber-700">
+              <I name="bell" className="h-4 w-4" />
+              Hora pasada
+            </span>
+          ) : null}
         </div>
       </Link>
-      <div className="mt-4 space-y-2">
+      <div className="mt-3">
         {canMove ? (
-          <div className="grid grid-cols-[1fr_auto] gap-2">
+          <div className="flex gap-2">
             <select
-              className="min-w-0 truncate rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-900"
+              aria-label="Pasar a"
+              className="min-w-0 flex-1 truncate rounded-lg border border-slate-300 bg-white px-3 py-2 text-[16px] text-slate-900 outline-none focus:border-[#0f2a44]"
               value={nextStage}
               onChange={(e) => setNextStage(e.target.value as OtStatus)}
             >
@@ -220,58 +235,37 @@ function MoveCard({
                 </option>
               ))}
             </select>
-            <Button
-              variant="secondary"
-              className="!min-h-[52px] w-[52px] p-0"
+            <button
+              type="button"
+              className="shrink-0 rounded-lg border border-slate-400 bg-white px-3 py-2 text-[16px] font-bold text-[#0f2a44] hover:bg-slate-50 disabled:opacity-40"
               disabled={busy || nextStage === item.stage}
               onClick={() => void onMoved(item.id, nextStage)}
               title="Mover"
             >
-              <Icon name="move" className="h-5 w-5" />
-              <span className="sr-only">Mover</span>
-            </Button>
+              Mover
+            </button>
           </div>
         ) : (
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-500">
-            Sin cambio disponible
-          </div>
+          <p className="text-[15px] text-slate-500">Sin cambio disponible</p>
         )}
       </div>
     </article>
   );
 }
 
-function EmptyBox({ text }: { text: string }) {
-  return (
-    <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-semibold text-slate-600">
-      {text}
-    </div>
-  );
-}
-
 function BoardSection({
   items,
   currentRole,
-  activeUserName,
   onMoved,
   busy,
   flashId,
 }: {
   items: OtItem[];
   currentRole: Role;
-  activeUserName: string;
   onMoved: (id: string, next: OtStatus) => Promise<void>;
   busy: boolean;
   flashId: string | null;
 }) {
-  const columnAccent: Partial<Record<OtStatus, string>> = {
-    PROGRAMADA: "#4f46e5",
-    RECEPCION: "#0284c7",
-    REPARACION: "#f97316",
-    QC: "#2563eb",
-    LISTO_ENTREGA: "#16a34a",
-  };
-
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<OtStatus | null>(null);
 
@@ -323,76 +317,92 @@ function BoardSection({
   }
 
   return (
-    <div className="pb-2">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {WORKSHOP_BOARD_COLUMNS.map((column) => {
-          const rows = grouped[column.key];
-          const accent = columnAccent[column.key] ?? "#334155";
-          const isOver = dragOverCol === column.key;
-          return (
-            <section
-              key={column.key}
-              className={`surface-content overflow-hidden border-0 shadow-none transition-colors ${isOver ? "ring-2 ring-blue-400 ring-offset-1" : ""}`}
-              style={{ borderRadius: "1.25rem" }}
-              onDragOver={(e) => handleDragOver(e, column.key)}
-              onDragLeave={() => setDragOverCol(null)}
-              onDrop={(e) => handleDrop(e, column.key)}
-            >
-              <div style={{ height: 4, background: isOver ? "#3b82f6" : accent, transition: "background 0.15s" }} />
-              <header className="flex items-start justify-between gap-3 border-b border-slate-100 bg-white/80 px-4 py-3 backdrop-blur">
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900">{column.title}</h3>
-                  <p className="text-xs font-semibold text-slate-500">{column.subtitle}</p>
-                </div>
-                <span className="inline-flex min-w-[2rem] items-center justify-center rounded-full bg-slate-100 px-2 py-1 text-xs font-extrabold text-slate-700">
-                  {rows.length}
-                </span>
-              </header>
-              <div className={`space-y-3 p-3 ${isOver ? "bg-blue-50/60" : ""}`}>
-                {rows.length === 0 ? (
-                  <div className={`rounded-2xl border-2 border-dashed p-4 text-center text-xs font-semibold ${isOver ? "border-blue-300 text-blue-400" : "border-slate-200 text-slate-400"}`}>
-                    {isOver ? "Soltar aquí" : "Nada aquí ahora mismo."}
-                  </div>
-                ) : null}
-                {rows.map((item) => (
-                  <div
-                    key={`${item.id}-${item.stage}`}
-                    id={`ot-${item.id}`}
-                    className={flashId === item.id ? "rounded-3xl ring-4 ring-blue-100" : ""}
-                  >
-                    <div
-                      draggable
-                      onDragStart={(e) => handleDragStart(e, item.id)}
-                      onDragEnd={() => { setDraggedId(null); setDragOverCol(null); }}
-                      style={{ cursor: "grab", userSelect: "none", opacity: draggedId === item.id ? 0.4 : 1 }}
-                    >
-                      <MoveCard
-                        item={item}
-                        currentRole={currentRole}
-                        activeUserName={activeUserName}
-                        onMoved={onMoved}
-                        busy={busy}
-                      />
-                    </div>
-                  </div>
-                ))}
+    <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {WORKSHOP_BOARD_COLUMNS.map((column) => {
+        const rows = grouped[column.key];
+        const tone = COLUMN_TONE[column.key] ?? DEFAULT_TONE;
+        const isOver = dragOverCol === column.key;
+        return (
+          <section
+            key={column.key}
+            data-column={column.key}
+            className={`flex flex-col overflow-hidden rounded-xl border bg-slate-50/60 transition-colors ${isOver ? "border-[#0f2a44] ring-2 ring-[#0f2a44]/20" : "border-slate-200"}`}
+            onDragOver={(e) => handleDragOver(e, column.key)}
+            onDragLeave={() => setDragOverCol(null)}
+            onDrop={(e) => handleDrop(e, column.key)}
+          >
+            <header className={`flex items-center justify-between gap-3 px-4 py-3 ${tone.band}`}>
+              <div className="min-w-0">
+                <h3 className="text-[18px] font-extrabold leading-tight">{column.title}</h3>
+                <p className="text-[14px] opacity-80">{column.subtitle}</p>
               </div>
-            </section>
-          );
-        })}
-      </div>
+              <span className="inline-flex min-w-[2.25rem] items-center justify-center rounded-full bg-white px-2 py-1 text-[16px] font-extrabold text-[#0f2a44]">
+                {rows.length}
+              </span>
+            </header>
+            <div className={`flex-1 space-y-3 p-3 ${isOver ? "bg-slate-100" : ""}`}>
+              {rows.length === 0 ? (
+                <div className={`rounded-xl border-2 border-dashed p-4 text-center text-[15px] ${isOver ? "border-[#0f2a44]/40 text-[#0f2a44]" : "border-slate-200 text-slate-500"}`}>
+                  {isOver ? "Soltar aquí" : "Nada aquí ahora mismo."}
+                </div>
+              ) : null}
+              {rows.map((item) => (
+                <div
+                  key={`${item.id}-${item.stage}`}
+                  id={`ot-${item.id}`}
+                  className={flashId === item.id ? "rounded-xl ring-4 ring-[#0f2a44]/20" : ""}
+                >
+                  <div
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, item.id)}
+                    onDragEnd={() => { setDraggedId(null); setDragOverCol(null); }}
+                    style={{ cursor: "grab", userSelect: "none", opacity: draggedId === item.id ? 0.4 : 1 }}
+                  >
+                    <MoveCard item={item} currentRole={currentRole} onMoved={onMoved} busy={busy} bar={tone.bar} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
 
+function QuickTile({ href, icon, label, danger }: { href: string; icon: IconName; label: string; danger?: boolean }) {
+  return (
+    <Link href={href} className={`flex flex-col items-center gap-2 rounded-xl border p-4 text-center ${danger ? "border-red-200 bg-red-50 text-red-600" : "border-slate-200 bg-white text-[#0f2a44]"}`}>
+      <I name={icon} className="h-7 w-7" />
+      <span className="text-[16px] font-bold">{label}</span>
+    </Link>
+  );
+}
+
+function FeatureLink({ href, icon, eyebrow, title, sub }: { href: string; icon: IconName; eyebrow?: string; title: string; sub: string }) {
+  return (
+    <Link href={href} className="flex w-full items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 hover:bg-slate-50">
+      <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[#0f2a44]">
+        <I name={icon} className="h-7 w-7" />
+      </span>
+      <span className="min-w-0 flex-1">
+        {eyebrow ? <span className="block text-[14px] font-extrabold uppercase tracking-wide text-amber-600">{eyebrow}</span> : null}
+        <span className="block truncate text-[20px] font-extrabold text-[#0f2a44]">{title}</span>
+        <span className="block truncate text-[16px] text-slate-600">{sub}</span>
+      </span>
+      <I name="chevron" className="h-6 w-6 shrink-0 text-slate-500" />
+    </Link>
+  );
+}
+
+// ── Pantalla ───────────────────────────────────────────────
+
 function TallerPageContent() {
-  const { hasRole, activeUser } = useSession();
+  const { activeUser } = useSession();
   const searchParams = useSearchParams();
   const currentRole = (activeUser?.roles?.[0] ?? "Administración") as Role;
   const currentUserId = activeUser?.id ?? "";
   const activeUserName = activeUser?.name ?? "Usuario";
-  const moduleClass = roleModuleClass(currentRole);
-  const isAdmin = hasRole("Administración");
 
   const [items, setItems] = useState<OtItem[]>([]);
   const [helpRequests, setHelpRequests] = useState<HelpRequest[]>([]);
@@ -499,79 +509,46 @@ function TallerPageContent() {
     }
   }
 
-  // ── KPI strip ────────────────────────────────────────────────────────────────
+  const board = (
+    <BoardSection items={supervisorItems} currentRole={currentRole} onMoved={moveItem} busy={isMoving} flashId={flashId} />
+  );
 
-  function KpiStrip({ items }: { items: Array<{ label: string; value: number; note: string; color: "amber" | "navy" | "green" | "rose" | "slate"; href: string }> }) {
-    const bg = { amber: "bg-amber-500", navy: "bg-[#0b2a4a]", green: "bg-emerald-600", rose: "bg-rose-600", slate: "bg-slate-600" };
-    return (
-      <div className={`grid gap-3 ${items.length === 4 ? "grid-cols-2 sm:grid-cols-4" : items.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
-        {items.map((item) => (
-          <Link key={item.label} href={item.href}
-            className={`btn-tap rounded-2xl p-4 text-white ${bg[item.color]}`}
-          >
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-70 leading-tight">{item.label}</p>
-            <p className="mt-1 text-5xl font-black leading-none">{item.value}</p>
-            <p className="mt-1.5 text-xs font-semibold opacity-75">{item.note}</p>
-          </Link>
-        ))}
-      </div>
-    );
-  }
-
-  // ── Renders por rol ───────────────────────────────────────────────────────────
+  // ── Vistas por rol ─────────────────────────────────────
 
   function renderTecnico() {
+    const currentHref = currentWork && (currentWork.stage === "REPARACION" || currentWork.stage === "QC") ? "/tecnico/simple" : `/ordenes/${currentWork?.id}`;
     return (
-      <div className="space-y-4">
+      <div>
         <KpiStrip items={[
           { label: "Mi trabajo", value: currentWork ? 1 : 0, note: "En marcha", color: "navy", href: "/tecnico/simple" },
           { label: "Hoy", value: assignedToday.length, note: "Trabajos del día", color: "amber", href: "/ordenes" },
-          { label: "Listos", value: assignedToday.filter(i => i.stage === "LISTO_ENTREGA").length, note: "Para entregar", color: "green", href: "/ordenes" },
+          { label: "Listos", value: assignedToday.filter((i) => i.stage === "LISTO_ENTREGA").length, note: "Para entregar", color: "green", href: "/ordenes" },
         ]} />
 
-        {/* Trabajo actual — matrícula gigante */}
+        <Eyebrow>Trabajo actual</Eyebrow>
         {currentWork ? (
-          <Link href={currentWork.stage === "REPARACION" || currentWork.stage === "QC" ? "/tecnico/simple" : `/ordenes/${currentWork.id}`}
-            className="btn-tap relative block overflow-hidden rounded-3xl p-6 text-white"
-            style={{ background: "linear-gradient(135deg, #0b2a4a 0%, #1a3a5c 100%)", boxShadow: "0 8px 28px rgba(11,42,74,0.45)" }}
-          >
-            <div className="pointer-events-none absolute -right-6 -top-6 h-32 w-32 rounded-full opacity-10"
-              style={{ background: "radial-gradient(circle, #f59e0b, transparent)" }} />
-            <p className="text-xs font-extrabold uppercase tracking-widest text-amber-400">Trabajo actual</p>
-            <p className="mt-2 text-5xl font-black tracking-tight leading-none">{currentWork.plate}</p>
-            <p className="mt-2 text-base font-semibold text-white/70 leading-snug">{currentWork.title}</p>
-            <div className="mt-4 flex items-center justify-between gap-3">
-              <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${statusBadgeClass(currentWork.stage)}`}>
-                {statusLabel(currentWork.stage)}
+          <Link href={currentHref} className="relative block overflow-hidden rounded-xl border border-slate-200 bg-white py-5 pl-7 pr-5 hover:bg-slate-50">
+            <span className="absolute inset-y-0 left-0 w-1.5 bg-[#0f2a44]" aria-hidden="true" />
+            <span className="block text-[44px] font-extrabold leading-none tracking-tight text-[#0f2a44]">{currentWork.plate}</span>
+            <span className="mt-2 block text-[19px] text-slate-700">{currentWork.title}</span>
+            <span className="mt-4 flex items-center justify-between gap-3">
+              <StepPill step={stepOf(currentWork.stage)} />
+              <span className="inline-flex items-center gap-1 rounded-xl bg-[#0f2a44] px-5 py-3 text-[18px] font-bold text-white">
+                Empezar <I name="chevron" className="h-5 w-5" strokeWidth={2.4} />
               </span>
-              <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-white">
-                Empezar
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-              </span>
-            </div>
+            </span>
           </Link>
         ) : (
-          <div className="rounded-3xl border-2 border-dashed border-slate-300 bg-slate-50 p-8 text-center">
-            <p className="text-base font-extrabold text-slate-500">Hoy no tienes trabajo pendiente</p>
+          <div className="rounded-xl border-2 border-dashed border-slate-300">
+            <Empty>Hoy no tienes trabajo pendiente</Empty>
           </div>
         )}
 
         {currentWork && (
-          <div className="grid grid-cols-3 gap-3">
-            <Link href={`/ordenes/${currentWork.id}#fotos`} className="btn-tap flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-center">
-              <Icon name="new" className="h-6 w-6 text-slate-500" />
-              <span className="text-xs font-extrabold text-slate-700">Foto</span>
-            </Link>
-            <Link href={`/ordenes/${currentWork.id}#material`} className="btn-tap flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-center">
-              <Icon name="inventory" className="h-6 w-6 text-slate-500" />
-              <span className="text-xs font-extrabold text-slate-700">Material</span>
-            </Link>
-            <Link href="/tecnico/simple" className="btn-tap flex flex-col items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-center">
-              <Icon name="alert" className="h-6 w-6 text-rose-600" />
-              <span className="text-xs font-extrabold text-rose-700">Ayuda</span>
-            </Link>
+          <div className="mt-4 grid grid-cols-3 gap-3">
+            <QuickTile href={`/ordenes/${currentWork.id}#fotos`} icon="camera" label="Foto" />
+            <QuickTile href={`/ordenes/${currentWork.id}#material`} icon="box" label="Material" />
+            <QuickTile href="/tecnico/simple" icon="alert" label="Ayuda" danger />
           </div>
         )}
       </div>
@@ -580,187 +557,64 @@ function TallerPageContent() {
 
   function renderJefe() {
     return (
-      <div className="space-y-4">
+      <div>
         <KpiStrip items={[
-          { label: "Atascos",   value: blockedItems.length,   note: "Sin mover",         color: "amber", href: "/taller" },
-          { label: "Ayudas",   value: helpRequests.length,   note: "Esperando respuesta", color: "rose",  href: "/taller" },
-          { label: "Urgentes", value: urgentItems.length,    note: "No retrasar",        color: "rose",  href: "/ordenes" },
-          { label: "Listos",   value: roleVisibleItems.filter(i => i.stage === "LISTO_ENTREGA").length, note: "Para entregar", color: "green", href: "/ordenes" },
+          { label: "Atascos", value: blockedItems.length, note: "Sin mover", color: "amber", href: "/taller" },
+          { label: "Ayudas", value: helpRequests.length, note: "Esperando respuesta", color: "rose", href: "/taller" },
+          { label: "Urgentes", value: urgentItems.length, note: "No retrasar", color: "rose", href: "/ordenes" },
+          { label: "Listos", value: roleVisibleItems.filter((i) => i.stage === "LISTO_ENTREGA").length, note: "Para entregar", color: "green", href: "/ordenes" },
         ]} />
-
-        {/* Ayudas activas — tarjetas rojas si hay */}
-        {helpRequests.length > 0 && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 px-1">
-              <span className="h-4 w-1 shrink-0 rounded-full bg-rose-500" />
-              <p className="text-xs font-extrabold uppercase tracking-widest text-slate-400">Ayudas activas</p>
-            </div>
-            {helpRequests.slice(0, 3).map((help) => (
-              <Link key={help.id} href={`/ordenes/${help.workOrderId}`}
-                className="btn-tap flex items-center gap-4 rounded-2xl border border-rose-200 bg-rose-50 p-4"
-              >
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100">
-                  <Icon name="alert" className="h-5 w-5 text-rose-600" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-extrabold text-rose-900">{help.technicianName} · {help.plate}</p>
-                  <p className="mt-0.5 text-xs font-semibold text-rose-700 truncate">{help.message}</p>
-                </div>
-                <svg className="h-4 w-4 shrink-0 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-              </Link>
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-center gap-2 px-1">
-          <span className="h-4 w-1 shrink-0 rounded-full bg-amber-400" />
-          <p className="text-xs font-extrabold uppercase tracking-widest text-slate-400">Estado del taller</p>
-        </div>
-        <BoardSection
-          items={supervisorItems}
-          currentRole={currentRole}
-          activeUserName={activeUserName}
-          onMoved={moveItem}
-          busy={isMoving}
-          flashId={flashId}
-        />
+        <HelpList title="Ayudas activas" helps={helpRequests.slice(0, 3)} />
+        <SectionHeader title="Estado del taller" right={`${supervisorItems.length} trabajos`} />
+        {board}
       </div>
     );
   }
 
   function renderOficina() {
     return (
-      <div className="space-y-4">
+      <div>
         <KpiStrip items={[
-          { label: "Llegadas", value: programmedToday.length, note: "Hoy",          color: "amber", href: "/ordenes" },
-          { label: "Abiertos", value: openToday.length,       note: "En curso",     color: "navy",  href: "/ordenes" },
-          { label: "Listos",   value: roleVisibleItems.filter(i => i.stage === "LISTO_ENTREGA").length, note: "Avisar", color: "green", href: "/ordenes" },
+          { label: "Llegadas", value: programmedToday.length, note: "Hoy", color: "amber", href: "/ordenes" },
+          { label: "Abiertos", value: openToday.length, note: "En curso", color: "navy", href: "/ordenes" },
+          { label: "Listos", value: roleVisibleItems.filter((i) => i.stage === "LISTO_ENTREGA").length, note: "Avisar", color: "green", href: "/ordenes" },
         ]} />
-
-        <div className="flex items-center gap-2 px-1">
-          <span className="h-4 w-1 shrink-0 rounded-full bg-amber-400" />
-          <p className="text-xs font-extrabold uppercase tracking-widest text-slate-400">Fases del taller</p>
-        </div>
-        <BoardSection
-          items={supervisorItems}
-          currentRole={currentRole}
-          activeUserName={activeUserName}
-          onMoved={moveItem}
-          busy={isMoving}
-          flashId={flashId}
-        />
+        <SectionHeader title="Fases del taller" right={`${supervisorItems.length} trabajos`} />
+        {board}
       </div>
     );
   }
 
   function renderAdmin() {
     return (
-      <div className="space-y-4">
+      <div>
         <KpiStrip items={[
-          { label: "Activos",  value: filteredItems.length,   note: "En operación", color: "navy",  href: "/ordenes" },
-          { label: "Atascos",  value: blockedItems.length,    note: "Sin mover",    color: "amber", href: "/taller" },
-          { label: "Ayudas",   value: helpRequests.length,    note: "Esperando",    color: "rose",  href: "/taller" },
-          { label: "Listos",   value: filteredItems.filter(i => i.stage === "LISTO_ENTREGA").length, note: "Para avisar", color: "green", href: "/ordenes" },
+          { label: "Activos", value: filteredItems.length, note: "En operación", color: "navy", href: "/ordenes" },
+          { label: "Atascos", value: blockedItems.length, note: "Sin mover", color: "amber", href: "/taller" },
+          { label: "Ayudas", value: helpRequests.length, note: "Esperando", color: "rose", href: "/taller" },
+          { label: "Listos", value: filteredItems.filter((i) => i.stage === "LISTO_ENTREGA").length, note: "Para avisar", color: "green", href: "/ordenes" },
         ]} />
-
-        {helpRequests.length > 0 && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 px-1">
-              <span className="h-4 w-1 shrink-0 rounded-full bg-rose-500" />
-              <p className="text-xs font-extrabold uppercase tracking-widest text-slate-400">Ayudas activas</p>
-            </div>
-            {helpRequests.slice(0, 3).map((help) => (
-              <Link key={help.id} href={`/ordenes/${help.workOrderId}`}
-                className="btn-tap flex items-center gap-4 rounded-2xl border border-rose-200 bg-rose-50 p-4"
-              >
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100">
-                  <Icon name="alert" className="h-5 w-5 text-rose-600" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-extrabold text-rose-900">{help.technicianName} · {help.plate}</p>
-                  <p className="mt-0.5 text-xs font-semibold text-rose-700 truncate">{help.message}</p>
-                </div>
-                <svg className="h-4 w-4 shrink-0 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-              </Link>
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-center gap-2 px-1">
-          <span className="h-4 w-1 shrink-0 rounded-full bg-amber-400" />
-          <p className="text-xs font-extrabold uppercase tracking-widest text-slate-400">Estado del taller</p>
-        </div>
-        <BoardSection
-          items={supervisorItems}
-          currentRole={currentRole}
-          activeUserName={activeUserName}
-          onMoved={moveItem}
-          busy={isMoving}
-          flashId={flashId}
-        />
+        <HelpList title="Ayudas activas" helps={helpRequests.slice(0, 3)} />
+        <SectionHeader title="Estado del taller" right={`${supervisorItems.length} trabajos`} />
+        {board}
       </div>
     );
   }
 
   function renderInventario() {
     return (
-      <div className="space-y-4">
+      <div>
         <KpiStrip items={[
-          { label: "Solicitudes", value: helpRequests.length,       note: "Pendientes", color: helpRequests.length > 0 ? "rose" : "slate", href: "/inventario" },
-          { label: "Esperando",   value: inventoryWaiting.length,   note: "Material",   color: "amber", href: "/inventario" },
+          { label: "Solicitudes", value: helpRequests.length, note: "Pendientes", color: helpRequests.length > 0 ? "rose" : "slate", href: "/inventario" },
+          { label: "Esperando", value: inventoryWaiting.length, note: "Material", color: "amber", href: "/inventario" },
         ]} />
-
-        <Link href="/inventario"
-          className="btn-tap flex w-full items-center gap-4 rounded-2xl p-5 text-white"
-          style={{ background: "linear-gradient(135deg, #0f766e 0%, #134e4a 100%)", boxShadow: "0 8px 24px rgba(15,118,110,0.4)" }}
-        >
-          <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15">
-            <Icon name="inventory" className="h-6 w-6 text-white" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-base font-extrabold">Abrir inventario</p>
-            <p className="text-sm text-white/70">Escanea, revisa stock y gestiona movimientos</p>
-          </div>
-          <svg className="h-5 w-5 text-white/50" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-          </svg>
-        </Link>
-
-        {helpRequests.length > 0 && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 px-1">
-              <span className="h-4 w-1 shrink-0 rounded-full bg-rose-500" />
-              <p className="text-xs font-extrabold uppercase tracking-widest text-slate-400">Solicitudes de material</p>
-            </div>
-            {helpRequests.slice(0, 4).map((help) => (
-              <Link key={help.id} href={`/ordenes/${help.workOrderId}#material`}
-                className="btn-tap flex items-center gap-4 rounded-2xl border border-rose-200 bg-rose-50 p-4"
-              >
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100">
-                  <Icon name="alert" className="h-5 w-5 text-rose-600" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-extrabold text-rose-900">{help.plate}</p>
-                  <p className="mt-0.5 text-xs font-semibold text-rose-700 truncate">{help.message}</p>
-                </div>
-                <svg className="h-4 w-4 shrink-0 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-              </Link>
-            ))}
-          </div>
-        )}
-
+        <div className="mt-4">
+          <FeatureLink href="/inventario" icon="box" title="Abrir inventario" sub="Escanea, revisa stock y gestiona movimientos" />
+        </div>
+        <HelpList title="Solicitudes de material" helps={helpRequests.slice(0, 4)} hrefSuffix="#material" showTech={false} />
         {inventoryWaiting.length > 0 && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 px-1">
-              <span className="h-4 w-1 shrink-0 rounded-full bg-amber-400" />
-              <p className="text-xs font-extrabold uppercase tracking-widest text-slate-400">Trabajos esperando material</p>
-            </div>
+          <div>
+            <SectionHeader title="Trabajos esperando material" right={`${inventoryWaiting.length}`} />
             {inventoryWaiting.slice(0, 5).map((item) => (
               <OrderMiniCard key={item.id} item={item} primaryLabel="Ver solicitud" primaryHref={`/ordenes/${item.id}#material`} secondaryHref="/inventario" secondaryLabel="Inventario" />
             ))}
@@ -772,41 +626,21 @@ function TallerPageContent() {
 
   function renderContabilidad() {
     return (
-      <div className="space-y-4">
+      <div>
         <KpiStrip items={[
-          { label: "Para cobrar", value: accountingItems.filter(i => i.stage === "LISTO_ENTREGA" || i.stage === "ENTREGADO").length, note: "Entregados", color: "amber", href: "/ordenes" },
-          { label: "Pendientes",  value: accountingItems.length, note: "Sin cerrar", color: "navy", href: "/ordenes" },
+          { label: "Para cobrar", value: accountingItems.filter((i) => i.stage === "LISTO_ENTREGA" || i.stage === "ENTREGADO").length, note: "Entregados", color: "amber", href: "/ordenes" },
+          { label: "Pendientes", value: accountingItems.length, note: "Sin cerrar", color: "navy", href: "/ordenes" },
         ]} />
-
         {accountingItems[0] && (
-          <Link href={`/ordenes/${accountingItems[0].id}`}
-            className="btn-tap flex w-full items-center gap-4 rounded-2xl p-5 text-white"
-            style={{ background: "linear-gradient(135deg, #0b2a4a 0%, #1a3a5c 100%)" }}
-          >
-            <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15">
-              <Icon name="orders" className="h-6 w-6 text-white" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-extrabold uppercase tracking-widest text-amber-400">Primero cerrar</p>
-              <p className="mt-0.5 text-xl font-black text-white">{accountingItems[0].plate}</p>
-              <p className="text-sm text-white/60 truncate">{accountingItems[0].title}</p>
-            </div>
-            <svg className="h-5 w-5 text-white/50" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
-          </Link>
+          <div className="mt-4">
+            <FeatureLink href={`/ordenes/${accountingItems[0].id}`} icon="clipboard" eyebrow="Primero cerrar" title={accountingItems[0].plate} sub={accountingItems[0].title} />
+          </div>
         )}
-
-        <div className="flex items-center gap-2 px-1">
-          <span className="h-4 w-1 shrink-0 rounded-full bg-amber-400" />
-          <p className="text-xs font-extrabold uppercase tracking-widest text-slate-400">Pendientes de cierre</p>
-        </div>
-        <div className="space-y-3">
-          {accountingItems.slice(0, 6).map((item) => (
-            <OrderMiniCard key={item.id} item={item} primaryLabel="Abrir trabajo" primaryHref={`/ordenes/${item.id}`} />
-          ))}
-          {accountingItems.length === 0 && <EmptyBox text="Nada pendiente de cierre o facturación." />}
-        </div>
+        <SectionHeader title="Pendientes de cierre" right={`${accountingItems.length}`} />
+        {accountingItems.slice(0, 6).map((item) => (
+          <OrderMiniCard key={item.id} item={item} primaryLabel="Abrir trabajo" primaryHref={`/ordenes/${item.id}`} />
+        ))}
+        {accountingItems.length === 0 && <Empty>Nada pendiente de cierre o facturación.</Empty>}
       </div>
     );
   }
@@ -821,70 +655,29 @@ function TallerPageContent() {
   }
 
   return (
-    <main className={`min-h-screen app-bg mobile-nav-safe ${moduleClass}`}>
+    <Shell wide>
+      <PageHeader
+        title="Taller"
+        subtitle={<><b className="font-semibold text-slate-700">{activeUserName}</b> · {roleIntro(currentRole)}</>}
+        right={<span className="mb-1 inline-flex shrink-0 rounded-lg bg-slate-100 px-3 py-1 text-[16px] font-semibold text-[#0f2a44]">{currentRole}</span>}
+      />
 
-      {/* ── HERO ── */}
-      <div
-        className="relative overflow-hidden px-4 pb-6 pt-5 lg:pt-6"
-        style={{
-          backgroundImage:
-            "linear-gradient(135deg, rgba(11,42,74,0.78) 0%, rgba(18,40,64,0.72) 55%, rgba(29,41,59,0.78) 100%), url('/banner-taller.webp')",
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-          backgroundRepeat: "no-repeat",
-        }}
-      >
-        <div className="pointer-events-none absolute -top-16 right-0 h-64 w-64 rounded-full opacity-10"
-          style={{ background: "radial-gradient(circle, #f59e0b 0%, transparent 70%)" }} />
-
-      <div className="relative mx-auto w-full max-w-none">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-extrabold uppercase tracking-widest text-amber-400">Taller</p>
-              <h1 className="mt-1 text-3xl font-black text-white leading-tight">
-                {activeUserName}
-              </h1>
-              <p className="mt-1 text-sm font-semibold text-white/50">{roleIntro(currentRole)}</p>
-            </div>
-            <span className="shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold text-white"
-              style={{ background: "rgba(245,158,11,0.2)", border: "1px solid rgba(245,158,11,0.4)" }}>
-              {currentRole}
-            </span>
-          </div>
-
-          {/* Buscador en el hero — solo no técnico */}
-          {currentRole !== "Técnico" && (
-            <div className="mt-4">
-              <Input
-                placeholder="Buscar matrícula, número o trabajo…"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                className="!bg-white/10 !border-white/20 !text-white placeholder:!text-white/40 focus:!bg-white/15"
-              />
-            </div>
-          )}
+      {currentRole !== "Técnico" && (
+        <div className="mb-5">
+          <SearchBox value={q} onChange={setQ} placeholder="Buscar matrícula, número o trabajo…" />
         </div>
-      </div>
+      )}
 
-      {/* ── CONTENIDO ── */}
-      <div className="mx-auto w-full max-w-none px-3 pt-5">
-        {error ? <div className="mb-4 error-state">{error}</div> : null}
+      {error ? <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p> : null}
 
-        {loading ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm font-semibold text-slate-500">
-            Cargando taller...
-          </div>
-        ) : renderByRole()}
-      </div>
-
-      <MobileNav />
-    </main>
+      {loading ? <Empty>Cargando taller...</Empty> : renderByRole()}
+    </Shell>
   );
 }
 
 export default function TallerPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen app-bg p-6 text-sm font-semibold text-slate-500">Cargando taller...</main>}>
+    <Suspense fallback={<main className="min-h-screen bg-white p-6 text-[17px] text-slate-500">Cargando taller...</main>}>
       <TallerPageContent />
     </Suspense>
   );
