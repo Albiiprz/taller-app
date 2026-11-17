@@ -49,13 +49,13 @@ function getMobileItems(role: Role): MobileNavItem[] {
   const hoy:        MobileNavItem = { href: "/inicio",         label: "Hoy",          icon: "home",      section: "inicio"     };
   const misTrabajos: MobileNavItem = { href: "/tecnico/simple", label: "Mis trabajos", icon: "play",      section: "tecnico"    };
   const calendario: MobileNavItem = { href: "/calendario",     label: "Calendario",   icon: "new",       section: "citas"      };
-  const taller:     MobileNavItem = { href: "/taller",         label: "Taller",       icon: "workshop",  section: "taller"     };
+  const trabajos:   MobileNavItem = { href: "/ordenes",        label: "Trabajos",     icon: "orders",    section: "ordenes"    };
   const inventario: MobileNavItem = { href: "/inventario",     label: "Inventario",   icon: "inventory", section: "inventario" };
   const perfil:     MobileNavItem = { href: "/perfil",         label: "Perfil",       icon: "profile",   section: "perfil"     };
 
-  if (role === "Técnico") return [misTrabajos, taller, inventario, perfil];
+  if (role === "Técnico") return [misTrabajos, inventario, perfil];
   if (role === "Inventario") return [inventario, perfil];
-  return [hoy, calendario, taller, inventario, perfil];
+  return [hoy, calendario, trabajos, inventario, perfil];
 }
 
 // ─── Active section resolution ────────────────────────────────────────────────
@@ -92,7 +92,6 @@ const DESKTOP_MAIN_ITEMS: Array<{
 }> = [
   { href: "/inicio",           label: "Hoy",          key: "inicio",         section: "inicio"     },
   { href: "/calendario",       label: "Calendario",   key: "calendario",     section: "calendario" },
-  { href: "/taller",           label: "Taller",       key: "taller",         section: "taller"     },
   { href: "/ordenes",          label: "Trabajos",     key: "ordenes",        section: "ordenes"    },
   { href: "/inventario",       label: "Inventario",   key: "inventario",     section: "inventario" },
   { href: "/clientes",         label: "Clientes",     key: "clientes",       section: "clientes"   },
@@ -112,7 +111,7 @@ type FabConfig = { href: string; label: string } | null;
 
 function getFabConfig(role: Role, pathname: string): FabConfig {
   if (role === "Administración" || role === "Oficina") {
-    const onFabPage = pathname === "/calendario" || pathname === "/taller";
+    const onFabPage = pathname === "/calendario";
     if (!onFabPage) return null;
     return { href: "/citas/nueva", label: "Nueva cita" };
   }

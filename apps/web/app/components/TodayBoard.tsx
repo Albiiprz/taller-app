@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { listInventoryProducts, listWorkOrders, type InventoryProduct } from "../core/ordersApi";
+import { listInventoryProducts, listWorkOrders, updateWorkOrderStatus, type AppRole, type InventoryProduct } from "../core/ordersApi";
 import {
   empezar,
   getSummary,
@@ -28,12 +28,14 @@ import {
   SectionHeader,
   Shell,
   StepPill,
+  Toast,
   setAlertsDot,
 } from "./ds";
 
 // «Hoy» (oficina) y «Mis trabajos» (taller), con el diseño claro.
 
 type Mode = "oficina" | "taller";
+type Zone = "llegan" | "taller" | "listos";
 type Product = InventoryProduct & { kind?: string | null };
 
 function localYmd(value?: string | null) {
@@ -63,6 +65,15 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+function MoveButton({ label, kind, disabled, onClick }: { label: string; kind: "outline" | "success"; disabled?: boolean; onClick: () => void }) {
+  return (
+    <Button size="sm" kind={kind} disabled={disabled} className="shrink-0"
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClick(); }}>
+      {label}
+    </Button>
+  );
+}
+
 export default function TodayBoard({ mode }: { mode: Mode }) {
   const { activeUser } = useSession();
   const roles = (activeUser?.roles ?? []) as string[];
@@ -78,6 +89,9 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
   const [loading, setLoading] = useState(true);
   const [showAvisos, setShowAvisos] = useState(false);
   const [showOthers, setShowOthers] = useState(false);
+  const [dragId, setDragId] = useState("");
+  const [over, setOver] = useState<Zone | "">("");
+  const [toast, setToast] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -128,6 +142,63 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     if (t.length < 3) return [];
     return orders.filter((o) => norm(`${o.plate} ${o.clientName ?? ""}`).includes(t)).slice(0, 8);
   }, [q, orders]);
+
+  // Mover un coche entre «Llegan hoy», «En taller» y «Listos» (arrastrando o con su botón).
+  async function moveTo(o: OtItem, zone: Zone) {
+    const from = stepOf(o.stage);
+    const target: Record<Zone, string> = { llegan: "citado", taller: "en_taller", listos: "listo" };
+    if (target[zone] === from) return;
+    setBusy(o.id);
+    try {
+      const role = (roles[0] ?? "Oficina") as AppRole;
+      if (zone === "listos") {
+        await terminar(o.id);
+        say(`${o.plate} está listo para entregar.`);
+      } else if (zone === "taller") {
+        await updateWorkOrderStatus({ id: o.id, toStatus: "RECEPCION", actorRole: role, actorName: activeUser?.name, reason: "Ha llegado (movido en Hoy)", force: true });
+        say(from === "citado" ? `${o.plate} ya está en el taller. Recuerda la firma de entrada.` : `${o.plate} vuelve al taller.`);
+      } else {
+        await updateWorkOrderStatus({ id: o.id, toStatus: "PROGRAMADA", actorRole: role, actorName: activeUser?.name, reason: "Vuelve a citado (movido en Hoy)", force: true });
+        say(`${o.plate} vuelve a «Llegan hoy».`);
+      }
+      await load();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "";
+      say(zone === "llegan" && /permit|rol|forbidden|no tienes/i.test(m) ? "Solo Administración puede devolver un coche a «Llegan hoy»." : m || "No se pudo mover.");
+    } finally {
+      setBusy("");
+      setDragId("");
+      setOver("");
+    }
+  }
+
+  function say(m: string) {
+    setToast(m);
+    window.setTimeout(() => setToast(""), 3500);
+  }
+
+  // Zona donde se puede soltar un coche (solo con ratón; en el móvil van los botones).
+  function dropZone(zone: Zone) {
+    return {
+      onDragOver: (e: React.DragEvent) => { if (!dragId) return; e.preventDefault(); if (over !== zone) setOver(zone); },
+      onDragLeave: (e: React.DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver(""); },
+      onDrop: (e: React.DragEvent) => {
+        e.preventDefault();
+        // En los enlaces el navegador mete la dirección como texto: se usa primero el coche que se está arrastrando.
+        const o = orders.find((x) => x.id === dragId) ?? orders.find((x) => x.id === e.dataTransfer.getData("application/x-ot-id"));
+        if (o) void moveTo(o, zone); else { setDragId(""); setOver(""); }
+      },
+      className: `rounded-xl transition ${over === zone ? "bg-sky-50 ring-2 ring-sky-400 ring-offset-4" : ""}`,
+    };
+  }
+
+  function dragProps(o: OtItem) {
+    return {
+      draggable: true,
+      onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData("application/x-ot-id", o.id); e.dataTransfer.setData("text/plain", o.plate); e.dataTransfer.effectAllowed = "move"; setDragId(o.id); },
+      onDragEnd: () => { setDragId(""); setOver(""); },
+    };
+  }
 
   async function act(o: OtItem, action: "empezar" | "terminar") {
     setBusy(o.id);
@@ -248,37 +319,49 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           {avisosText && <AlertBar onClick={() => setShowAvisos((v) => !v)}>{avisosText}</AlertBar>}
           {avisos}
 
+          <div {...dropZone("llegan")}>
           <SectionHeader id="llegan" title="Llegan hoy" right={plural(groups.llegan.length, "vehículo", "vehículos")} />
+          <p className="mt-2 hidden text-[15px] text-slate-500 lg:block">Arrastra un coche a «En taller» cuando llegue, o a «Listos» cuando esté terminado.</p>
           {loading ? <Empty>Cargando…</Empty> : groups.llegan.length === 0 ? <Empty>No hay más citas para hoy.</Empty> : (
             <>
               <div className="lg:hidden">
-                {groups.llegan.map((o) => <Row key={o.id} lead={when(o, today)} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`} />)}
+                {groups.llegan.map((o) => <Row key={o.id} lead={when(o, today)} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`}
+                  right={<MoveButton label="Ha llegado" kind="outline" disabled={busy === o.id} onClick={() => void moveTo(o, "taller")} />} />)}
               </div>
               <table className="hidden w-full text-left lg:table">
                 <thead>
                   <tr className="border-b border-slate-300 text-[16px] text-slate-600">
-                    <th className="py-3 font-normal">Hora</th><th className="py-3 font-normal">Matrícula</th><th className="py-3 font-normal">Cliente</th><th className="py-3 font-normal">Trabajo</th>
+                    <th className="py-3 font-normal">Hora</th><th className="py-3 font-normal">Matrícula</th><th className="py-3 font-normal">Cliente</th><th className="py-3 font-normal">Trabajo</th><th className="py-3" />
                   </tr>
                 </thead>
                 <tbody>
                   {groups.llegan.map((o) => (
-                    <tr key={o.id} className="cursor-pointer border-b border-slate-200 text-[17px] hover:bg-slate-50" onClick={() => { window.location.href = `/ordenes/${o.id}`; }}>
+                    <tr key={o.id} {...dragProps(o)} className={`cursor-grab border-b border-slate-200 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`} onClick={() => { window.location.href = `/ordenes/${o.id}`; }}>
                       <td className="py-4 font-extrabold tabular-nums text-[#0f2a44]">{when(o, today)}</td>
                       <td className="py-4 font-extrabold text-[#0f2a44]">{o.plate}</td>
                       <td className="py-4 text-slate-700">{o.clientName || "—"}</td>
                       <td className="py-4 text-slate-700">{work(o)}</td>
+                      <td className="py-4 text-right">
+                        {o.appointmentId && (
+                          <Link href={`/citas/${o.appointmentId}?volver=/inicio`} onClick={(e) => e.stopPropagation()} title="Editar cita" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[15px] text-slate-600 hover:bg-slate-100 hover:text-[#0f2a44]">
+                            <I name="pencil" className="h-5 w-5" />Editar
+                          </Link>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </>
           )}
+          </div>
 
           {/* En el móvil, debajo; en el ordenador, columna derecha */}
           <div className="lg:hidden">
             <SectionHeader id="taller" title="En taller" right={plural(groups.taller.length, "vehículo", "vehículos")} />
             {groups.taller.length === 0 ? <Empty>Nada en el taller ahora.</Empty> : groups.taller.map((o) => (
-              <Row key={o.id} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`} right={<span className="text-[15px] text-slate-500">{o.technicianName ?? ""}</span>} />
+              <Row key={o.id} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}${o.technicianName ? ` · ${o.technicianName}` : ""}`} href={`/ordenes/${o.id}`}
+                right={<MoveButton label="Está listo" kind="success" disabled={busy === o.id} onClick={() => void moveTo(o, "listos")} />} />
             ))}
             <SectionHeader id="listos" title="Listos para entregar" right={plural(groups.listos.length, "vehículo", "vehículos")} />
             {groups.listos.length === 0 ? <Empty>Nada pendiente de entregar.</Empty> : groups.listos.map((o) => (
@@ -289,9 +372,10 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
 
         <aside className="hidden border-l border-slate-200 pl-10 lg:block">
           <h2 className="mt-2 text-[30px] font-extrabold tracking-tight text-[#0f2a44]">En taller y listos</h2>
+          <div {...dropZone("taller")} >
           <p className="mt-6 rounded-lg bg-amber-50 px-4 py-2 text-[18px] font-bold text-amber-700">En taller</p>
           {groups.taller.length === 0 ? <Empty>Nada en el taller.</Empty> : groups.taller.map((o) => (
-            <Link key={o.id} href={`/ordenes/${o.id}`} className="flex items-center gap-3 border-b border-slate-200 px-1 py-3.5 text-[17px] hover:bg-slate-50">
+            <Link key={o.id} href={`/ordenes/${o.id}`} {...dragProps(o)} className={`flex cursor-grab items-center gap-3 border-b border-slate-200 px-1 py-3.5 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`}>
               <span className="min-w-0 flex-1">
                 <b className="block text-[#0f2a44]">{o.plate}</b>
                 <span className="block truncate text-[15px] text-slate-600">{o.clientName || "Sin cliente"} · {work(o)}</span>
@@ -299,9 +383,11 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
               <span className="shrink-0 text-[15px] text-slate-600">{sums[o.id]?.running ? `desde ${hour(sums[o.id]?.startedAt)}` : "parado"}</span>
             </Link>
           ))}
+          </div>
+          <div {...dropZone("listos")} >
           <p className="mt-8 rounded-lg bg-green-50 px-4 py-2 text-[18px] font-bold text-green-700">Listos</p>
           {groups.listos.length === 0 ? <Empty>Nada por entregar.</Empty> : groups.listos.map((o) => (
-            <Link key={o.id} href={`/ordenes/${o.id}`} className="flex items-center gap-3 border-b border-slate-200 px-1 py-3.5 text-[17px] hover:bg-slate-50">
+            <Link key={o.id} href={`/ordenes/${o.id}`} {...dragProps(o)} className={`flex cursor-grab items-center gap-3 border-b border-slate-200 px-1 py-3.5 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`}>
               <span className="min-w-0 flex-1">
                 <b className="block text-[#0f2a44]">{o.plate}</b>
                 <span className="block truncate text-[15px] text-slate-600">{o.clientName || "Sin cliente"} · {work(o)}</span>
@@ -309,8 +395,11 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
               <I name="chevron" className="h-5 w-5 shrink-0 text-slate-400" />
             </Link>
           ))}
+          </div>
+          <p className="mt-6 text-[14px] text-slate-500">Para entregar, abre el coche y recoge la firma del cliente.</p>
         </aside>
       </div>
+      <Toast message={toast} />
     </Shell>
   );
 }

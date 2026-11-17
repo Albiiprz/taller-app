@@ -83,7 +83,6 @@ function navFor(roles: string[]): { mobile: NavItem[]; desktop: NavItem[] } {
   const isWorkshop = roles.some((r) => r === "Técnico" || r === "Jefe de Taller");
   const hoy: NavItem = { href: "/inicio", label: "Hoy", icon: "home" };
   const calendario: NavItem = { href: "/calendario", label: "Calendario", icon: "calendar" };
-  const taller: NavItem = { href: "/taller", label: "Taller", icon: "wrench" };
   const mis: NavItem = { href: "/tecnico/simple", label: "Mis trabajos", icon: "wrench" };
   const trabajos: NavItem = { href: "/ordenes", label: "Trabajos", icon: "clipboard" };
   const inventario: NavItem = { href: "/inventario", label: "Inventario", icon: "box" };
@@ -92,12 +91,12 @@ function navFor(roles: string[]): { mobile: NavItem[]; desktop: NavItem[] } {
   const exportar: NavItem = { href: "/exportar", label: "Exportar", icon: "download" };
   const usuarios: NavItem = { href: "/ajustes/usuarios", label: "Usuarios", icon: "settings" };
   if (!isOffice) {
-    const m = isWorkshop ? [mis, taller, inventario, perfil] : [inventario, perfil];
+    const m = isWorkshop ? [mis, inventario, perfil] : [inventario, perfil];
     return { mobile: m, desktop: m.filter((x) => x !== perfil) };
   }
   return {
-    mobile: [hoy, calendario, taller, inventario, perfil],
-    desktop: [hoy, calendario, taller, trabajos, inventario, clientes, ...(canExport ? [exportar] : []), ...(isAdmin ? [usuarios] : [])],
+    mobile: [hoy, calendario, trabajos, inventario, perfil],
+    desktop: [hoy, calendario, ...(isWorkshop ? [mis] : []), trabajos, inventario, clientes, ...(canExport ? [exportar] : []), ...(isAdmin ? [usuarios] : [])],
   };
 }
 

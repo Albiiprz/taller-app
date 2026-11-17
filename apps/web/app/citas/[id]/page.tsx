@@ -16,6 +16,12 @@ export default function EditarCitaPage() {
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
 
   const [loading, setLoading] = useState(true);
+  const [backHref, setBackHref] = useState("/calendario");
+  useEffect(() => {
+    // ?volver=/ordenes/5 o /inicio: se vuelve a la pantalla desde la que se abrió.
+    const v = new URLSearchParams(window.location.search).get("volver");
+    if (v && v.startsWith("/") && !v.startsWith("//")) setBackHref(v);
+  }, []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
@@ -113,18 +119,19 @@ export default function EditarCitaPage() {
     }
   }
 
+  const back = backHref;
   const statusText = status === "ACTIVE" ? "Activa" : status === "CANCELLED" ? "Cancelada" : "Borrador";
   const statusCls = status === "ACTIVE" ? "bg-green-50 text-green-700" : status === "CANCELLED" ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-700";
 
   return (
-    <Shell back="/calendario">
+    <Shell back={back}>
       <PageHeader
         title={`Editar cita #${id}`}
         subtitle="Puedes completar o corregir esta cita sin empezar de cero."
         right={
           <div className="flex shrink-0 items-center gap-3">
             <span className={`inline-flex rounded-lg px-3 py-1 text-[16px] font-semibold ${statusCls}`} title={`Estado: ${status}`}>{statusText}</span>
-            <Link href="/calendario" className="hidden rounded-xl border border-slate-400 px-4 py-2 text-[16px] font-bold text-[#0f2a44] hover:bg-slate-50 lg:inline-flex">Volver</Link>
+            <Link href={back} className="hidden rounded-xl border border-slate-400 px-4 py-2 text-[16px] font-bold text-[#0f2a44] hover:bg-slate-50 lg:inline-flex">Volver</Link>
           </div>
         }
       />

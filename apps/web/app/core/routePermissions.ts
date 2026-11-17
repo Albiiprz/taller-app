@@ -39,7 +39,7 @@ const ROUTE_PERMISSIONS: Record<RouteKey, Role[]> = {
   usuarios: ["Administración"],
   exportar: ["Administración", "Oficina"],
   avisos: NOBODY,
-  taller: ALL_ROLES,
+  taller: NOBODY,
   calendario: ["Administración", "Oficina", "Jefe de Taller"],
   citas_nueva: ["Administración", "Oficina"],
   citas_asistente: ["Administración", "Oficina"],

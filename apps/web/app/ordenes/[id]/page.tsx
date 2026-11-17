@@ -11,7 +11,6 @@ import {
   getWorkOrderById,
   getWorkOrderNotes,
   listInventoryProducts,
-  updateAppointment,
   type InventoryProduct,
   type WorkOrderAuditEvent,
   type WorkOrderNote,
@@ -251,11 +250,10 @@ export default function OrdenPage() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<"" | "entrada" | "entrega" | "linea" | "extra" | "datos">("");
+  const [sheet, setSheet] = useState<"" | "entrada" | "entrega" | "linea" | "extra">("");
   const [panel, setPanel] = useState<"" | "fotos" | "historial">("");
   const [via, setVia] = useState<AuthVia>("WhatsApp");
   const [noteText, setNoteText] = useState("");
-  const [edit, setEdit] = useState({ name: "", phone: "", plate: "", model: "", work: "" });
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const say = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 3000); };
@@ -439,6 +437,9 @@ export default function OrdenPage() {
 
       {/* Más cosas (opcionales) */}
       <div>
+        {isOffice && ot.appointmentId && step !== "entregado" && (
+          <LinkRow icon="pencil" label={<>Editar cita <span className="text-[15px] text-slate-500">· día, hora, técnico o datos del cliente</span></>} href={`/citas/${ot.appointmentId}?volver=/ordenes/${id}`} />
+        )}
         {isWorkshop && step !== "entregado" && <LinkRow icon="plus" label="Añadir extra" onClick={() => setSheet("extra")} />}
         <LinkRow icon="camera" label={`Fotos y notas (opcional)${photos.length + notes.length > 0 ? ` · ${photos.length + notes.length}` : ""}`} open={panel === "fotos"} onClick={() => setPanel(panel === "fotos" ? "" : "fotos")} />
         {panel === "fotos" && (
@@ -470,9 +471,7 @@ export default function OrdenPage() {
         <LinkRow icon="history" label="Historial y datos" open={panel === "historial"} onClick={() => setPanel(panel === "historial" ? "" : "historial")} />
         {panel === "historial" && (
           <div className="border-b border-slate-200 pb-5">
-            {isOffice && ot.appointmentId && (
-              <Button kind="outline" size="sm" className="mb-3" onClick={() => { setEdit({ name: ot.clientName ?? "", phone: ot.clientPhone ?? "", plate: ot.plate ?? "", model: ot.vehicleModel ?? "", work: work ?? "" }); setSheet("datos"); }}>Corregir cliente, matrícula o trabajo</Button>
-            )}
+
             {audit.length === 0 ? <p className="text-[15px] text-slate-500">Sin movimientos todavía.</p> : audit.map((a) => (
               <p key={a.id} className="border-b border-slate-100 py-2 text-[15px] text-slate-700"><span className="text-slate-500">{when(a.createdAt)}</span> · {a.message}{a.actorName ? <span className="text-slate-500"> · {a.actorName}</span> : null}</p>
             ))}
@@ -496,17 +495,6 @@ export default function OrdenPage() {
         <p className="mb-4 text-[16px] text-slate-600">Oficina lo consulta con el cliente. No se hace hasta que diga que sí.</p>
         <CatalogSearch products={products} onPick={(p) => { void run(() => addExtraWork(id, { productId: p.id }), "Extra añadido."); setSheet(""); }} />
         <FreeLine label="O escribe qué hace falta:" onAdd={(c, p) => { void run(() => addExtraWork(id, { description: c, amount: p }), "Extra añadido."); setSheet(""); }} />
-      </Sheet>
-      <Sheet open={sheet === "datos"} title="Corregir datos" onClose={() => setSheet("")}>
-        <div className="space-y-3">
-          {([["name", "Cliente"], ["phone", "Teléfono"], ["plate", "Matrícula"], ["model", "Marca y modelo"], ["work", "Trabajo"]] as const).map(([k, label]) => (
-            <Field key={k} label={label}><input className={inputCls} value={edit[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></Field>
-          ))}
-          <Button full onClick={() => run(async () => {
-            await updateAppointment({ id: ot.appointmentId!, client: { name: edit.name || undefined, phone: edit.phone || undefined }, vehicle: { plate: edit.plate || undefined, model: edit.model || undefined }, workType: edit.work || undefined });
-            setSheet("");
-          }, "Datos corregidos.")}>Guardar</Button>
-        </div>
       </Sheet>
 
       <Toast message={toast} />
