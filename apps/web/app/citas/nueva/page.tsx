@@ -2,10 +2,9 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import MobileNav from "../../components/MobileNav";
-import InfoHint from "../../components/ui/InfoHint";
-import { Icon } from "../../components/ui/Icon";
+import { Button, Field, I, inputCls, PageHeader, SectionHeader, Sheet, Shell } from "../../components/ds";
 import { useSession } from "../../components/useSession";
+import { ChoiceRow, CloseIcon, Msg, SlotPicker, StatusText } from "./parts";
 import {
   createAppointment,
   createAppointmentDraft,
@@ -15,7 +14,6 @@ import {
   type AvailabilityTechnicianDay,
   type ClientSummary,
 } from "../../core/ordersApi";
-import { semaphoreBadgeClass, semaphorePlainLabel } from "../../core/semaphore";
 import { trackUxEvent } from "../../core/uxMetrics";
 type QuickHistoryItem = { name: string; phone: string; plate: string; email?: string; company?: string };
 const QUICK_HISTORY_KEY = "taller_quick_clients_v1";
@@ -24,18 +22,6 @@ function todayLocalYmd(): string {
   const d = new Date();
   const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);
-}
-
-function statusClass(status: "GREEN" | "YELLOW" | "RED") {
-  return semaphoreBadgeClass(status);
-}
-
-function slotLabel(iso: string) {
-  return new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-}
-
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <h2 className="text-base font-extrabold text-slate-900">{children}</h2>;
 }
 
 function NuevaCitaForm() {
@@ -302,180 +288,162 @@ function NuevaCitaForm() {
     return map;
   }, [technicians]);
 
+  const selectedTech = selectedTechId ? techMap.get(selectedTechId) : undefined;
+  const closeBtn = (
+    <button
+      type="button"
+      onClick={() => router.push("/calendario")}
+      title="Cancelar y cerrar"
+      aria-label="Cancelar y cerrar"
+      className="rounded-xl border border-slate-300 p-2 text-[#0f2a44] hover:border-red-300 hover:text-red-600"
+    >
+      <CloseIcon />
+    </button>
+  );
+
   return (
-    <main className="min-h-screen app-bg module-office px-4 mobile-nav-safe pt-4">
+    <Shell back="/calendario">
+      <PageHeader title="Nueva cita" subtitle="Cliente, vehículo, trabajo y hora." right={closeBtn} />
+
       {!canCreate ? (
-        <section className="mx-auto mt-4 w-full max-w-5xl rounded-2xl border-2 border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
-          No tienes permiso para crear citas.
-        </section>
+        <Msg tone="warn">No tienes permiso para crear citas.</Msg>
       ) : (
         <>
-          {/* Header */}
-          <div className="mx-auto mt-4 flex w-full max-w-5xl items-center justify-between">
-            <h1 className="text-lg font-extrabold text-slate-900">Nueva cita</h1>
-            <button
-              type="button"
-              onClick={() => router.push("/calendario")}
-              title="Cancelar y cerrar"
-              className="rounded-2xl border-2 border-slate-200 bg-white p-2 text-slate-500 hover:border-red-300 hover:text-red-500"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
-                <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" />
-              </svg>
-            </button>
+          {/* Cliente */}
+          <SectionHeader title="Cliente" />
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="relative sm:col-span-2">
+              <Field label="Nombre y apellidos *">
+                <input
+                  className={inputCls}
+                  placeholder="Nombre del cliente"
+                  value={name}
+                  onChange={(e) => handleNameChange(e.target.value)}
+                  onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+                  autoComplete="off"
+                />
+              </Field>
+              {showSuggestions && clientSuggestions.length > 0 && (
+                <ul className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-xl">
+                  {clientSuggestions.map((c) => (
+                    <li key={c.id} className="border-b border-slate-200 last:border-b-0">
+                      <button
+                        type="button"
+                        className="w-full px-4 py-3 text-left hover:bg-slate-50 active:bg-slate-100"
+                        onMouseDown={() => applyClientSuggestion(c)}
+                      >
+                        <p className="text-[18px] font-extrabold text-[#0f2a44]">{c.name}{c.company ? ` — ${c.company}` : ""}</p>
+                        <p className="text-[15px] text-slate-600">
+                          {[c.phone, c.plates.join(", ")].filter(Boolean).join(" · ")}
+                        </p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <Field label="Teléfono *">
+              <input className={inputCls} placeholder="Número de contacto" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </Field>
+            <Field label="Email (opcional)">
+              <input className={inputCls} placeholder="correo@ejemplo.com" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label="Empresa (opcional)">
+                <input className={inputCls} placeholder="Nombre de la empresa" value={company} onChange={(e) => setCompany(e.target.value)} />
+              </Field>
+            </div>
           </div>
 
-          <div className="mx-auto mt-4 w-full max-w-5xl space-y-4">
-
-            {/* Sección 1: Cliente */}
-            <section className="surface-content p-4">
-              <SectionTitle>Cliente</SectionTitle>
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="relative sm:col-span-2">
-                  <input
-                    className="w-full rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold"
-                    placeholder="Nombre y apellidos*"
-                    value={name}
-                    onChange={(e) => handleNameChange(e.target.value)}
-                    onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-                    autoComplete="off"
-                  />
-                  {showSuggestions && clientSuggestions.length > 0 && (
-                    <ul className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-2xl border-2 border-slate-200 bg-white shadow-xl">
-                      {clientSuggestions.map((c) => (
-                        <li key={c.id}>
-                          <button
-                            type="button"
-                            className="w-full px-4 py-3 text-left hover:bg-slate-50 active:bg-slate-100"
-                            onMouseDown={() => applyClientSuggestion(c)}
-                          >
-                            <p className="text-sm font-extrabold text-slate-900">{c.name}{c.company ? ` — ${c.company}` : ""}</p>
-                            <p className="text-xs font-semibold text-slate-500">
-                              {[c.phone, c.plates.join(", ")].filter(Boolean).join(" · ")}
-                            </p>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                <input className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold" placeholder="Teléfono*" value={phone} onChange={(e) => setPhone(e.target.value)} />
-                <input className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-                <input className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold sm:col-span-2" placeholder="Empresa" value={company} onChange={(e) => setCompany(e.target.value)} />
-              </div>
-            </section>
-
-            {/* Sección 2: Vehículo */}
-            <section className="surface-content p-4">
-              <SectionTitle>Vehículo</SectionTitle>
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="grid grid-cols-[1fr_auto] gap-2 sm:col-span-2">
-                  <input className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold" placeholder="Matrícula" value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} list="plate-suggestions" />
-                  <button onClick={() => void startPlateScan()} type="button" className="rounded-2xl border-2 border-slate-300 bg-white px-4 text-sm font-extrabold text-slate-800">
+          {/* Vehículo */}
+          <SectionHeader title="Vehículo" />
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Field label="Matrícula">
+                <div className="flex gap-2">
+                  <input className={`${inputCls} uppercase`} placeholder="1234-ABC" autoCapitalize="characters" autoComplete="off" value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} list="plate-suggestions" />
+                  <Button type="button" kind="outline" icon="scan" className="shrink-0" onClick={() => void startPlateScan()}>
                     Escanear
-                  </button>
+                  </Button>
                 </div>
-                <input className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold" placeholder="Modelo" value={model} onChange={(e) => setModel(e.target.value)} />
-                <input className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold" placeholder="VIN" value={vin} onChange={(e) => setVin(e.target.value)} />
-                <textarea className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold sm:col-span-2" placeholder="Notas del vehículo" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
-              </div>
-            </section>
+              </Field>
+              {plateScanMessage && !plateScanOpen ? <p className="mt-2 text-[15px] font-semibold text-green-700">{plateScanMessage}</p> : null}
+            </div>
+            <Field label="Modelo (opcional)">
+              <input className={inputCls} placeholder="Marca y modelo" value={model} onChange={(e) => setModel(e.target.value)} />
+            </Field>
+            <Field label="Bastidor / VIN (opcional)">
+              <input className={inputCls} placeholder="VIN" value={vin} onChange={(e) => setVin(e.target.value)} />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label="Notas (opcional)">
+                <textarea className={inputCls} placeholder="Notas del vehículo" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </Field>
+            </div>
+          </div>
 
-            {/* Sección 3: Trabajo y fecha */}
-            <section className="surface-content p-4">
-              <SectionTitle>Trabajo y fecha</SectionTitle>
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <input className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold sm:col-span-2" placeholder="Trabajo a realizar" value={workType} onChange={(e) => setWorkType(e.target.value)} />
-                <select className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold" value={duration} onChange={(e) => { setDuration(Number(e.target.value)); }}>
-                  <option value={30}>30 min</option>
-                  <option value={60}>60 min</option>
-                  <option value={90}>90 min</option>
-                  <option value={120}>120 min</option>
-                  <option value={180}>180 min</option>
-                </select>
-                <input type="date" className="rounded-2xl border-2 border-slate-200 p-4 text-base font-semibold" value={date} onChange={(e) => setDate(e.target.value)} />
-              </div>
-            </section>
+          {/* Trabajo y fecha */}
+          <SectionHeader title="Trabajo y día" />
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <div className="col-span-2">
+              <Field label="Trabajo a realizar *">
+                <input className={inputCls} placeholder="Revisión tacógrafo" value={workType} onChange={(e) => setWorkType(e.target.value)} />
+              </Field>
+            </div>
+            <Field label="Duración">
+              <select className={inputCls} value={duration} onChange={(e) => { setDuration(Number(e.target.value)); }}>
+                <option value={30}>30 min</option>
+                <option value={60}>60 min</option>
+                <option value={90}>90 min</option>
+                <option value={120}>120 min</option>
+                <option value={180}>180 min</option>
+              </select>
+            </Field>
+            <Field label="Día">
+              <input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
+            </Field>
+          </div>
 
-            {/* Sección 4: Técnico */}
-            <section className="surface-content p-4">
-              <div className="flex items-center gap-2">
-                <SectionTitle>Técnico disponible</SectionTitle>
-                <InfoHint text="Verde bien, amarillo justo, rojo sin hueco." />
-              </div>
-              {loading ? (
-                <div className="mt-3 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-600">Mirando quién está disponible...</div>
-              ) : (
-                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {technicians.map((t) => (
-                    <button key={t.technicianId} onClick={() => setSelectedTechId(t.technicianId)} className={`rounded-2xl border-2 p-4 text-left ${selectedTechId === t.technicianId ? "border-blue-500 bg-blue-50" : statusClass(t.dayStatus)}`}>
-                      <p className="text-base font-extrabold">{t.name}</p>
-                      <p className="mt-1 text-sm font-semibold">{semaphorePlainLabel(t.dayStatus)}</p>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
+          {/* Técnico */}
+          <SectionHeader title="Técnico" />
+          {loading ? (
+            <p className="py-5 text-[17px] text-slate-500">Mirando quién está disponible…</p>
+          ) : technicians.length === 0 ? (
+            <p className="py-5 text-[17px] text-slate-500">No hay técnicos con horario ese día.</p>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {technicians.map((t) => (
+                <ChoiceRow key={t.technicianId} title={t.name} status={t.dayStatus} selected={selectedTechId === t.technicianId} onClick={() => setSelectedTechId(t.technicianId)} />
+              ))}
+            </div>
+          )}
 
-            {/* Sección 5: Hueco horario */}
-            <section className="surface-content p-4">
-              <div className="flex items-center gap-2">
-                <SectionTitle>Hora libre</SectionTitle>
-                {selectedTechId && techMap.get(selectedTechId) ? (
-                  <span className="text-sm font-semibold text-slate-500">{techMap.get(selectedTechId)?.name}</span>
-                ) : null}
-                <span className={`rounded-full border px-3 py-1 text-xs font-extrabold ${statusClass(dayStatus)}`}>{semaphorePlainLabel(dayStatus)}</span>
-              </div>
-              <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
-                <article className="rounded-2xl border-2 border-slate-200 p-4">
-                  <h3 className="text-sm font-extrabold text-slate-900">Mañana</h3>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {morningSlots.length === 0 ? <span className="text-sm font-semibold text-slate-500">Sin huecos por la mañana.</span> : null}
-                    {morningSlots.map((s) => {
-                      const active = selectedSlot?.startAt === s.startAt;
-                      return (
-                        <button key={s.startAt} onClick={() => setSelectedSlot(s)} className={`min-h-[48px] rounded-xl border-2 px-4 py-2 text-sm font-extrabold ${active ? "border-blue-700 bg-blue-700 text-white" : "border-emerald-300 bg-emerald-50 text-emerald-900"}`}>
-                          {slotLabel(s.startAt)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </article>
-                <article className="rounded-2xl border-2 border-slate-200 p-4">
-                  <h3 className="text-sm font-extrabold text-slate-900">Tarde</h3>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {afternoonSlots.length === 0 ? <span className="text-sm font-semibold text-slate-500">Sin huecos por la tarde.</span> : null}
-                    {afternoonSlots.map((s) => {
-                      const active = selectedSlot?.startAt === s.startAt;
-                      return (
-                        <button key={s.startAt} onClick={() => setSelectedSlot(s)} className={`min-h-[48px] rounded-xl border-2 px-4 py-2 text-sm font-extrabold ${active ? "border-blue-700 bg-blue-700 text-white" : "border-emerald-300 bg-emerald-50 text-emerald-900"}`}>
-                          {slotLabel(s.startAt)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </article>
-              </div>
-            </section>
+          {/* Hora libre */}
+          <SectionHeader title="Hora" right={selectedTech ? <span className="inline-flex items-center gap-3">{selectedTech.name}<StatusText status={dayStatus} /></span> : undefined} />
+          <div className="mt-4">
+            <SlotPicker morning={morningSlots} afternoon={afternoonSlots} selected={selectedSlot} onPick={setSelectedSlot} />
+          </div>
 
-            {/* Mensajes y acciones */}
-            {error ? <p className="rounded-2xl border-2 border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p> : null}
-            {okMsg ? <p className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700">{okMsg}</p> : null}
+          {/* Mensajes y acciones */}
+          <div className="mt-8 space-y-3">
+            {error ? <Msg tone="error">{error}</Msg> : null}
+            {okMsg ? <Msg tone="ok">{okMsg}</Msg> : null}
             {lastWhatsappUrl ? (
-              <a href={lastWhatsappUrl} target="_blank" rel="noreferrer" className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-sm font-extrabold text-emerald-800">
-                <Icon name="alert" className="h-4 w-4" />
+              <a href={lastWhatsappUrl} target="_blank" rel="noreferrer" className="flex w-full items-center justify-center gap-2 rounded-xl border border-green-600 bg-white px-5 py-3 text-[18px] font-bold text-green-700 hover:bg-green-50">
+                <I name="whatsapp" className="h-5 w-5" strokeWidth={2.2} />
                 Abrir WhatsApp ahora
               </a>
             ) : null}
 
-            <div className="flex flex-col gap-2 pb-6 sm:flex-row sm:justify-end">
-              <button onClick={() => void saveDraft()} disabled={!canDraft || saving} className="rounded-2xl border-2 border-slate-300 bg-white px-6 py-3 text-sm font-extrabold text-slate-800 disabled:opacity-40">
-                Guardar borrador
-              </button>
-              <button onClick={() => void saveAppointment()} disabled={!canSave || saving} className="cta-primary px-6 py-3 text-sm disabled:opacity-40">
-                {saving ? "Guardando..." : "Confirmar cita"}
-              </button>
-            </div>
+            <Button type="button" full size="lg" icon="calendar" onClick={() => void saveAppointment()} disabled={!canSave || saving}>
+              {saving ? "Guardando…" : "Guardar cita"}
+            </Button>
+            {!canSave && !saving ? (
+              <p className="text-center text-[15px] text-slate-500">Para guardar: nombre, teléfono, trabajo, técnico y hora.</p>
+            ) : null}
+            <Button type="button" full kind="outline" onClick={() => void saveDraft()} disabled={!canDraft || saving}>
+              Guardar borrador (sin hora)
+            </Button>
           </div>
 
           <datalist id="client-name-suggestions">
@@ -488,24 +456,15 @@ function NuevaCitaForm() {
             {quickHistory.filter((row) => row.plate).map((row) => <option key={`m_${row.plate}`} value={row.plate} />)}
           </datalist>
 
-          {plateScanOpen && (
-            <section className="fixed inset-0 z-[60] bg-slate-900/85 p-4">
-              <article className="mx-auto w-full max-w-lg rounded-3xl border-2 border-slate-200 bg-white p-4 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-base font-extrabold text-slate-900">Escanear matrícula</h2>
-                  <button onClick={() => { stopPlateScan(); setPlateScanOpen(false); }} className="rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-xs font-extrabold text-slate-800">Cerrar</button>
-                </div>
-                <video ref={plateVideoRef} className="mt-3 h-56 w-full rounded-2xl border-2 border-slate-200 bg-black object-cover" muted playsInline />
-                {plateScanMessage ? <p className="mt-2 rounded-xl border-2 border-emerald-200 bg-emerald-50 p-2 text-xs font-semibold text-emerald-800">{plateScanMessage}</p> : null}
-                {plateScanError ? <p className="mt-2 rounded-xl border-2 border-red-200 bg-red-50 p-2 text-xs font-semibold text-red-700">{plateScanError}</p> : null}
-              </article>
-            </section>
-          )}
+          <Sheet open={plateScanOpen} title="Escanear matrícula" onClose={() => { stopPlateScan(); setPlateScanOpen(false); }}>
+            <video ref={plateVideoRef} className="h-60 w-full rounded-xl border border-slate-300 bg-black object-cover" muted playsInline />
+            <p className="mt-3 text-[16px] text-slate-600">Apunta al código de barras de la matrícula.</p>
+            {plateScanMessage ? <div className="mt-3"><Msg tone="ok">{plateScanMessage}</Msg></div> : null}
+            {plateScanError ? <div className="mt-3"><Msg tone="error">{plateScanError}</Msg></div> : null}
+          </Sheet>
         </>
       )}
-
-      <MobileNav />
-    </main>
+    </Shell>
   );
 }
 
