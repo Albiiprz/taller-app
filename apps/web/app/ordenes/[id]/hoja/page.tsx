@@ -4,15 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { getWorkOrderById } from "../../../core/ordersApi";
-import { getBudget, getSummary, listSignatures, type OrdenBudget, type OrdenSignature, type OrdenSummary } from "../../../core/ordenApi";
+import { conIva, eur, getBudget, getSummary, IVA_PCT, listSignatures, type OrdenBudget, type OrdenSignature, type OrdenSummary } from "../../../core/ordenApi";
 import type { OtItem } from "../../../core/workflow";
 import { I } from "../../../components/ds";
 
 function d(value?: string | null) {
   return value ? new Date(value).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "";
-}
-function eur(n: number) {
-  return `${n.toFixed(2).replace(".", ",")} €`;
 }
 
 export default function HojaOrdenPage() {
@@ -40,6 +37,7 @@ export default function HojaOrdenPage() {
   const rechazados = budget.extras.filter((e) => e.status === "RECHAZADO");
   const extrasTotal = aceptados.reduce((sum, e) => sum + (e.amount ?? 0), 0);
   const firma = (m: "ENTRADA" | "ENTREGA") => signatures.filter((x) => x.moment === m).at(-1);
+  const vat = conIva(budget.totalWithExtras);
   const hoy = new Date().toLocaleDateString("es-ES");
 
   return (
@@ -101,7 +99,9 @@ export default function HojaOrdenPage() {
           <div className="hoja-totals">
             <p><span>Presupuesto inicial</span><span>{eur(budget.total)}</span></p>
             <p><span>Extras aceptados</span><span>{eur(extrasTotal)}</span></p>
-            <p className="hoja-total"><span>Total (sin IVA)</span><span>{eur(budget.totalWithExtras)}</span></p>
+            <p><span>Base imponible</span><span>{eur(vat.base)}</span></p>
+            <p><span>IVA {IVA_PCT} %</span><span>{eur(vat.iva)}</span></p>
+            <p className="hoja-total"><span>Total con IVA</span><span>{eur(vat.total)}</span></p>
           </div>
         </section>
 
