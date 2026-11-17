@@ -2,9 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import MobileNav from "../components/MobileNav";
-import { Icon } from "../components/ui/Icon";
-import InfoHint from "../components/ui/InfoHint";
+import { AlertBar, Button, Empty, Field, I, inputCls, PageHeader, SectionHeader, Segmented, Sheet, Shell, Toast } from "../components/ds";
 import { useSession } from "../components/useSession";
 import { timeBlockFormLabel } from "../core/labels";
 import { useUndoAction } from "../components/useUndoAction";
@@ -188,42 +186,55 @@ function getBlockTypeLabel(type: BlockType) {
 }
 
 function getBlockTypeBadgeClass(type: BlockType) {
-  if (type === "VACATION") return "bg-rose-100 text-rose-800";
-  if (type === "INTERNAL") return "bg-amber-100 text-amber-900";
-  return "bg-blue-100 text-blue-800";
+  if (type === "VACATION") return "bg-red-50 text-red-700";
+  if (type === "INTERNAL") return "bg-amber-50 text-amber-700";
+  return "bg-slate-100 text-[#0f2a44]";
 }
 
+// Bloque claro con barra de color a la izquierda (color de la persona).
+// Citas: fondo suave de la persona · Vacaciones: rojo muy suave · Bloqueos internos: rayado gris.
 function getBlockSurfaceStyle(
   type: BlockType,
   color: { soft: string; solid: string; text: string },
 ) {
-  if (type === "VACATION") {
-    return {
-      backgroundColor: color.soft,
-      borderColor: color.solid,
-      color: color.text,
-      borderLeftWidth: "6px",
-      borderStyle: "solid" as const,
-    };
-  }
-
+  const base = {
+    borderLeft: `4px solid ${color.solid}`,
+    boxShadow: "inset 0 0 0 1px rgba(15,42,68,0.06)",
+    color: "#0f2a44",
+  };
+  if (type === "VACATION") return { ...base, backgroundColor: "#fef2f2" };
   if (type === "INTERNAL") {
     return {
-      backgroundColor: color.soft,
-      borderColor: color.solid,
-      color: color.text,
-      borderStyle: "dashed" as const,
-      backgroundImage: `repeating-linear-gradient(135deg, ${color.soft}, ${color.soft} 10px, rgba(255,255,255,0.6) 10px, rgba(255,255,255,0.6) 20px)`,
+      ...base,
+      backgroundColor: "#f8fafc",
+      backgroundImage: "repeating-linear-gradient(135deg, #f1f5f9, #f1f5f9 8px, #ffffff 8px, #ffffff 16px)",
     };
   }
-
-  return {
-    backgroundColor: color.soft,
-    borderColor: color.solid,
-    color: color.text,
-    borderStyle: "solid" as const,
-  };
+  return { ...base, backgroundColor: color.soft };
 }
+
+function capFirst(s: string) {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+const PANE_TABS: Array<{ key: CalendarPane; label: string }> = [
+  { key: "summary", label: "Agenda" },
+  { key: "blocks", label: "Bloqueos" },
+  { key: "schedule", label: "Horarios" },
+];
+
+const VIEW_OPTIONS: Array<{ value: SummaryView; label: string }> = [
+  { value: "day", label: "Día" },
+  { value: "week", label: "Semana" },
+  { value: "month", label: "Mes" },
+];
+
+const WEEKDAYS_SHORT = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+
+const NAV_BTN = "flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-[#0f2a44] hover:bg-slate-50";
+const PRIMARY_LINK = "inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#0f2a44] px-5 text-[18px] font-bold text-white hover:bg-[#163a5c]";
+// El botón de dictar trae su propio color oscuro: aquí lo dejamos como botón secundario.
+const VOICE_BTN = "h-12 justify-center rounded-xl! border border-slate-400 bg-white! px-4! text-[17px]! font-bold! text-[#0f2a44]! shadow-none! hover:bg-slate-50!";
 
 const IGNORED_NOTES = ["importado de google", "google import", "imported from google"];
 
@@ -796,26 +807,35 @@ export default function CalendarioPage() {
     });
   }, [orderedItems, selectedMonth]);
 
+  function renderDetails(event: UiSummaryEvent, withPersonAndTime: boolean) {
+    const line = (label: string, value: React.ReactNode) => (
+      <p><span className="font-semibold text-[#0f2a44]">{label}:</span> {value}</p>
+    );
+    return (
+      <>
+        {withPersonAndTime ? line("Persona", event.techName) : null}
+        {withPersonAndTime ? line("Hora", event.timeLabel) : null}
+        {event.appointment?.clientName ? line("Cliente", event.appointment.clientName) : null}
+        {event.appointment?.clientPhone ? line("Teléfono", event.appointment.clientPhone) : null}
+        {event.appointment?.vehiclePlate ? line("Matrícula", event.appointment.vehiclePlate) : null}
+        {event.appointment?.workType ? line("Trabajo", event.appointment.workType) : null}
+        {line("Detalle", event.note || event.appointment?.notes || "Sin detalle añadido")}
+        {event.sourceId ? line("Referencia", `#${event.sourceId}`) : null}
+      </>
+    );
+  }
+
   function renderHoverCard(event: UiSummaryEvent) {
     return (
-      <div className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 hidden w-72 -translate-x-1/2 rounded-3xl border border-slate-200 bg-white p-4 text-left shadow-2xl group-hover:block">
+      <div className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 hidden w-72 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-xl group-hover:block">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-slate-500">{getBlockTypeLabel(event.type)}</p>
-            <p className="mt-1 line-clamp-2 text-base font-black text-slate-900">{event.title}</p>
+            <p className="text-[13px] font-bold uppercase tracking-wide text-slate-500">{getBlockTypeLabel(event.type)}</p>
+            <p className="mt-0.5 line-clamp-2 text-[17px] font-extrabold text-[#0f2a44]">{event.title}</p>
           </div>
-          <span className="h-4 w-4 shrink-0 rounded-full" style={{ backgroundColor: event.color.solid }} />
+          <span className="mt-1 h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: event.color.solid }} />
         </div>
-        <div className="mt-3 space-y-1 text-sm font-semibold text-slate-700">
-          <p><span className="font-extrabold text-slate-900">Persona:</span> {event.techName}</p>
-          <p><span className="font-extrabold text-slate-900">Hora:</span> {event.timeLabel}</p>
-          {event.appointment?.clientName ? <p><span className="font-extrabold text-slate-900">Cliente:</span> {event.appointment.clientName}</p> : null}
-          {event.appointment?.clientPhone ? <p><span className="font-extrabold text-slate-900">Teléfono:</span> {event.appointment.clientPhone}</p> : null}
-          {event.appointment?.vehiclePlate ? <p><span className="font-extrabold text-slate-900">Matrícula:</span> {event.appointment.vehiclePlate}</p> : null}
-          {event.appointment?.workType ? <p><span className="font-extrabold text-slate-900">Trabajo:</span> {event.appointment.workType}</p> : null}
-          <p><span className="font-extrabold text-slate-900">Detalle:</span> {event.note || event.appointment?.notes || "Sin detalle añadido"}</p>
-          {event.sourceId ? <p><span className="font-extrabold text-slate-900">Referencia:</span> #{event.sourceId}</p> : null}
-        </div>
+        <div className="mt-2 space-y-0.5 text-[15px] text-slate-700">{renderDetails(event, true)}</div>
       </div>
     );
   }
@@ -826,19 +846,18 @@ export default function CalendarioPage() {
         type="button"
         key={`${event.dateKey}-${event.id}`}
         onClick={() => setActiveEvent(event)}
-        className={`btn-tap group relative w-full rounded-2xl border text-left shadow-sm ${compact ? "px-2 py-2" : "px-3 py-2.5"}`}
+        className={`group relative block w-full rounded-lg text-left ${compact ? "px-2 py-1.5" : "px-3 py-2.5"}`}
         style={getBlockSurfaceStyle(event.type, event.color)}
       >
-        <div className="flex items-start justify-between gap-2">
-          <p className={`${compact ? "text-[10px]" : "text-xs"} font-extrabold`}>{event.timeLabel}</p>
-          <span className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${getBlockTypeBadgeClass(event.type)}`}>
-            {event.techName}
-          </span>
-        </div>
-        <p className={`mt-1 line-clamp-1 ${compact ? "text-[11px]" : "text-sm"} font-black`}>{event.title}</p>
+        <p className={`${compact ? "text-[13px]" : "text-[15px]"} font-bold tabular-nums`}>{event.timeLabel}</p>
+        <p className={`mt-0.5 line-clamp-1 ${compact ? "text-[14px]" : "text-[17px]"} font-extrabold`}>{event.title}</p>
         {event.appointment?.workType ? (
-          <p className={`mt-0.5 line-clamp-1 ${compact ? "text-[10px]" : "text-xs"} font-semibold opacity-70`}>{event.appointment.workType}</p>
+          <p className={`line-clamp-1 ${compact ? "text-[12px]" : "text-[15px]"} text-slate-600`}>{event.appointment.workType}</p>
         ) : null}
+        <p className={`mt-0.5 truncate ${compact ? "text-[12px]" : "text-[14px]"} text-slate-500`}>
+          {event.techName}
+          {event.type !== "APPOINTMENT" ? ` · ${getBlockTypeLabel(event.type)}` : ""}
+        </p>
         {renderHoverCard(event)}
       </button>
     );
@@ -855,768 +874,621 @@ export default function CalendarioPage() {
     setSelectedMonth(startOfMonthYmd(today));
   }
 
+  if (!canView) {
+    return (
+      <Shell wide>
+        <PageHeader title="Calendario" />
+        <Empty>No tienes permiso para ver este calendario.</Empty>
+      </Shell>
+    );
+  }
+
+  const monthDaysWithEvents = summaryMonthGrid.filter((cell) => cell.inMonth && cell.events.length > 0);
+  const monthDaysWithBlocks = monthGrid.filter((cell) => cell.inMonth && cell.blocks.length > 0);
+
   return (
-    <main className="min-h-screen app-bg module-calendar mobile-nav-safe">
-      {!canView ? (
-        <section className="mx-auto mt-4 w-full max-w-6xl rounded-2xl border-2 border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
-          No tienes permiso para ver este calendario.
-        </section>
-      ) : (
+    <Shell wide>
+      {/* ── CABECERA ── */}
+      <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-[34px] font-extrabold leading-tight tracking-tight text-[#0f2a44] lg:text-[40px]">Calendario</h1>
+          <p className="mt-0.5 text-[17px] text-slate-500">{capFirst(heroTitle)}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href="/citas/nueva" className={`${PRIMARY_LINK} flex-1 lg:flex-none`}>
+            <I name="plus" className="h-5 w-5" strokeWidth={2.2} />
+            Nueva cita
+          </Link>
+          <VoiceAppointment className={VOICE_BTN} />
+        </div>
+      </div>
+
+      {/* ── PESTAÑAS (solo administración) ── */}
+      {canEdit ? (
+        <div className="mb-5 flex border-b border-slate-200">
+          {PANE_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setPane(tab.key)}
+              className={`relative px-4 pb-3 pt-1 text-[18px] ${pane === tab.key ? "font-extrabold text-[#0f2a44]" : "text-slate-600 hover:text-[#0f2a44]"}`}
+            >
+              {tab.label}
+              {pane === tab.key ? <span className="absolute inset-x-3 -bottom-px h-[3px] rounded-full bg-[#0f2a44]" /> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {/* ── CONTADORES ── */}
+      <div className="grid grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => { setPane("summary"); setSummaryView("week"); }}
+          className={`rounded-xl bg-slate-100 px-3 py-3.5 text-left text-[#0f2a44] lg:px-4 ${pane === "summary" ? "ring-2 ring-inset ring-[#0f2a44]" : ""}`}
+        >
+          <p className="text-[34px] font-extrabold leading-none lg:text-[36px]">{totals.appointments}</p>
+          <p className="mt-1.5 text-[15px] font-semibold lg:text-[17px]">Citas</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => { if (canEdit) setPane("blocks"); }}
+          className={`rounded-xl bg-red-50 px-3 py-3.5 text-left text-red-600 lg:px-4 ${pane === "blocks" ? "ring-2 ring-inset ring-red-300" : ""}`}
+        >
+          <p className="text-[34px] font-extrabold leading-none lg:text-[36px]">{totals.vacations}</p>
+          <p className="mt-1.5 text-[15px] font-semibold lg:text-[17px]">Vacaciones</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => { if (canEdit) setPane("blocks"); }}
+          className={`rounded-xl bg-amber-50 px-3 py-3.5 text-left text-amber-600 lg:px-4 ${pane === "blocks" ? "ring-2 ring-inset ring-amber-300" : ""}`}
+        >
+          <p className="text-[34px] font-extrabold leading-none lg:text-[36px]">{totals.internal}</p>
+          <p className="mt-1.5 text-[15px] font-semibold lg:text-[17px]">Bloqueos</p>
+        </button>
+      </div>
+
+      {/* ── CONTROLES ── */}
+      {pane === "summary" ? (
+        <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="lg:w-[420px]">
+            <Segmented options={VIEW_OPTIONS} value={summaryView} onChange={changeSummaryView} />
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => moveSummaryView(-1)} className={NAV_BTN} title="Anterior" aria-label="Anterior">
+              <I name="back" className="h-6 w-6" />
+            </button>
+            <button type="button" onClick={goToday} className="h-12 flex-1 rounded-xl border border-slate-300 bg-white px-5 text-[17px] font-bold text-[#0f2a44] hover:bg-slate-50 lg:flex-none">
+              Hoy
+            </button>
+            <button type="button" onClick={() => moveSummaryView(1)} className={NAV_BTN} title="Siguiente" aria-label="Siguiente">
+              <I name="chevron" className="h-6 w-6" />
+            </button>
+            <label className={`${NAV_BTN} relative cursor-pointer`} title="Elegir fecha">
+              <I name="calendar" className="h-6 w-6" />
+              <span className="sr-only">Elegir fecha</span>
+              {summaryView === "month" ? (
+                <input
+                  type="month"
+                  className="absolute inset-0 cursor-pointer opacity-0"
+                  value={selectedMonth.slice(0, 7)}
+                  onChange={(e) => setSelectedMonth(`${e.target.value}-01`)}
+                />
+              ) : (
+                <input
+                  type="date"
+                  className="absolute inset-0 cursor-pointer opacity-0"
+                  value={selectedDay}
+                  onChange={(e) => {
+                    setSelectedDay(e.target.value);
+                    setSelectedMonth(startOfMonthYmd(e.target.value));
+                  }}
+                />
+              )}
+            </label>
+          </div>
+        </div>
+      ) : pane === "blocks" ? (
+        <div className="mt-5 flex items-center gap-2">
+          <button type="button" onClick={() => setSelectedMonth((current) => shiftMonthYmd(current, -1))} className={NAV_BTN} aria-label="Mes anterior">
+            <I name="back" className="h-6 w-6" />
+          </button>
+          <button type="button" onClick={goToday} className="h-12 rounded-xl border border-slate-300 bg-white px-4 text-[17px] font-bold text-[#0f2a44] hover:bg-slate-50">
+            Este mes
+          </button>
+          <button type="button" onClick={() => setSelectedMonth((current) => shiftMonthYmd(current, 1))} className={NAV_BTN} aria-label="Mes siguiente">
+            <I name="chevron" className="h-6 w-6" />
+          </button>
+          <input
+            type="month"
+            aria-label="Elegir mes"
+            className="h-12 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-[17px] text-slate-900 outline-none focus:border-[#0f2a44] lg:max-w-[220px] lg:flex-none"
+            value={selectedMonth.slice(0, 7)}
+            onChange={(e) => setSelectedMonth(`${e.target.value}-01`)}
+          />
+        </div>
+      ) : null}
+
+      {/* ── DESHACER ── */}
+      {pending.length > 0 && (
+        <div className="mt-4 space-y-2">
+          {pending.map((item) => {
+            const secs = Math.max(0, Math.ceil((item.executeAt - nowTs) / 1000));
+            return (
+              <div key={item.id} className="flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3">
+                <p className="text-[17px] font-semibold text-amber-700">{item.label} en {secs}s</p>
+                <Button kind="outline" size="sm" onClick={() => undoAction(item.id)}>Deshacer</Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {error ? <AlertBar>{error}</AlertBar> : null}
+
+      {/* ── BLOQUEOS ── */}
+      {canEdit && pane === "blocks" && (
         <>
-          {/* ── HERO ── */}
-          <div
-            className="relative overflow-hidden px-4 pb-6 pt-5 lg:pt-6"
-            style={{
-              backgroundImage:
-                "linear-gradient(135deg, rgba(11,42,74,0.78) 0%, rgba(18,40,64,0.72) 55%, rgba(29,41,59,0.78) 100%), url('/banner-taller.webp')",
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-              backgroundRepeat: "no-repeat",
-            }}
-          >
-            <div
-              className="pointer-events-none absolute -top-16 right-0 h-64 w-64 rounded-full opacity-10"
-              style={{ background: "radial-gradient(circle, #f59e0b 0%, transparent 70%)" }}
-            />
-            <div
-              className="pointer-events-none absolute -bottom-8 left-0 h-48 w-48 rounded-full opacity-5"
-              style={{ background: "radial-gradient(circle, #60a5fa 0%, transparent 70%)" }}
-            />
-
-            <div className="relative mx-auto w-full max-w-6xl">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-xs font-extrabold uppercase tracking-widest text-amber-400">Calendario</p>
-                  <h1 className="mt-1 text-2xl font-black text-white capitalize sm:text-3xl">{heroTitle}</h1>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-extrabold text-white/80">
-                      Citas: {totals.appointments}
-                    </span>
-                    <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-extrabold text-white/80">
-                      Vacaciones: {totals.vacations}
-                    </span>
-                    <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-extrabold text-white/80">
-                      Internos: {totals.internal}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex w-full flex-col items-start gap-3 sm:w-auto sm:items-end">
-                  {/* Pestañas + Nueva cita */}
-                  <div className="flex flex-wrap gap-2">
-                    <VoiceAppointment />
-                    <Link
-                      href="/citas/nueva"
-                      className="btn-tap rounded-full bg-amber-500 px-4 py-2 text-sm font-extrabold text-white shadow-md"
-                    >
-                      + Nueva cita
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => setPane("summary")}
-                      className={`btn-tap rounded-full px-4 py-2 text-sm font-extrabold ${
-                        pane === "summary" ? "bg-white text-slate-900" : "border border-white/20 bg-white/10 text-white/85"
-                      }`}
-                    >
-                      Agenda
-                    </button>
-                    {canEdit ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setPane("blocks")}
-                          className={`btn-tap rounded-full px-4 py-2 text-sm font-extrabold ${
-                            pane === "blocks" ? "bg-white text-slate-900" : "border border-white/20 bg-white/10 text-white/85"
-                          }`}
-                        >
-                          Bloqueos
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPane("schedule")}
-                          className={`btn-tap rounded-full px-4 py-2 text-sm font-extrabold ${
-                            pane === "schedule" ? "bg-white text-slate-900" : "border border-white/20 bg-white/10 text-white/85"
-                          }`}
-                        >
-                          Horarios
-                        </button>
-                      </>
-                    ) : null}
-                  </div>
-
-                  {/* Controles */}
-                  {pane === "summary" ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-2xl border border-white/15 bg-white/10 p-1">
-                        {([
-                          { key: "day" as const, label: "Día" },
-                          { key: "week" as const, label: "Semana" },
-                          { key: "month" as const, label: "Mes" },
-                        ] as const).map((opt) => (
-                          <button
-                            key={opt.key}
-                            type="button"
-                            onClick={() => changeSummaryView(opt.key)}
-                            className={`btn-tap rounded-xl px-3 py-2 text-xs font-extrabold ${
-                              summaryView === opt.key ? "bg-white text-slate-900" : "text-white/80 hover:bg-white/10"
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => moveSummaryView(-1)}
-                        className="btn-tap rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-extrabold text-white/85"
-                        title="Anterior"
-                      >
-                        ‹
-                      </button>
-                      <button
-                        type="button"
-                        onClick={goToday}
-                        className="btn-tap rounded-xl bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-900"
-                      >
-                        Hoy
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveSummaryView(1)}
-                        className="btn-tap rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-extrabold text-white/85"
-                        title="Siguiente"
-                      >
-                        ›
-                      </button>
-
-                      <label className="relative inline-flex cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-white/85">
-                        <Icon name="calendar" className="h-4 w-4" />
-                        <span className="sr-only">Elegir fecha</span>
-                        {summaryView === "month" ? (
-                          <input
-                            type="month"
-                            className="absolute inset-0 cursor-pointer opacity-0"
-                            value={selectedMonth.slice(0, 7)}
-                            onChange={(e) => setSelectedMonth(`${e.target.value}-01`)}
-                          />
-                        ) : (
-                          <input
-                            type="date"
-                            className="absolute inset-0 cursor-pointer opacity-0"
-                            value={selectedDay}
-                            onChange={(e) => {
-                              setSelectedDay(e.target.value);
-                              setSelectedMonth(startOfMonthYmd(e.target.value));
-                            }}
-                          />
-                        )}
-                      </label>
-                    </div>
-                  ) : pane === "blocks" ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedMonth((current) => shiftMonthYmd(current, -1))}
-                        className="btn-tap rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-extrabold text-white/85"
-                      >
-                        ‹
-                      </button>
-                      <button
-                        type="button"
-                        onClick={goToday}
-                        className="btn-tap rounded-xl bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-900"
-                      >
-                        Este mes
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedMonth((current) => shiftMonthYmd(current, 1))}
-                        className="btn-tap rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-extrabold text-white/85"
-                      >
-                        ›
-                      </button>
-                      <input
-                        type="month"
-                        className="rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-extrabold text-white/85"
-                        value={selectedMonth.slice(0, 7)}
-                        onChange={(e) => setSelectedMonth(`${e.target.value}-01`)}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              </div>
+          <SectionHeader title="Marcar ausencia o bloqueo" />
+          <p className="mt-2 text-[16px] text-slate-500">Marca ausencias para quitar esos huecos.</p>
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label="Persona">
+              <select className={inputCls} value={blockTech} onChange={(e) => setBlockTech(e.target.value)}>
+                {techOptions.length === 0 && <option value="">Sin usuarios</option>}
+                {techOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Tipo">
+              <select className={inputCls} value={blockType} onChange={(e) => setBlockType(e.target.value as "VACATION" | "INTERNAL")}>
+                <option value="VACATION">{timeBlockFormLabel("VACATION")}</option>
+                <option value="INTERNAL">{timeBlockFormLabel("INTERNAL")}</option>
+              </select>
+            </Field>
+            <Field label="Desde">
+              <input type="datetime-local" className={inputCls} value={blockStart} onChange={(e) => setBlockStart(e.target.value)} />
+            </Field>
+            <Field label="Hasta">
+              <input type="datetime-local" className={inputCls} value={blockEnd} onChange={(e) => setBlockEnd(e.target.value)} />
+            </Field>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <Field label="Nota">
+                <input className={inputCls} placeholder="Explica brevemente este bloqueo" value={blockNote} onChange={(e) => setBlockNote(e.target.value)} />
+              </Field>
+            </div>
+            <div className="flex items-end sm:col-span-2 lg:col-span-1">
+              <Button full onClick={() => void createBlock()} disabled={savingBlock}>
+                {savingBlock ? "Guardando..." : "Guardar ausencia"}
+              </Button>
             </div>
           </div>
 
-          {/* ── KPI STRIP ── */}
-          <div className="mx-auto w-full max-w-6xl px-4 pt-4">
-            <div className="grid grid-cols-3 gap-3">
-              <button
-                onClick={() => { setPane("summary"); setSummaryView("week"); }}
-                className={`btn-tap rounded-2xl p-4 text-left text-white transition-opacity ${pane === "summary" ? "bg-[#0b2a4a]" : "bg-[#0b2a4a]/70"}`}
-              >
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-70">Citas</p>
-                <p className="mt-1 text-5xl font-black leading-none">{totals.appointments}</p>
-                <p className="mt-1 text-xs font-semibold opacity-75">Este periodo</p>
-              </button>
-              <button
-                onClick={() => { setPane("blocks"); }}
-                className="btn-tap rounded-2xl bg-rose-600 p-4 text-left text-white"
-              >
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-70">Vacaciones</p>
-                <p className="mt-1 text-5xl font-black leading-none">{totals.vacations}</p>
-                <p className="mt-1 text-xs font-semibold opacity-75">Activas</p>
-              </button>
-              <button
-                onClick={() => { setPane("blocks"); }}
-                className="btn-tap rounded-2xl bg-amber-500 p-4 text-left text-white"
-              >
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-70">Bloqueos</p>
-                <p className="mt-1 text-5xl font-black leading-none">{totals.internal}</p>
-                <p className="mt-1 text-xs font-semibold opacity-75">Internos</p>
-              </button>
-            </div>
-          </div>
+          <SectionHeader title="Bloqueos del mes" right="Vacaciones e internos" />
 
-          {/* ── CONTENIDO ── */}
-          <div className="mx-auto w-full max-w-6xl px-4 pt-4">
-            {pending.length > 0 && (
-              <section className="space-y-2">
-                {pending.map((item) => {
-                  const secs = Math.max(0, Math.ceil((item.executeAt - nowTs) / 1000));
-                  return (
-                    <article key={item.id} className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-extrabold text-amber-900">{item.label} en {secs}s</p>
-                        <button onClick={() => undoAction(item.id)} className="btn-tap rounded-xl bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-900">
-                          Deshacer
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </section>
-            )}
-
-          {canEdit && pane === "blocks" && (
-            <section className="mt-4 space-y-4">
-              <article className="surface-content p-4">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-extrabold text-slate-900">Marcar ausencia o bloqueo</h2>
-                <InfoHint text="Marca ausencias para quitar esos huecos." />
-              </div>
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                <select className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={blockTech} onChange={(e) => setBlockTech(e.target.value)}>
-                  {techOptions.length === 0 && <option value="">Sin usuarios</option>}
-                  {techOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-                <select className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={blockType} onChange={(e) => setBlockType(e.target.value as "VACATION" | "INTERNAL") }>
-                  <option value="VACATION">{timeBlockFormLabel("VACATION")}</option>
-                  <option value="INTERNAL">{timeBlockFormLabel("INTERNAL")}</option>
-                </select>
-                <input type="datetime-local" className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={blockStart} onChange={(e) => setBlockStart(e.target.value)} />
-                <input type="datetime-local" className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={blockEnd} onChange={(e) => setBlockEnd(e.target.value)} />
-                <input className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold xl:col-span-2" placeholder="Explica brevemente este bloqueo" value={blockNote} onChange={(e) => setBlockNote(e.target.value)} />
-                <button onClick={() => void createBlock()} disabled={savingBlock} className="cta-primary px-4 py-4 text-sm disabled:opacity-50 xl:col-span-1">
-                  {savingBlock ? "Guardando..." : "Guardar ausencia"}
-                </button>
-              </div>
-              </article>
-
-              <article className="surface-content overflow-hidden p-0">
-                <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-slate-500">Bloqueos del mes</p>
-                      <p className="mt-1 text-sm font-semibold text-slate-700">Vacaciones e internos.</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
-                  {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((day) => (
-                    <div key={day} className="border-r border-slate-200 px-3 py-3 text-center text-xs font-extrabold uppercase tracking-wide text-slate-500 last:border-r-0">
-                      {day}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-7">
-                  {monthGrid.map((cell) => (
-                    <div
-                      key={cell.ymd}
-                      className={`min-h-[156px] border-b border-r border-slate-200 p-3 ${cell.inMonth ? "bg-white" : "bg-slate-50"} ${cell.isToday ? "ring-2 ring-inset ring-blue-500" : ""}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className={`text-sm font-extrabold ${cell.inMonth ? "text-slate-900" : "text-slate-400"}`}>{cell.day}</p>
-                        {cell.blocks.length > 0 ? (
-                          <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-extrabold text-slate-600">
-                            {cell.blocks.length}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="mt-3 space-y-2">
-                        {cell.blocks.length === 0 ? (
-                          <p className="text-[11px] font-semibold text-slate-400">{cell.inMonth ? "Sin bloqueos" : " "}</p>
-                        ) : (
-                          cell.blocks.slice(0, 4).map((block) => (
-                            <div key={`${cell.ymd}-${block.id}`} className="rounded-2xl border px-2 py-2" style={getBlockSurfaceStyle(block.type, block.color)}>
-                              <div className="flex items-start justify-between gap-2">
-                                <p className="truncate text-[11px] font-extrabold">{block.techName}</p>
-                                <span className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${getBlockTypeBadgeClass(block.type)}`}>
-                                  {getBlockTypeLabel(block.type)}
-                                </span>
-                              </div>
-                              <p className="mt-1 text-[10px] font-semibold">{block.timeLabel}</p>
-                            </div>
-                          ))
-                        )}
-                        {cell.blocks.length > 4 ? (
-                          <p className="text-[11px] font-extrabold text-slate-500">+{cell.blocks.length - 4} más</p>
-                        ) : null}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </article>
-            </section>
-          )}
-
-          {canEdit && pane === "schedule" && (
-            <section id="horario-semanal" className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <article className="surface-content p-4">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-extrabold text-slate-900">Horario por persona</h2>
-                  <InfoHint text="El horario es por persona, no por rol." />
-                </div>
-                <div className="mt-4 space-y-3">
-                  <select className="w-full rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={blockTech} onChange={(e) => setBlockTech(e.target.value)}>
-                    {techOptions.length === 0 && <option value="">Sin usuarios</option>}
-                    {techOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </select>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <select className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={ruleDay} onChange={(e) => setRuleDay(Number(e.target.value))}>
-                      {dayLabel.map((d, idx) => <option key={idx} value={idx}>{d}</option>)}
-                    </select>
-                    <input type="time" className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={ruleStart} onChange={(e) => setRuleStart(e.target.value)} />
-                    <input type="time" className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={ruleEnd} onChange={(e) => setRuleEnd(e.target.value)} />
-                  </div>
-                  <button onClick={() => void createRule()} className="cta-primary w-full p-4 text-sm">Guardar este tramo</button>
-                </div>
-              </article>
-
-              <article className="surface-content p-4">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-extrabold text-slate-900">Aplicar horario rápido L-V</h2>
-                  <InfoHint text="Mismo horario para lunes a viernes en un paso." />
-                </div>
-                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <input type="time" className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={weekStart} onChange={(e) => setWeekStart(e.target.value)} />
-                  <input type="time" className="rounded-2xl border-2 border-slate-200 p-4 text-sm font-semibold" value={weekEnd} onChange={(e) => setWeekEnd(e.target.value)} />
-                </div>
-                <label className="mt-3 flex items-center gap-2 text-sm font-semibold text-slate-700">
-                  <input type="checkbox" checked={replaceWeekRules} onChange={(e) => setReplaceWeekRules(e.target.checked)} />
-                  Reemplazar tramos actuales de lunes a viernes
-                </label>
-                <button onClick={() => void applyWeekTemplate()} disabled={savingWeekRules} className="mt-3 cta-primary w-full p-4 text-sm disabled:opacity-50">
-                  {savingWeekRules ? "Aplicando..." : "Guardar horario de la semana"}
-                </button>
-
-                <div className="mt-4 border-t-2 border-slate-100 pt-4">
-                  <h3 className="text-sm font-extrabold text-slate-900">Horario guardado</h3>
-                  <div className="mt-3 space-y-2">
-                    {rules.length === 0 && <p className="text-sm font-semibold text-slate-500">Todavía no hay horario guardado.</p>}
-                    {rules.map((r) => (
-                      <div key={r.id} className="rounded-2xl border-2 border-slate-200 p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-sm font-extrabold text-slate-900">{dayLabel[r.dayOfWeek]} · {r.startTime} - {r.endTime}</p>
-                          {r.weekPattern !== "ALL" ? (
-                            <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-extrabold text-slate-700">
-                              Semana {r.weekPattern}
-                            </span>
-                          ) : null}
+          {/* Móvil: solo los días con algo */}
+          <div className="md:hidden">
+            {monthDaysWithBlocks.length === 0 ? (
+              <Empty>Sin bloqueos este mes.</Empty>
+            ) : (
+              monthDaysWithBlocks.map((cell) => (
+                <div key={cell.ymd} className="border-b border-slate-200 py-4">
+                  <p className="mb-2 flex items-center gap-2 text-[17px] font-extrabold text-[#0f2a44]">
+                    {capFirst(formatShortDayTitle(cell.ymd))}
+                    {cell.isToday ? <span className="rounded-md bg-[#0f2a44] px-2 py-0.5 text-[13px] font-bold text-white">Hoy</span> : null}
+                  </p>
+                  <div className="space-y-2">
+                    {cell.blocks.map((block) => (
+                      <div key={`${cell.ymd}-${block.id}`} className="rounded-lg px-3 py-2.5" style={getBlockSurfaceStyle(block.type, block.color)}>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="truncate text-[17px] font-extrabold">{block.techName}</p>
+                          <span className={`rounded-md px-2 py-0.5 text-[13px] font-semibold ${getBlockTypeBadgeClass(block.type)}`}>{getBlockTypeLabel(block.type)}</span>
                         </div>
-                        <button onClick={() => void removeRule(r.id)} className="mt-2 rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-xs font-extrabold text-slate-800">
-                          Eliminar tramo
-                        </button>
+                        <p className="mt-0.5 text-[15px] tabular-nums text-slate-600">{block.timeLabel}</p>
+                        {block.note ? <p className="mt-0.5 line-clamp-1 text-[15px] text-slate-600">{block.note}</p> : null}
                       </div>
                     ))}
                   </div>
                 </div>
-              </article>
-            </section>
-          )}
-
-          {canEdit && pane === "schedule" && (
-            <section className="mt-4">
-              <article className="surface-content p-4">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-extrabold text-slate-900">Horarios alternos (Semana A/B)</h2>
-                  <InfoHint text="Crea los turnos en dos semanas y la app alterna automáticamente." />
-                </div>
-                {currentWeek && (
-                  <div className="mt-2 flex items-center gap-3 rounded-xl border-2 border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-black text-white ${currentWeek.week === 'A' ? 'bg-blue-600' : 'bg-violet-600'}`}>
-                      {currentWeek.week}
-                    </span>
-                    <span className="text-sm font-extrabold text-slate-700">
-                      Esta semana es <span className={currentWeek.week === 'A' ? 'text-blue-700' : 'text-violet-700'}>Semana {currentWeek.week}</span>
-                      <span className="ml-1 text-xs font-semibold text-slate-400">(ISO {currentWeek.isoWeek})</span>
-                    </span>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        className="btn-tap ml-auto shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-extrabold text-slate-600"
-                        onClick={async () => {
-                          const result = await flipWeekPattern();
-                          setCurrentWeek(result);
-                        }}
-                      >
-                        Cambiar a {currentWeek.week === 'A' ? 'B' : 'A'}
-                      </button>
-                    )}
-                  </div>
-                )}
-                <p className="mt-2 text-sm font-semibold text-slate-600">
-                  Carga de una vez los horarios que me has pasado (incluye crear a Josete si no existe).
-                </p>
-                <button
-                  onClick={() => void applyMaluRotation()}
-                  disabled={applyingRotation}
-                  className="mt-3 cta-primary w-full p-4 text-sm disabled:opacity-50"
-                >
-                  {applyingRotation ? "Aplicando..." : "Cargar horarios alternos ahora"}
-                </button>
-              </article>
-            </section>
-          )}
-
-          {error ? <section className="mx-auto mt-4 w-full max-w-6xl rounded-2xl border-2 border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</section> : null}
-
-          {pane === "summary" && (
-            <section className="mt-4">
-              {loading ? (
-                <article className="surface-history p-4 text-sm font-semibold text-slate-600">Cargando agenda...</article>
-              ) : items.length === 0 ? (
-                <article className="surface-history p-4 text-sm font-semibold text-slate-600">
-                  No hay nada previsto o no hay personas activas.
-                </article>
-              ) : (
-                <div className="space-y-4">
-                  <article className="surface-content overflow-visible p-0">
-                    {summaryView === "day" ? (
-                      <div className="overflow-x-auto">
-                        <div className="min-w-[920px]">
-                          <div
-                            className="grid border-b border-slate-200"
-                            style={{ gridTemplateColumns: `88px repeat(${summaryRows.length}, minmax(180px, 1fr))` }}
-                          >
-                            <div className="border-r border-slate-200 bg-white px-3 py-4">
-                              <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-slate-500">Hora</p>
-                            </div>
-                            {summaryRows.map((tech) => (
-                              <div key={`${tech.technicianId}-header`} className="border-r border-slate-200 px-4 py-4 last:border-r-0" style={{ backgroundColor: tech.color.soft }}>
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <p className="truncate text-sm font-extrabold" style={{ color: tech.color.text }}>{tech.name}</p>
-                                    <p className="mt-1 text-[11px] font-semibold text-slate-600">{tech.blocks.length} bloque(s)</p>
-                                  </div>
-                                  <span className="h-3 w-3 rounded-full" style={{ backgroundColor: tech.color.solid }} />
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-
-                          <div
-                            className="grid"
-                            style={{ gridTemplateColumns: `88px repeat(${summaryRows.length}, minmax(180px, 1fr))` }}
-                          >
-                            <div className="border-r border-slate-200 bg-slate-50">
-                              {dayGrid.map((slot) => (
-                                <div
-                                  key={`time-${slot.index}`}
-                                  className={`px-2 text-[11px] font-bold text-slate-500 ${slot.isHour ? "bg-slate-100 text-slate-700" : ""}`}
-                                  style={{ height: `${DAY_ROW_HEIGHT}px`, lineHeight: `${DAY_ROW_HEIGHT}px` }}
-                                >
-                                  {slot.label}
-                                </div>
-                              ))}
-                            </div>
-
-                            {summaryRows.map((tech) => (
-                              <div key={`${tech.technicianId}-column`} className="relative border-r border-slate-200 last:border-r-0" style={{ height: `${DAY_GRID_HEIGHT}px` }}>
-                                <div className="absolute inset-0">
-                                  {dayGrid.map((slot) => (
-                                    <div
-                                      key={`${tech.technicianId}-grid-${slot.index}`}
-                                      className={`border-b ${slot.isHour ? "border-slate-300" : "border-slate-100"}`}
-                                      style={{ height: `${DAY_ROW_HEIGHT}px` }}
-                                    />
-                                  ))}
-                                </div>
-                                {tech.blocks.map((block) => {
-                                  const showNote = block.height >= 84;
-                                  const hoverEvent: UiSummaryEvent = {
-                                    ...block,
-                                    technicianId: tech.technicianId,
-                                    techName: tech.name,
-                                    color: tech.color,
-                                    dateKey: dateKeyFromIso(block.startAt),
-                                    title: getBlockTitle(block),
-                                    timeLabel: block.timeLabel,
-                                  };
-
-                                  return (
-                                    <button
-                                      type="button"
-                                      key={block.id}
-                                      className="group absolute left-2 right-2 overflow-visible rounded-2xl border px-2 py-2 shadow-sm"
-                                      style={{
-                                        top: `${block.top}px`,
-                                        height: `${block.height}px`,
-                                        ...getBlockSurfaceStyle(block.type, tech.color),
-                                      }}
-                                      onClick={() => setActiveEvent(hoverEvent)}
-                                    >
-                                      <div className="flex h-full flex-col overflow-hidden">
-                                        <div className="flex items-start justify-between gap-2">
-                                          <p className="text-[10px] font-extrabold uppercase tracking-wide">{getBlockTypeLabel(block.type)}</p>
-                                          <span className={`rounded-full px-1.5 py-0.5 text-[8px] font-extrabold uppercase ${getBlockTypeBadgeClass(block.type)}`}>
-                                            {tech.name}
-                                          </span>
-                                        </div>
-                                        <p className="mt-1 text-[11px] font-extrabold sm:text-xs">{block.timeLabel}</p>
-                                        {showNote ? (
-                                          <p className="mt-1 line-clamp-1 text-[10px] font-extrabold sm:text-[11px]">{getBlockTitle(block)}</p>
-                                        ) : null}
-                                        {showNote && block.appointment?.workType ? (
-                                          <p className="mt-0.5 line-clamp-1 text-[10px] font-semibold opacity-70">{block.appointment.workType}</p>
-                                        ) : null}
-                                      </div>
-                                      {renderHoverCard(hoverEvent)}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    ) : summaryView === "week" ? (
-                      <div className="overflow-x-auto">
-                        <div className="min-w-[1020px]">
-                          <div
-                            className="grid border-b border-slate-200"
-                            style={{ gridTemplateColumns: `88px repeat(7, minmax(130px, 1fr))` }}
-                          >
-                            <div className="border-r border-slate-200 bg-white px-3 py-3">
-                              <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-slate-500">Hora</p>
-                            </div>
-                            {weekGrid.map((day) => (
-                              <div key={`${day.ymd}-header`} className="border-r border-slate-200 px-3 py-3 last:border-r-0">
-                                <p className="text-sm font-black capitalize text-slate-900">{day.label}</p>
-                                <p className="mt-0.5 text-[11px] font-bold text-slate-500">{day.events.length} evento(s)</p>
-                                {day.isToday ? <span className="mt-1 inline-flex rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white">Hoy</span> : null}
-                              </div>
-                            ))}
-                          </div>
-
-                          {weekHours.map((hour, index) => (
-                            <div
-                              key={hour}
-                              className="grid border-b border-slate-100"
-                              style={{ gridTemplateColumns: `88px repeat(7, minmax(130px, 1fr))` }}
-                            >
-                              <div className={`border-r border-slate-200 px-2 py-3 text-[11px] font-extrabold ${index % 2 === 0 ? "bg-slate-50 text-slate-700" : "bg-white text-slate-500"}`}>
-                                {hour}
-                              </div>
-                              {weekGrid.map((day) => {
-                                const key = `${day.ymd}-${hour}`;
-                                const events = weekEventsByHour.get(key) ?? [];
-                                return (
-                                  <div key={key} className={`border-r border-slate-200 p-2 last:border-r-0 ${day.isToday ? "bg-blue-50/40" : "bg-white"}`}>
-                                    <div className="space-y-1.5">
-                                      {events.length === 0 ? (
-                                        <div className="min-h-[22px]" />
-                                      ) : (
-                                        events.map((event) => renderSummaryChip(event, true))
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
-                          {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((day) => (
-                            <div key={day} className="border-r border-slate-200 px-3 py-3 text-center text-xs font-extrabold uppercase tracking-wide text-slate-500 last:border-r-0">
-                              {day}
-                            </div>
-                          ))}
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-7">
-                          {summaryMonthGrid.map((cell) => (
-                            <div
-                              key={cell.ymd}
-                              className={`min-h-[150px] border-b border-r border-slate-200 p-3 ${cell.inMonth ? "bg-white" : "bg-slate-50"} ${cell.isToday ? "ring-2 ring-inset ring-blue-500" : ""}`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <p className={`text-sm font-extrabold ${cell.inMonth ? "text-slate-900" : "text-slate-400"}`}>{cell.day}</p>
-                                {cell.events.length > 0 ? (
-                                  <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-extrabold text-slate-600">{cell.events.length}</span>
-                                ) : null}
-                              </div>
-                              <div className="mt-3 space-y-2">
-                                {cell.events.length === 0 ? (
-                                  <p className="text-[11px] font-semibold text-slate-400">{cell.inMonth ? "Sin actividad" : " "}</p>
-                                ) : (
-                                  cell.events.slice(0, 3).map((event) => renderSummaryChip(event, true))
-                                )}
-                                {cell.events.length > 3 ? (
-                                  <p className="text-[11px] font-extrabold text-slate-500">+{cell.events.length - 3} más</p>
-                                ) : null}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </article>
-                </div>
-              )}
-            </section>
-          )}
+              ))
+            )}
           </div>
 
-          {/* ── MODAL EVENTO ── */}
-          {activeEvent ? (
-            <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/60 p-3 sm:items-center">
-              <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-slate-500">
-                      {getBlockTypeLabel(activeEvent.type)}
-                    </p>
-                    <p className="mt-1 text-base font-black text-slate-900">{activeEvent.title}</p>
-                    <p className="mt-1 text-sm font-semibold text-slate-600">{activeEvent.timeLabel}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveEvent(null)}
-                    className="btn-tap rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-extrabold text-slate-700"
-                  >
-                    Cerrar
-                  </button>
-                </div>
-
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-700">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activeEvent.color.solid }} />
-                    {activeEvent.techName}
-                  </span>
-                  <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${getBlockTypeBadgeClass(activeEvent.type)}`}>
-                    {getBlockTypeLabel(activeEvent.type)}
-                  </span>
-                </div>
-
-                <div className="mt-3 space-y-1 text-sm font-semibold text-slate-700">
-                  {activeEvent.appointment?.clientName ? <p><span className="font-extrabold text-slate-900">Cliente:</span> {activeEvent.appointment.clientName}</p> : null}
-                  {activeEvent.appointment?.clientPhone ? <p><span className="font-extrabold text-slate-900">Teléfono:</span> {activeEvent.appointment.clientPhone}</p> : null}
-                  {activeEvent.appointment?.vehiclePlate ? <p><span className="font-extrabold text-slate-900">Matrícula:</span> {activeEvent.appointment.vehiclePlate}</p> : null}
-                  {activeEvent.appointment?.workType ? <p><span className="font-extrabold text-slate-900">Trabajo:</span> {activeEvent.appointment.workType}</p> : null}
-                  <p><span className="font-extrabold text-slate-900">Detalle:</span> {activeEvent.note || activeEvent.appointment?.notes || "Sin detalle añadido"}</p>
-                  {activeEvent.sourceId ? <p><span className="font-extrabold text-slate-900">Referencia:</span> #{activeEvent.sourceId}</p> : null}
-                </div>
-
-                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {activeEvent.type === "APPOINTMENT" && activeEvent.sourceId ? (
-                    <Link href={`/citas/${activeEvent.sourceId}`} className="btn-tap rounded-2xl bg-slate-900 px-4 py-3 text-center text-sm font-extrabold text-white">
-                      Abrir cita
-                    </Link>
-                  ) : (
-                    <div />
-                  )}
-                  {activeEvent.type === "APPOINTMENT" && activeEvent.sourceId && canCancelAppointments ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const id = activeEvent.sourceId!;
-                        setActiveEvent(null);
-                        void cancelAppt(id);
-                      }}
-                      className="btn-tap rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-extrabold text-rose-700"
-                    >
-                      Cancelar cita
-                    </button>
-                  ) : null}
-                  {activeEvent.type !== "APPOINTMENT" && canEdit ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const techId = activeEvent.technicianId;
-                        const blockId = activeEvent.id;
-                        setActiveEvent(null);
-                        void removeBlock(techId, blockId);
-                      }}
-                      className="btn-tap rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-extrabold text-slate-800"
-                    >
-                      Quitar bloqueo
-                    </button>
-                  ) : null}
-                </div>
-              </div>
+          {/* Ordenador: mes completo */}
+          <div className="mt-4 hidden overflow-hidden rounded-xl border border-slate-200 md:block">
+            <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
+              {WEEKDAYS_SHORT.map((day) => (
+                <div key={day} className="px-3 py-2.5 text-center text-[14px] font-semibold text-slate-600">{day}</div>
+              ))}
             </div>
-          ) : null}
+            <div className="grid grid-cols-7">
+              {monthGrid.map((cell) => (
+                <div key={cell.ymd} className={`min-h-[140px] border-b border-r border-slate-200 p-2 [&:nth-child(7n)]:border-r-0 ${cell.inMonth ? "bg-white" : "bg-slate-50/70"}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`flex h-8 w-8 items-center justify-center rounded-full text-[16px] font-bold ${cell.isToday ? "bg-[#0f2a44] text-white" : cell.inMonth ? "text-[#0f2a44]" : "text-slate-400"}`}>{cell.day}</span>
+                    {cell.blocks.length > 0 ? <span className="text-[13px] font-semibold text-slate-500">{cell.blocks.length}</span> : null}
+                  </div>
+                  <div className="mt-1.5 space-y-1.5">
+                    {cell.blocks.length === 0 ? (
+                      <p className="text-[13px] text-slate-400">{cell.inMonth ? "Sin bloqueos" : " "}</p>
+                    ) : (
+                      cell.blocks.slice(0, 4).map((block) => (
+                        <div key={`${cell.ymd}-${block.id}`} className="rounded-md px-2 py-1.5" style={getBlockSurfaceStyle(block.type, block.color)}>
+                          <p className="truncate text-[13px] font-extrabold">{block.techName}</p>
+                          <p className="truncate text-[12px] text-slate-600">{getBlockTypeLabel(block.type)} · {block.timeLabel}</p>
+                        </div>
+                      ))
+                    )}
+                    {cell.blocks.length > 4 ? <p className="text-[13px] font-semibold text-slate-500">+{cell.blocks.length - 4} más</p> : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </>
       )}
 
-      {/* ── MODAL: CANCELAR CITA ── */}
-      {cancelModal && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-4 sm:items-center">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
-            <p className="text-base font-extrabold text-slate-900">Cancelar cita</p>
-            <p className="mt-1 text-sm font-semibold text-slate-600">Indica el motivo de la cancelación.</p>
-            <textarea
-              className="mt-4 w-full rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-base font-semibold outline-none focus:border-rose-400 focus:bg-white"
-              placeholder="Motivo de cancelación…"
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              rows={3}
-              autoFocus
-            />
-            <div className="mt-4 flex gap-3">
-              <button
-                className="btn-tap flex-1 rounded-2xl border-2 border-slate-200 bg-slate-50 py-3.5 text-sm font-extrabold text-slate-700"
-                onClick={() => setCancelModal(null)}
-              >
-                Volver
-              </button>
-              <button
-                className="btn-tap flex-1 rounded-2xl bg-rose-600 py-3.5 text-sm font-extrabold text-white"
-                onClick={confirmCancel}
-              >
-                Cancelar cita
-              </button>
+      {/* ── HORARIOS ── */}
+      {canEdit && pane === "schedule" && (
+        <>
+          <section id="horario-semanal" className="grid grid-cols-1 gap-x-10 lg:grid-cols-2">
+            <div>
+              <SectionHeader title="Horario por persona" />
+              <p className="mt-2 text-[16px] text-slate-500">El horario es por persona, no por rol.</p>
+              <div className="mt-4 space-y-4">
+                <Field label="Persona">
+                  <select className={inputCls} value={blockTech} onChange={(e) => setBlockTech(e.target.value)}>
+                    {techOptions.length === 0 && <option value="">Sin usuarios</option>}
+                    {techOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </Field>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <Field label="Día">
+                    <select className={inputCls} value={ruleDay} onChange={(e) => setRuleDay(Number(e.target.value))}>
+                      {dayLabel.map((d, idx) => <option key={idx} value={idx}>{d}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Desde">
+                    <input type="time" className={inputCls} value={ruleStart} onChange={(e) => setRuleStart(e.target.value)} />
+                  </Field>
+                  <Field label="Hasta">
+                    <input type="time" className={inputCls} value={ruleEnd} onChange={(e) => setRuleEnd(e.target.value)} />
+                  </Field>
+                </div>
+                <Button full onClick={() => void createRule()}>Guardar este tramo</Button>
+              </div>
             </div>
-          </div>
+
+            <div>
+              <SectionHeader title="Horario rápido L-V" />
+              <p className="mt-2 text-[16px] text-slate-500">Mismo horario para lunes a viernes en un paso.</p>
+              <div className="mt-4 grid grid-cols-2 gap-4">
+                <Field label="Entrada">
+                  <input type="time" className={inputCls} value={weekStart} onChange={(e) => setWeekStart(e.target.value)} />
+                </Field>
+                <Field label="Salida">
+                  <input type="time" className={inputCls} value={weekEnd} onChange={(e) => setWeekEnd(e.target.value)} />
+                </Field>
+              </div>
+              <label className="mt-4 flex items-center gap-3 text-[17px] text-slate-700">
+                <input type="checkbox" className="h-5 w-5 accent-[#0f2a44]" checked={replaceWeekRules} onChange={(e) => setReplaceWeekRules(e.target.checked)} />
+                Reemplazar tramos actuales de lunes a viernes
+              </label>
+              <Button full kind="outline" className="mt-4" onClick={() => void applyWeekTemplate()} disabled={savingWeekRules}>
+                {savingWeekRules ? "Aplicando..." : "Guardar horario de la semana"}
+              </Button>
+
+              <h3 className="mt-7 text-[19px] font-extrabold text-[#0f2a44]">Horario guardado</h3>
+              <div className="mt-1">
+                {rules.length === 0 && <p className="py-3 text-[17px] text-slate-500">Todavía no hay horario guardado.</p>}
+                {rules.map((r) => (
+                  <div key={r.id} className="flex items-center gap-3 border-b border-slate-200 py-3">
+                    <p className="min-w-0 flex-1 text-[18px] font-bold text-[#0f2a44]">
+                      {dayLabel[r.dayOfWeek]} <span className="font-normal tabular-nums text-slate-600">· {r.startTime} - {r.endTime}</span>
+                    </p>
+                    {r.weekPattern !== "ALL" ? (
+                      <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[14px] font-semibold text-[#0f2a44]">Semana {r.weekPattern}</span>
+                    ) : null}
+                    <Button kind="danger" size="sm" className="shrink-0" onClick={() => void removeRule(r.id)} aria-label="Eliminar tramo">
+                      <I name="trash" className="h-5 w-5" />
+                      <span className="hidden sm:inline">Eliminar tramo</span>
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <SectionHeader title="Horarios alternos (Semana A/B)" />
+          <p className="mt-2 text-[16px] text-slate-500">Crea los turnos en dos semanas y la app alterna automáticamente.</p>
+          {currentWeek && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-4 py-3">
+              <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[18px] font-extrabold ${currentWeek.week === 'A' ? 'bg-[#0f2a44] text-white' : 'bg-violet-100 text-violet-700'}`}>
+                {currentWeek.week}
+              </span>
+              <span className="text-[17px] text-slate-700">
+                Esta semana es <b className="text-[#0f2a44]">Semana {currentWeek.week}</b>
+                <span className="ml-1 text-[14px] text-slate-400">(ISO {currentWeek.isoWeek})</span>
+              </span>
+              {canEdit && (
+                <Button
+                  kind="outline"
+                  size="sm"
+                  className="ml-auto"
+                  onClick={async () => {
+                    const result = await flipWeekPattern();
+                    setCurrentWeek(result);
+                  }}
+                >
+                  Cambiar a {currentWeek.week === 'A' ? 'B' : 'A'}
+                </Button>
+              )}
+            </div>
+          )}
+          <p className="mt-3 text-[16px] text-slate-600">
+            Carga de una vez los horarios que me has pasado (incluye crear a Josete si no existe).
+          </p>
+          <Button kind="outline" className="mt-3 w-full lg:w-auto" onClick={() => void applyMaluRotation()} disabled={applyingRotation}>
+            {applyingRotation ? "Aplicando..." : "Cargar horarios alternos ahora"}
+          </Button>
+        </>
+      )}
+
+      {/* ── AGENDA ── */}
+      {pane === "summary" && (
+        <div className="mt-5">
+          {loading ? (
+            <Empty>Cargando agenda...</Empty>
+          ) : items.length === 0 ? (
+            <Empty>No hay nada previsto o no hay personas activas.</Empty>
+          ) : summaryView === "day" ? (
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <div style={{ minWidth: `${64 + summaryRows.length * 180}px` }}>
+                <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `64px repeat(${summaryRows.length}, minmax(180px, 1fr))` }}>
+                  <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-3 text-[13px] font-semibold text-slate-500">Hora</div>
+                  {summaryRows.map((tech) => (
+                    <div key={`${tech.technicianId}-header`} className="border-r border-slate-200 px-3 py-3 last:border-r-0">
+                      <div className="flex items-center gap-2">
+                        <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: tech.color.solid }} />
+                        <p className="truncate text-[17px] font-extrabold text-[#0f2a44]">{tech.name}</p>
+                      </div>
+                      <p className="mt-0.5 text-[14px] text-slate-500">{tech.blocks.length} bloque(s)</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid" style={{ gridTemplateColumns: `64px repeat(${summaryRows.length}, minmax(180px, 1fr))` }}>
+                  <div className="sticky left-0 z-20 border-r border-slate-200 bg-white">
+                    {dayGrid.map((slot) => (
+                      <div
+                        key={`time-${slot.index}`}
+                        className={`px-2 tabular-nums ${slot.isHour ? "text-[14px] font-bold text-[#0f2a44]" : "text-[12px] text-slate-400"}`}
+                        style={{ height: `${DAY_ROW_HEIGHT}px`, lineHeight: `${DAY_ROW_HEIGHT}px` }}
+                      >
+                        {slot.isHour || slot.label.endsWith(":30") ? slot.label : ""}
+                      </div>
+                    ))}
+                  </div>
+
+                  {summaryRows.map((tech) => (
+                    <div key={`${tech.technicianId}-column`} className="relative border-r border-slate-200 last:border-r-0" style={{ height: `${DAY_GRID_HEIGHT}px` }}>
+                      <div className="absolute inset-0">
+                        {dayGrid.map((slot) => (
+                          <div
+                            key={`${tech.technicianId}-grid-${slot.index}`}
+                            className={`border-t ${slot.isHour ? "border-slate-200" : slot.label.endsWith(":30") ? "border-dashed border-slate-100" : "border-transparent"}`}
+                            style={{ height: `${DAY_ROW_HEIGHT}px` }}
+                          />
+                        ))}
+                      </div>
+                      {tech.blocks.map((block) => {
+                        const hoverEvent: UiSummaryEvent = {
+                          ...block,
+                          technicianId: tech.technicianId,
+                          techName: tech.name,
+                          color: tech.color,
+                          dateKey: dateKeyFromIso(block.startAt),
+                          title: getBlockTitle(block),
+                          timeLabel: block.timeLabel,
+                        };
+
+                        return (
+                          <button
+                            type="button"
+                            key={block.id}
+                            className="group absolute left-1.5 right-1.5 overflow-visible rounded-lg px-2 py-1 text-left"
+                            style={{
+                              top: `${block.top}px`,
+                              height: `${block.height}px`,
+                              ...getBlockSurfaceStyle(block.type, tech.color),
+                            }}
+                            onClick={() => setActiveEvent(hoverEvent)}
+                          >
+                            <div className="flex h-full flex-col overflow-hidden">
+                              <p className="text-[13px] font-bold leading-tight tabular-nums">{block.timeLabel}</p>
+                              {block.height >= 36 ? (
+                                <p className="mt-0.5 line-clamp-1 text-[15px] font-extrabold leading-tight">{getBlockTitle(block)}</p>
+                              ) : null}
+                              {block.height >= 72 ? (
+                                <p className="mt-0.5 line-clamp-1 text-[13px] text-slate-600">
+                                  {block.appointment?.workType || getBlockTypeLabel(block.type)}
+                                </p>
+                              ) : null}
+                            </div>
+                            {renderHoverCard(hoverEvent)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : summaryView === "week" ? (
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <div className="min-w-[980px]">
+                <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `64px repeat(7, minmax(130px, 1fr))` }}>
+                  <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-3 text-[13px] font-semibold text-slate-500">Hora</div>
+                  {weekGrid.map((day) => (
+                    <div key={`${day.ymd}-header`} className={`border-r border-slate-200 px-3 py-2.5 last:border-r-0 ${day.isToday ? "bg-[#0f2a44] text-white" : "text-[#0f2a44]"}`}>
+                      <p className="text-[16px] font-extrabold">{capFirst(day.label)}</p>
+                      <p className={`text-[13px] ${day.isToday ? "text-white/80" : "text-slate-500"}`}>
+                        {day.isToday ? "Hoy · " : ""}{day.events.length} evento(s)
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {weekHours.map((hour) => (
+                  <div key={hour} className="grid border-b border-slate-100 last:border-b-0" style={{ gridTemplateColumns: `64px repeat(7, minmax(130px, 1fr))` }}>
+                    <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-2 text-[14px] font-bold tabular-nums text-[#0f2a44]">
+                      {hour}
+                    </div>
+                    {weekGrid.map((day) => {
+                      const key = `${day.ymd}-${hour}`;
+                      const events = weekEventsByHour.get(key) ?? [];
+                      return (
+                        <div key={key} className={`border-r border-slate-100 p-1.5 last:border-r-0 ${day.isToday ? "bg-slate-50" : "bg-white"}`}>
+                          <div className="space-y-1.5">
+                            {events.length === 0 ? <div className="min-h-[22px]" /> : events.map((event) => renderSummaryChip(event, true))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Móvil: solo los días con algo */}
+              <div className="md:hidden">
+                {monthDaysWithEvents.length === 0 ? (
+                  <Empty>Sin actividad este mes.</Empty>
+                ) : (
+                  monthDaysWithEvents.map((cell) => (
+                    <div key={cell.ymd} className="border-b border-slate-200 py-4">
+                      <p className="mb-2 flex items-center gap-2 text-[17px] font-extrabold text-[#0f2a44]">
+                        {capFirst(formatShortDayTitle(cell.ymd))}
+                        {cell.isToday ? <span className="rounded-md bg-[#0f2a44] px-2 py-0.5 text-[13px] font-bold text-white">Hoy</span> : null}
+                        <span className="ml-auto text-[14px] font-normal text-slate-500">{cell.events.length}</span>
+                      </p>
+                      <div className="space-y-2">{cell.events.map((event) => renderSummaryChip(event))}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Ordenador: mes completo */}
+              <div className="hidden rounded-xl border border-slate-200 md:block">
+                <div className="grid grid-cols-7 rounded-t-xl border-b border-slate-200 bg-slate-50">
+                  {WEEKDAYS_SHORT.map((day) => (
+                    <div key={day} className="px-3 py-2.5 text-center text-[14px] font-semibold text-slate-600">{day}</div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7">
+                  {summaryMonthGrid.map((cell) => (
+                    <div key={cell.ymd} className={`min-h-[140px] border-b border-r border-slate-200 p-2 [&:nth-child(7n)]:border-r-0 ${cell.inMonth ? "bg-white" : "bg-slate-50/70"}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`flex h-8 w-8 items-center justify-center rounded-full text-[16px] font-bold ${cell.isToday ? "bg-[#0f2a44] text-white" : cell.inMonth ? "text-[#0f2a44]" : "text-slate-400"}`}>{cell.day}</span>
+                        {cell.events.length > 0 ? <span className="text-[13px] font-semibold text-slate-500">{cell.events.length}</span> : null}
+                      </div>
+                      <div className="mt-1.5 space-y-1.5">
+                        {cell.events.length === 0 ? (
+                          <p className="text-[13px] text-slate-400">{cell.inMonth ? "Sin actividad" : " "}</p>
+                        ) : (
+                          cell.events.slice(0, 3).map((event) => renderSummaryChip(event, true))
+                        )}
+                        {cell.events.length > 3 ? <p className="text-[13px] font-semibold text-slate-500">+{cell.events.length - 3} más</p> : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
-      {/* ── TOAST ── */}
-      {toast && (
-        <div className={`fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-2xl px-5 py-3 shadow-2xl text-sm font-extrabold text-white transition-all ${
-          toast.type === "error" ? "bg-rose-600" : "bg-emerald-600"
-        }`}>
-          {toast.message}
-        </div>
-      )}
+      {/* ── VENTANA: EVENTO ── */}
+      <Sheet open={!!activeEvent} title={activeEvent ? getBlockTypeLabel(activeEvent.type) : ""} onClose={() => setActiveEvent(null)}>
+        {activeEvent ? (
+          <>
+            <p className="text-[22px] font-extrabold leading-tight text-[#0f2a44]">{activeEvent.title}</p>
+            <p className="mt-1 text-[18px] tabular-nums text-slate-700">{activeEvent.timeLabel}</p>
 
-      <MobileNav />
-    </main>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-2 rounded-md bg-slate-100 px-2.5 py-1 text-[15px] font-semibold text-[#0f2a44]">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activeEvent.color.solid }} />
+                {activeEvent.techName}
+              </span>
+              <span className={`rounded-md px-2.5 py-1 text-[15px] font-semibold ${getBlockTypeBadgeClass(activeEvent.type)}`}>
+                {getBlockTypeLabel(activeEvent.type)}
+              </span>
+            </div>
+
+            <div className="mt-4 space-y-1 border-t border-slate-200 pt-4 text-[17px] text-slate-700">{renderDetails(activeEvent, false)}</div>
+
+            <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {activeEvent.type === "APPOINTMENT" && activeEvent.sourceId ? (
+                <Link href={`/citas/${activeEvent.sourceId}`} className={PRIMARY_LINK}>
+                  Abrir cita
+                </Link>
+              ) : null}
+              {activeEvent.type === "APPOINTMENT" && activeEvent.sourceId && canCancelAppointments ? (
+                <Button
+                  kind="danger"
+                  onClick={() => {
+                    const id = activeEvent.sourceId!;
+                    setActiveEvent(null);
+                    void cancelAppt(id);
+                  }}
+                >
+                  Cancelar cita
+                </Button>
+              ) : null}
+              {activeEvent.type !== "APPOINTMENT" && canEdit ? (
+                <Button
+                  kind="outline"
+                  icon="trash"
+                  onClick={() => {
+                    const techId = activeEvent.technicianId;
+                    const blockId = activeEvent.id;
+                    setActiveEvent(null);
+                    void removeBlock(techId, blockId);
+                  }}
+                >
+                  Quitar bloqueo
+                </Button>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+      </Sheet>
+
+      {/* ── VENTANA: CANCELAR CITA ── */}
+      <Sheet open={!!cancelModal} title="Cancelar cita" onClose={() => setCancelModal(null)}>
+        <p className="text-[17px] text-slate-600">Indica el motivo de la cancelación.</p>
+        <textarea
+          className={`${inputCls} mt-3`}
+          placeholder="Motivo de cancelación…"
+          value={cancelReason}
+          onChange={(e) => setCancelReason(e.target.value)}
+          rows={3}
+          autoFocus
+        />
+        <div className="mt-4 flex gap-3">
+          <Button kind="outline" className="flex-1" onClick={() => setCancelModal(null)}>Volver</Button>
+          <Button className="flex-1 bg-red-600! hover:bg-red-700!" onClick={confirmCancel}>Cancelar cita</Button>
+        </div>
+      </Sheet>
+
+      {/* ── AVISO ── */}
+      {toast ? (
+        toast.type === "error" ? (
+          <div className="fixed inset-x-4 bottom-28 z-50 mx-auto max-w-md rounded-xl bg-red-600 px-4 py-3 text-center text-[16px] font-semibold text-white shadow-xl lg:bottom-8">{toast.message}</div>
+        ) : (
+          <Toast message={toast.message} />
+        )
+      ) : null}
+    </Shell>
   );
 }
