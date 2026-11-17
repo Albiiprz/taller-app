@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Button, I, inputCls } from "../components/ds";
 import { Role, User, useSession } from "../components/useSession";
 import {
   AuthTokensResult,
@@ -35,14 +36,8 @@ function resolvePostLoginPath(roles: Role[]): string {
   return "/inicio";
 }
 
-const inputClass =
-  "mt-2 w-full rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-base font-semibold text-slate-900 outline-none focus:border-[color:var(--brand-navy)] focus:bg-white";
-const pinInputClass =
-  "mt-2 w-full rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-2xl font-extrabold tracking-[0.5em] text-slate-900 outline-none focus:border-[color:var(--brand-navy)] focus:bg-white";
-const labelClass = "block text-sm font-extrabold uppercase tracking-widest text-slate-500";
-const buttonClass =
-  "mt-6 w-full rounded-2xl p-4 text-lg font-extrabold text-white shadow-lg active:scale-[0.98] transition-transform disabled:opacity-60";
-const buttonStyle = { background: "linear-gradient(135deg, #0b2a4a 0%, #1a3a5c 100%)" };
+const labelClass = "mb-1.5 block text-[16px] font-semibold text-slate-700";
+const pinCls = `${inputCls} text-center text-[26px] font-extrabold tracking-[0.4em]`;
 
 type PinChangeStep = { token: string; currentPin: string; name: string };
 
@@ -169,151 +164,107 @@ export default function LoginClient({ motivo }: { motivo?: string }) {
     setError("");
   }
 
+  const errorBox = error ? (
+    <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600" role="alert">{error}</p>
+  ) : null;
+
   return (
-    <main className="min-h-screen app-bg flex flex-col items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        {/* Logo + nombre del taller */}
-        <div className="mb-8 text-center">
-          <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-3xl shadow-2xl"
-            style={{ background: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)" }}>
-            <svg viewBox="0 0 24 24" className="h-10 w-10 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="1" y="3" width="15" height="13" rx="2"/>
-              <path d="M16 8h4l3 5v3h-7V8Z"/>
-              <circle cx="5.5" cy="18.5" r="2.5"/>
-              <circle cx="18.5" cy="18.5" r="2.5"/>
-            </svg>
-          </div>
-          <h1 className="text-3xl font-black text-white tracking-tight">Talleres MALU</h1>
-          <p className="mt-2 text-sm font-semibold text-slate-400">
-            {pinChange ? "Elige tu PIN nuevo" : "Escribe tu usuario y tu PIN"}
-          </p>
+    <div className="ds min-h-screen bg-white text-slate-900 lg:flex lg:items-center lg:justify-center lg:bg-slate-100 lg:py-10">
+      <div className="w-full lg:max-w-md lg:overflow-hidden lg:rounded-2xl lg:bg-white lg:shadow-xl">
+        {/* Cabecera azul con la marca */}
+        <div className="flex flex-col items-center bg-[#0f2a44] px-6 pb-9 pt-12 text-white" style={{ paddingTop: "max(3rem, env(safe-area-inset-top))" }}>
+          <I name="wrench" className="h-14 w-14" strokeWidth={1.6} />
+          <p className="mt-4 text-[30px] leading-none tracking-tight">Talleres <b className="font-extrabold">MALU</b></p>
         </div>
 
-        {pinChange ? (
-          <div className="rounded-3xl border border-white/10 bg-white/95 p-6 shadow-2xl backdrop-blur">
-            <h2 className="text-xl font-black text-slate-900">Elige tu PIN nuevo</h2>
-            <p className="mt-2 text-sm font-semibold text-slate-600">
-              Hola, {pinChange.name}. Por seguridad tienes que cambiar tu PIN antes de seguir.
-              Usa entre 6 y 8 números. Nada de 123456 ni 111111.
-            </p>
+        <div className="px-5 pb-10 pt-7 lg:px-8">
+          {pinChange ? (
+            <>
+              <h1 className="text-[28px] font-extrabold tracking-tight text-[#0f2a44]">Elige tu PIN nuevo</h1>
+              <p className="mt-2 text-[17px] text-slate-600">
+                Hola, {pinChange.name}. Por seguridad tienes que cambiar tu PIN antes de seguir.
+                Usa entre 6 y 8 números. Nada de 123456 ni 111111.
+              </p>
 
-            <label className={`mt-5 ${labelClass}`}>PIN nuevo</label>
-            <input
-              className={pinInputClass}
-              value={newPin}
-              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
-              inputMode="numeric"
-              type="password"
-              autoComplete="new-password"
-              autoFocus
-            />
+              <label className={`mt-6 ${labelClass}`} htmlFor="pin-nuevo">PIN nuevo</label>
+              <input id="pin-nuevo" className={pinCls} style={{ fontSize: 26 }} value={newPin}
+                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                inputMode="numeric" type="password" autoComplete="new-password" autoFocus />
 
-            <label className={`mt-5 ${labelClass}`}>Repite el PIN nuevo</label>
-            <input
-              className={pinInputClass}
-              value={newPin2}
-              onChange={(e) => setNewPin2(e.target.value.replace(/\D/g, "").slice(0, 8))}
-              onKeyDown={(e) => e.key === "Enter" && void submitNewPin()}
-              inputMode="numeric"
-              type="password"
-              autoComplete="new-password"
-            />
+              <label className={`mt-4 ${labelClass}`} htmlFor="pin-nuevo-2">Repite el PIN nuevo</label>
+              <input id="pin-nuevo-2" className={pinCls} style={{ fontSize: 26 }} value={newPin2}
+                onChange={(e) => setNewPin2(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                onKeyDown={(e) => e.key === "Enter" && void submitNewPin()}
+                inputMode="numeric" type="password" autoComplete="new-password" />
 
-            {error && (
-              <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">
-                {error}
-              </div>
-            )}
+              {errorBox}
 
-            <button className={buttonClass} style={buttonStyle} disabled={busy} onClick={() => void submitNewPin()}>
-              Guardar PIN y entrar
-            </button>
-            <button
-              className="mt-3 w-full rounded-2xl p-3 text-sm font-extrabold text-slate-500"
-              onClick={cancelPinChange}
-              disabled={busy}
-            >
-              Cancelar
-            </button>
-          </div>
-        ) : (
-          <div className="rounded-3xl border border-white/10 bg-white/95 p-6 shadow-2xl backdrop-blur">
-            {motivo === "caducada" && (
-              <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
-                Tu sesión ha caducado. Vuelve a entrar.
-              </div>
-            )}
+              <Button full size="lg" className="mt-6" disabled={busy} onClick={() => void submitNewPin()}>
+                {busy ? "Guardando…" : "Guardar PIN y entrar"}
+              </Button>
+              <button type="button" className="mt-3 w-full py-3 text-[17px] text-slate-600" onClick={cancelPinChange} disabled={busy}>
+                Cancelar
+              </button>
+            </>
+          ) : (
+            <>
+              {motivo === "caducada" && (
+                <p className="mb-5 rounded-xl bg-amber-50 px-4 py-3 text-[16px] font-semibold text-amber-700">
+                  Tu sesión ha caducado. Vuelve a entrar.
+                </p>
+              )}
 
-            {remembered.length > 0 && (
-              <div className="mb-5">
-                <p className={labelClass}>Han entrado aquí</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {remembered.map((r) => (
-                    <div
-                      key={r.login}
-                      className={`flex items-center rounded-2xl border-2 ${login === r.login ? "border-[color:var(--brand-navy)] bg-white" : "border-slate-200 bg-slate-50"}`}
-                    >
-                      <button
-                        type="button"
-                        className="py-2 pl-3 pr-2 text-sm font-extrabold text-slate-900"
-                        onClick={() => pickRemembered(r)}
-                      >
-                        {r.name}
-                      </button>
-                      <button
-                        type="button"
-                        className="py-2 pl-1 pr-3 text-base font-extrabold text-slate-400"
-                        aria-label={`Olvidar a ${r.name} en este dispositivo`}
-                        title="Olvidar en este dispositivo"
-                        onClick={() => forget(r)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
+              {remembered.length > 0 && (
+                <div className="mb-6">
+                  <p className="text-[22px] font-extrabold tracking-tight text-[#0f2a44]">¿Quién eres?</p>
+                  <div className="mt-2 border-t border-slate-200">
+                    {remembered.map((r) => {
+                      const on = login === r.login;
+                      return (
+                        <div key={r.login} className={`flex items-center border-b border-slate-200 ${on ? "bg-slate-50" : ""}`}>
+                          <button type="button" onClick={() => pickRemembered(r)}
+                            className="flex flex-1 items-center gap-4 px-2 py-4 text-left">
+                            <I name="user" className="h-7 w-7 shrink-0 text-[#0f2a44]" />
+                            <span className={`flex-1 text-[19px] text-[#0f2a44] ${on ? "font-extrabold" : "font-semibold"}`}>{r.name}</span>
+                            {on ? <I name="check" className="h-6 w-6 text-[#0f2a44]" strokeWidth={2.4} /> : <I name="chevron" className="h-6 w-6 text-slate-500" />}
+                          </button>
+                          <button type="button" onClick={() => forget(r)}
+                            className="px-3 py-4 text-[22px] leading-none text-slate-400 hover:text-slate-700"
+                            aria-label={`Olvidar a ${r.name} en este dispositivo`} title="Olvidar en este dispositivo">
+                            ×
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
+              )}
+
+              <label className={labelClass} htmlFor="login-usuario">Usuario</label>
+              <div className="relative">
+                <I name="user" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                <input id="login-usuario" className={`${inputCls} pl-11`} value={login}
+                  onChange={(e) => setLogin(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && pinRef.current?.focus()}
+                  autoCapitalize="none" autoCorrect="off" autoComplete="username" spellCheck={false} />
               </div>
-            )}
 
-            <label className={labelClass} htmlFor="login-usuario">Usuario</label>
-            <input
-              id="login-usuario"
-              className={inputClass}
-              value={login}
-              onChange={(e) => setLogin(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && pinRef.current?.focus()}
-              autoCapitalize="none"
-              autoCorrect="off"
-              autoComplete="username"
-              spellCheck={false}
-            />
+              <label className={`mt-4 ${labelClass}`} htmlFor="login-pin">PIN</label>
+              <input id="login-pin" ref={pinRef} className={pinCls} style={{ fontSize: 26 }} placeholder="· · · · · ·" value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && void submit()}
+                inputMode="numeric" type="password" autoComplete="current-password" />
 
-            <label className={`mt-5 ${labelClass}`} htmlFor="login-pin">PIN</label>
-            <input
-              id="login-pin"
-              ref={pinRef}
-              className={pinInputClass}
-              placeholder="· · · ·"
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void submit()}
-              inputMode="numeric"
-              type="password"
-              autoComplete="current-password"
-            />
+              {errorBox}
 
-            {error && (
-              <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">
-                {error}
-              </div>
-            )}
-
-            <button className={buttonClass} style={buttonStyle} disabled={busy} onClick={() => void submit()}>
-              Entrar al taller
-            </button>
-          </div>
-        )}
+              <Button full size="lg" className="mt-6" disabled={busy} onClick={() => void submit()}>
+                {busy ? "Entrando…" : "Entrar"}
+              </Button>
+              <p className="mt-5 text-center text-[15px] text-slate-500">¿Has olvidado tu PIN? Pide uno temporal a Administración.</p>
+            </>
+          )}
+        </div>
       </div>
-    </main>
+    </div>
   );
 }

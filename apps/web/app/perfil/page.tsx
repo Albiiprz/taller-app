@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import MobileNav from "../components/MobileNav";
-import { Role, User, useSession } from "../components/useSession";
+import { Button, Field, I, inputCls, LinkRow, PageHeader, Shell, Sheet } from "../components/ds";
+import { User, useSession } from "../components/useSession";
 import { changePinApi, getAccessToken, logoutApi, setAuthTokens } from "../core/authApi";
 import {
   getPushPublicKey,
@@ -12,12 +12,8 @@ import {
   subscribePushApi,
   unsubscribePushApi,
 } from "../core/pushApi";
-import { Icon } from "../components/ui/Icon";
-import InfoHint from "../components/ui/InfoHint";
 
-const ALL_ROLES: Role[] = ["Administración", "Oficina", "Jefe de Taller", "Técnico", "Inventario", "Contabilidad"];
-
-type ProfilePane = "me" | "access" | "admin";
+type ProfileSheet = "datos" | "pin" | null;
 
 async function fileToCompressedDataUrl(file: File): Promise<string> {
   const img = document.createElement("img");
@@ -56,27 +52,19 @@ async function fileToCompressedDataUrl(file: File): Promise<string> {
 
 function Avatar({ user }: { user: User }) {
   const initials = useMemo(() => {
-    const parts = (user.name ?? "").trim().split(/\s+/).filter(Boolean);
-    const a = parts[0]?.[0] ?? "U";
-    const b = parts[1]?.[0] ?? "";
-    return (a + b).toUpperCase();
+    const parts = (user.name ?? "").split(/[^\p{L}]+/u).filter(Boolean);
+    return ((parts[0]?.[0] ?? "U") + (parts[1]?.[0] ?? "")).toUpperCase();
   }, [user.name]);
 
   if (user.avatarDataUrl) {
-    return <img src={user.avatarDataUrl} alt="Avatar" className="h-20 w-20 rounded-3xl border-2 border-slate-200 object-cover" />;
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={user.avatarDataUrl} alt="" className="h-24 w-24 rounded-full object-cover" />;
   }
-
   return (
-    <div className="flex h-20 w-20 items-center justify-center rounded-3xl border-2 border-slate-200 bg-slate-100 text-xl font-extrabold text-slate-600">
+    <div className="flex h-24 w-24 items-center justify-center rounded-full bg-slate-100 text-[32px] font-extrabold text-[#0f2a44]">
       {initials}
     </div>
   );
-}
-
-function paneButtonClass(active: boolean) {
-  return active
-    ? "border-blue-700 bg-blue-700 text-white"
-    : "border-slate-200 bg-white text-slate-800";
 }
 
 function base64ToUint8Array(base64: string): Uint8Array {
@@ -90,14 +78,13 @@ function base64ToUint8Array(base64: string): Uint8Array {
 
 export default function PerfilPage() {
   const router = useRouter();
-  const { users, activeUser, saveUsers, hasRole } = useSession();
-  const isAdmin = hasRole("Administración");
+  const { users, activeUser, saveUsers } = useSession();
   const me = activeUser;
   const [saving, setSaving] = useState(false);
   const [pushReady, setPushReady] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
-  const [pane, setPane] = useState<ProfilePane>("me");
+  const [sheet, setSheet] = useState<ProfileSheet>(null);
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [newPin2, setNewPin2] = useState("");
@@ -117,9 +104,10 @@ export default function PerfilPage() {
 
   if (!me) {
     return (
-      <main className="min-h-screen app-bg px-4 pt-10 pb-10">
-        <p className="text-slate-700">No hay sesión. Ve a <Link className="font-extrabold text-blue-700" href="/login">/login</Link>.</p>
-      </main>
+      <Shell>
+        <PageHeader title="Mi perfil" />
+        <p className="text-[17px] text-slate-600">No has entrado. <Link className="font-bold text-[#0f2a44] underline" href="/login">Entrar</Link></p>
+      </Shell>
     );
   }
 
@@ -139,13 +127,6 @@ export default function PerfilPage() {
     } finally {
       setSaving(false);
     }
-  }
-
-  function toggleRole(r: Role) {
-    if (!isAdmin) return;
-    const current = me.roles ?? [];
-    const next = current.includes(r) ? current.filter((x) => x !== r) : [...current, r];
-    updateMe({ roles: next.length ? next : ["Técnico"] });
   }
 
   async function changeMyPin() {
@@ -176,7 +157,7 @@ export default function PerfilPage() {
 
   async function enablePush() {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      alert("Este navegador no soporta notificaciones push. Prueba en Chrome/Edge y mejor como app instalada.");
+      alert("Este navegador no permite notificaciones. Prueba con Chrome o con la app instalada.");
       return;
     }
     try {
@@ -197,9 +178,8 @@ export default function PerfilPage() {
       });
       await subscribePushApi(sub);
       setPushEnabled(true);
-      alert("Notificaciones activadas.");
     } catch {
-      alert("No se pudo activar notificaciones. Revisa permisos del navegador.");
+      alert("No se pudo activar notificaciones. Revisa los permisos del navegador.");
     } finally {
       setPushBusy(false);
     }
@@ -215,7 +195,6 @@ export default function PerfilPage() {
         await sub.unsubscribe();
       }
       setPushEnabled(false);
-      alert("Notificaciones desactivadas.");
     } catch {
       alert("No se pudo desactivar notificaciones.");
     } finally {
@@ -235,223 +214,80 @@ export default function PerfilPage() {
     }
   }
 
+  const roleText = (me.roles ?? []).join(", ");
+
   return (
-    <main className="min-h-screen app-bg module-admin px-4 pt-4 mobile-nav-safe">
-      <header className="module-hero module-admin mx-auto mb-4 w-full max-w-4xl p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="inline-flex items-center gap-2">
-              <h1 className="module-title inline-flex items-center gap-2">
-                <Icon name="profile" className="h-6 w-6" />
-                Perfil
-              </h1>
-              <InfoHint text="Perfil simple: tus datos, acceso y permisos si eres administración." />
-            </div>
-            <p className="module-copy mt-1 text-sm">Tus datos, tu acceso y, si toca, tus permisos.</p>
-          </div>
-        </div>
-      </header>
+    <Shell>
+      <PageHeader title="Mi perfil" />
 
-      <section className="surface-status mx-auto mt-4 w-full max-w-4xl p-4">
-        <div className="flex flex-wrap items-start gap-4">
-          <Avatar user={me} />
-          <div className="min-w-0 flex-1">
-            <p className="text-xl font-extrabold text-slate-900">{me.name}</p>
-            <p className="mt-1 text-sm font-semibold text-slate-700">{(me.roles ?? []).join(", ")}</p>
-            <p className="mt-1 text-xs font-semibold text-slate-400">ID: {me.id}</p>
-          </div>
-        </div>
+      <div className="flex flex-col items-center pb-6 pt-2 text-center">
+        <Avatar user={me} />
+        <p className="mt-3 text-[24px] font-extrabold tracking-tight text-[#0f2a44]">{me.name}</p>
+        <p className="text-[17px] text-slate-600">{roleText}{me.login ? ` · usuario «${me.login}»` : ""}</p>
+        <label className="mt-2 cursor-pointer text-[16px] text-slate-600 underline underline-offset-4">
+          {saving ? "Guardando foto…" : "Cambiar foto"}
+          <input type="file" accept="image/*" className="hidden" disabled={saving} onChange={(e) => void onPickAvatar(e.target.files?.[0] ?? null)} />
+        </label>
+      </div>
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button onClick={() => setPane("me")} className={`rounded-2xl border-2 px-4 py-3 text-sm font-extrabold ${paneButtonClass(pane === "me")}`}>
-            Mis datos
-          </button>
-          <button onClick={() => setPane("access")} className={`rounded-2xl border-2 px-4 py-3 text-sm font-extrabold ${paneButtonClass(pane === "access")}`}>
-            Acceso
-          </button>
-          {isAdmin ? (
-            <button onClick={() => setPane("admin")} className={`rounded-2xl border-2 px-4 py-3 text-sm font-extrabold ${paneButtonClass(pane === "admin")}`}>
-              Permisos
-            </button>
-          ) : null}
-        </div>
-      </section>
-
-      {pane === "me" && (
-        <section className="surface-content mx-auto mt-4 w-full max-w-4xl p-4">
-          <h2 className="text-base font-extrabold text-slate-900">Mis datos</h2>
-          <p className="mt-1 text-sm font-semibold text-slate-600">Tu información básica de contacto.</p>
-
-          <div className="mt-4">
-            <label className="text-xs font-extrabold text-slate-700">Foto</label>
-            <input type="file" accept="image/*" className="mt-2 block w-full text-sm" onChange={(e) => onPickAvatar(e.target.files?.[0] ?? null)} disabled={saving} />
-            <p className="mt-2 text-xs font-semibold text-slate-400">Se guarda comprimida para que la app vaya rápida.</p>
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-xs font-extrabold text-slate-700">Teléfono</label>
-              <input className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={me.phone ?? ""} onChange={(e) => updateMe({ phone: e.target.value })} />
-            </div>
-            <div>
-              <label className="text-xs font-extrabold text-slate-700">Email</label>
-              <input className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={me.email ?? ""} onChange={(e) => updateMe({ email: e.target.value })} />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="text-xs font-extrabold text-slate-700">Notas</label>
-              <textarea className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" rows={4} value={me.extra ?? ""} onChange={(e) => updateMe({ extra: e.target.value })} placeholder="Algo útil sobre ti o tu puesto" />
-            </div>
-          </div>
-        </section>
-      )}
-
-      {pane === "access" && (
-        <section className="surface-content mx-auto mt-4 w-full max-w-4xl p-4">
-          <h2 className="text-base font-extrabold text-slate-900">Acceso</h2>
-          <p className="mt-1 text-sm font-semibold text-slate-600">Cómo entras y con qué perfil trabajas.</p>
-
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <article className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-extrabold uppercase tracking-wide text-slate-600">Usuario</p>
-              <p className="mt-1 text-base font-extrabold text-slate-900">{me.login || "Sin usuario"}</p>
-            </article>
-            <article className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 sm:col-span-2">
-              <p className="text-xs font-extrabold uppercase tracking-wide text-slate-600">Roles activos</p>
-              <p className="mt-1 text-base font-extrabold text-slate-900">{(me.roles ?? []).join(", ")}</p>
-            </article>
-          </div>
-
-          <div className="mt-4 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-            <p className="text-sm font-extrabold text-slate-900">Cambiar mi PIN</p>
-            <p className="mt-1 text-xs font-semibold text-slate-600">Entre 6 y 8 números. Nada de 123456 ni 111111.</p>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label className="text-xs font-extrabold text-slate-700">PIN actual</label>
-                <input type="password" inputMode="numeric" autoComplete="current-password" className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={currentPin} onChange={(e) => setCurrentPin(e.target.value)} />
-              </div>
-              <div>
-                <label className="text-xs font-extrabold text-slate-700">PIN nuevo</label>
-                <input type="password" inputMode="numeric" autoComplete="new-password" className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 8))} />
-              </div>
-              <div>
-                <label className="text-xs font-extrabold text-slate-700">Repite el PIN nuevo</label>
-                <input type="password" inputMode="numeric" autoComplete="new-password" className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={newPin2} onChange={(e) => setNewPin2(e.target.value.replace(/\D/g, "").slice(0, 8))} />
-              </div>
-            </div>
-            {pinMessage ? (
-              <p className={`mt-3 rounded-xl border p-3 text-sm font-semibold ${pinMessage.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-700"}`}>
-                {pinMessage.text}
-              </p>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => void changeMyPin()}
-              disabled={pinBusy}
-              className="btn-tap mt-3 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-40"
-            >
-              Guardar PIN nuevo
-            </button>
-          </div>
-
-          {!isAdmin ? (
-            <div className="mt-4 rounded-2xl border-2 border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
-              Solo Administración puede cambiar nombre y permisos.
-            </div>
-          ) : null}
-
-          <div className="mt-4 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-            <p className="text-sm font-extrabold text-slate-900">Notificaciones en móvil</p>
-            <p className="mt-1 text-xs font-semibold text-slate-600">
-              Estado: {pushEnabled ? "activadas" : "desactivadas"}
-            </p>
-            {!pushReady ? (
-              <p className="mt-1 text-xs font-semibold text-amber-700">
-                Este navegador/sesión todavía no permite push. Abre la app instalada (A2HS) o Chrome/Edge actualizado.
-              </p>
-            ) : null}
-            <div className="mt-3 flex flex-wrap gap-2">
-              {pushEnabled ? (
-                <button
-                  type="button"
-                  onClick={() => void disablePush()}
-                  disabled={pushBusy}
-                  className="btn-tap rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-sm font-extrabold text-slate-800 disabled:opacity-40"
-                >
-                  Desactivar
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void enablePush()}
-                  disabled={pushBusy}
-                  className="btn-tap rounded-2xl bg-slate-900 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-40"
-                >
-                  Activar notificaciones
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void sendTestPush()}
-                disabled={pushBusy || !pushEnabled}
-                className="btn-tap rounded-2xl border-2 border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-extrabold text-emerald-800 disabled:opacity-40"
-              >
-                Probar notificación
+      <div className="border-t border-slate-200">
+        <LinkRow icon="phone" label="Mis datos" onClick={() => setSheet("datos")} />
+        <LinkRow icon="settings" label="Cambiar PIN" onClick={() => { setPinMessage(null); setSheet("pin"); }} />
+        <div className="flex items-center gap-4 border-b border-slate-200 py-4 text-[18px] text-[#0f2a44]">
+          <I name="bell" className="h-7 w-7 shrink-0" />
+          <span className="flex-1">
+            Notificaciones
+            {!pushReady && <span className="block text-[14px] text-slate-500">Este navegador no las permite. Instala la app o usa Chrome.</span>}
+            {pushEnabled && (
+              <button type="button" onClick={() => void sendTestPush()} disabled={pushBusy} className="block text-[14px] text-slate-500 underline underline-offset-2">
+                Enviar una de prueba
               </button>
-            </div>
-          </div>
-        </section>
-      )}
+            )}
+          </span>
+          <button type="button" role="switch" aria-checked={pushEnabled} aria-label="Notificaciones"
+            disabled={pushBusy} onClick={() => void (pushEnabled ? disablePush() : enablePush())}
+            style={{ minHeight: 32 }}
+            className={`relative h-8 w-14 shrink-0 rounded-full transition disabled:opacity-50 ${pushEnabled ? "bg-green-600" : "bg-slate-300"}`}>
+            <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${pushEnabled ? "left-7" : "left-1"}`} />
+          </button>
+        </div>
+        <LinkRow icon="logout" label="Cerrar sesión" onClick={() => void onLogout()} />
+      </div>
 
-      {pane === "admin" && isAdmin && (
-        <section className="surface-history mx-auto mt-4 w-full max-w-4xl p-4">
-          <h2 className="text-base font-extrabold text-slate-900">Permisos y datos de acceso</h2>
-          <p className="mt-1 text-sm font-semibold text-slate-600">Solo visible para administración.</p>
+      <Sheet open={sheet === "datos"} title="Mis datos" onClose={() => setSheet(null)}>
+        <div className="space-y-4">
+          <Field label="Teléfono">
+            <input className={inputCls} value={me.phone ?? ""} onChange={(e) => updateMe({ phone: e.target.value })} inputMode="tel" />
+          </Field>
+          <Field label="Email">
+            <input className={inputCls} value={me.email ?? ""} onChange={(e) => updateMe({ email: e.target.value })} inputMode="email" />
+          </Field>
+          <Field label="Notas">
+            <textarea className={inputCls} rows={3} value={me.extra ?? ""} onChange={(e) => updateMe({ extra: e.target.value })} placeholder="Algo útil sobre ti o tu puesto" />
+          </Field>
+          <p className="text-[15px] text-slate-500">Se guarda en este dispositivo. Para cambiar tu nombre o tu puesto, pídeselo a Administración.</p>
+          <Button full onClick={() => setSheet(null)}>Hecho</Button>
+        </div>
+      </Sheet>
 
-          <div className="mt-4 space-y-4">
-            <div>
-              <label className="text-xs font-extrabold text-slate-700">Nombre</label>
-              <input className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={me.name} onChange={(e) => updateMe({ name: e.target.value })} />
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="text-xs font-extrabold text-slate-700">Fecha de nacimiento</label>
-                <input type="date" className="mt-1 w-full rounded-2xl border-2 border-slate-200 bg-white p-4 text-base font-semibold outline-none focus:border-blue-400" value={me.birthDate ?? ""} onChange={(e) => updateMe({ birthDate: e.target.value })} />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-extrabold text-slate-700">Roles</label>
-              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {ALL_ROLES.map((r) => (
-                  <label key={r} className="flex items-center gap-3 rounded-2xl border-2 border-slate-200 p-3 text-sm font-semibold text-slate-800">
-                    <input type="checkbox" checked={(me.roles ?? []).includes(r)} onChange={() => toggleRole(r)} />
-                    {r}
-                  </label>
-                ))}
-              </div>
-              <p className="mt-2 text-xs font-semibold text-slate-400">Puedes combinar varios roles en una misma persona.</p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Link href="/inicio" className="btn-tap rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-sm font-extrabold text-slate-800">
-                Volver al inicio
-              </Link>
-            </div>
-          </div>
-        </section>
-      )}
-
-      <section className="mx-auto mt-4 w-full max-w-4xl pb-4">
-        <button
-          onClick={() => void onLogout()}
-          className="btn-tap w-full rounded-2xl border-2 border-slate-300 bg-white px-4 py-4 text-base font-extrabold text-slate-700"
-        >
-          Cerrar sesión
-        </button>
-      </section>
-
-      <MobileNav />
-    </main>
+      <Sheet open={sheet === "pin"} title="Cambiar PIN" onClose={() => setSheet(null)}>
+        <div className="space-y-4">
+          <p className="text-[16px] text-slate-600">Entre 6 y 8 números. Nada de 123456 ni 111111.</p>
+          <Field label="PIN actual">
+            <input type="password" inputMode="numeric" autoComplete="current-password" className={inputCls} value={currentPin} onChange={(e) => setCurrentPin(e.target.value)} />
+          </Field>
+          <Field label="PIN nuevo">
+            <input type="password" inputMode="numeric" autoComplete="new-password" className={inputCls} value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 8))} />
+          </Field>
+          <Field label="Repite el PIN nuevo">
+            <input type="password" inputMode="numeric" autoComplete="new-password" className={inputCls} value={newPin2} onChange={(e) => setNewPin2(e.target.value.replace(/\D/g, "").slice(0, 8))} />
+          </Field>
+          {pinMessage && (
+            <p className={`rounded-xl px-4 py-3 text-[16px] font-semibold ${pinMessage.ok ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>{pinMessage.text}</p>
+          )}
+          <Button full onClick={() => void changeMyPin()} disabled={pinBusy}>{pinBusy ? "Guardando…" : "Guardar PIN nuevo"}</Button>
+        </div>
+      </Sheet>
+    </Shell>
   );
 }

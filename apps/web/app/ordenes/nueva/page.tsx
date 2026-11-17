@@ -2,12 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import MobileNav from "../../components/MobileNav";
-import { createWorkOrder } from "../../core/ordersApi";
-import type { OtItem, OtPriority } from "../../core/workflow";
+import { Button, Field, inputCls, PageHeader, Shell } from "../../components/ds";
 import { useSession } from "../../components/useSession";
-import { Icon } from "../../components/ui/Icon";
+import { createWorkOrder, createWorkOrderNote } from "../../core/ordersApi";
 
 export default function NuevaOTPage() {
   const router = useRouter();
@@ -16,141 +13,62 @@ export default function NuevaOTPage() {
   const [titulo, setTitulo] = useState("");
   const [cliente, setCliente] = useState("");
   const [telefono, setTelefono] = useState("");
-  const [tiempo, setTiempo] = useState("");
-  const [prio, setPrio] = useState<OtPriority>("Normal");
-  const [isSaving, setIsSaving] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const canCreate = matricula.trim().length > 0 && titulo.trim().length > 0;
 
-  async function crearOT() {
-    if (isSaving) return;
+  async function crear() {
+    if (saving || !canCreate) return;
     setError("");
-    setIsSaving(true);
-
+    setSaving(true);
+    const actorRole = activeUser?.roles?.[0] ?? "Oficina";
+    const actorName = activeUser?.name ?? "Usuario";
     try {
-      const created: OtItem = await createWorkOrder({
+      const created = await createWorkOrder({
         plate: matricula.trim().toUpperCase(),
         title: titulo.trim(),
-        priority: prio,
-        actorRole: (activeUser?.roles?.[0] ?? "Oficina"),
-        actorName: activeUser?.name ?? "Usuario",
+        priority: "Normal",
+        actorRole,
+        actorName,
       });
-      router.push(`/taller?new=${created.id}`);
+      // La orden aún no guarda cliente ni teléfono: los dejamos apuntados en una nota.
+      const contacto = [cliente.trim() && `Cliente: ${cliente.trim()}`, telefono.trim() && `Teléfono: ${telefono.trim()}`].filter(Boolean).join(" · ");
+      if (contacto) {
+        await createWorkOrderNote({ id: created.id, text: contacto, actorRole, actorName }).catch(() => undefined);
+      }
+      router.push(`/ordenes/${created.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo crear la OT");
-    } finally {
-      setIsSaving(false);
+      setError(e instanceof Error ? e.message : "No se pudo crear la orden.");
+      setSaving(false);
     }
   }
 
   return (
-    <main className="min-h-screen app-bg module-office px-4 pt-4 mobile-nav-safe">
-      <header className="module-hero module-office mx-auto mb-4 w-full max-w-3xl p-4">
-        <div className="flex items-center justify-between">
-          <h1 className="module-title inline-flex items-center gap-2">
-            <Icon name="new" className="h-6 w-6" />
-            Nueva orden
-          </h1>
-          <Link className="module-map-chip" href="/ordenes">
-            Cancelar
-          </Link>
-        </div>
-        <p className="module-copy mt-1 text-sm">
-          Rellena lo mínimo. Se guardará y aparecerá en el tablero.
-        </p>
-      </header>
+    <Shell back="/ordenes">
+      <PageHeader title="Trabajo sin cita" subtitle="Para un vehículo que llega sin cita." />
 
-      <section className="mx-auto w-full max-w-3xl space-y-4 surface-content p-4">
-        <div>
-          <label className="text-sm font-extrabold text-slate-700">Matrícula</label>
-          <input
-            className="mt-1 w-full rounded-xl border-2 border-slate-200 p-3 font-semibold text-slate-900"
-            value={matricula}
-            onChange={(e) => setMatricula(e.target.value)}
-            placeholder="1234-ABC"
-          />
-        </div>
+      <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void crear(); }}>
+        <Field label="Matrícula *">
+          <input className={`${inputCls} uppercase`} value={matricula} onChange={(e) => setMatricula(e.target.value)}
+            placeholder="1234-ABC" autoCapitalize="characters" autoComplete="off" autoFocus />
+        </Field>
+        <Field label="Trabajo *">
+          <input className={inputCls} value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Revisión tacógrafo" />
+        </Field>
+        <Field label="Cliente (opcional)">
+          <input className={inputCls} value={cliente} onChange={(e) => setCliente(e.target.value)} placeholder="Nombre del cliente" />
+        </Field>
+        <Field label="Teléfono (opcional)">
+          <input className={inputCls} value={telefono} onChange={(e) => setTelefono(e.target.value)} placeholder="Número de contacto" inputMode="tel" />
+        </Field>
 
-        <div>
-          <label className="text-sm font-extrabold text-slate-700">Trabajo</label>
-          <input
-            className="mt-1 w-full rounded-xl border-2 border-slate-200 p-3 font-semibold text-slate-900"
-            value={titulo}
-            onChange={(e) => setTitulo(e.target.value)}
-            placeholder="Revisión tacógrafo"
-          />
-        </div>
+        {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-sm font-extrabold text-slate-700">Cliente <span className="font-normal text-slate-400">(opcional)</span></label>
-            <input
-              className="mt-1 w-full rounded-xl border-2 border-slate-200 p-3 font-semibold text-slate-900"
-              value={cliente}
-              onChange={(e) => setCliente(e.target.value)}
-              placeholder="Juan García"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-extrabold text-slate-700">Teléfono <span className="font-normal text-slate-400">(opcional)</span></label>
-            <input
-              className="mt-1 w-full rounded-xl border-2 border-slate-200 p-3 font-semibold text-slate-900"
-              value={telefono}
-              onChange={(e) => setTelefono(e.target.value)}
-              placeholder="666 123 456"
-              inputMode="tel"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-sm font-extrabold text-slate-700">Tiempo est. <span className="font-normal text-slate-400">(opcional)</span></label>
-            <select
-              className="mt-1 w-full rounded-xl border-2 border-slate-200 p-3 font-semibold text-slate-900"
-              value={tiempo}
-              onChange={(e) => setTiempo(e.target.value)}
-            >
-              <option value="">—</option>
-              <option value="30">30 min</option>
-              <option value="60">1 hora</option>
-              <option value="90">1,5 h</option>
-              <option value="120">2 horas</option>
-              <option value="180">3 horas</option>
-            </select>
-          </div>
-          <div>
-            <label className="text-sm font-extrabold text-slate-700">Prioridad</label>
-            <select
-              className="mt-1 w-full rounded-xl border-2 border-slate-200 p-3 font-semibold text-slate-900"
-              value={prio}
-              onChange={(e) => setPrio(e.target.value as OtPriority)}
-            >
-              <option value="Normal">Normal</option>
-              <option value="Alta">Alta</option>
-              <option value="Urgente">Urgente</option>
-            </select>
-          </div>
-        </div>
-
-        <button
-          disabled={!canCreate || isSaving}
-          onClick={crearOT}
-          className="cta-primary inline-flex w-full items-center justify-center gap-2 p-4 text-lg disabled:opacity-40"
-        >
-          <Icon name="new" className="h-5 w-5" />
-          {isSaving ? "Creando..." : "Crear OT"}
-        </button>
-
-        {error && (
-          <div className="rounded-xl border-2 border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">
-            {error}
-          </div>
-        )}
-      </section>
-
-      <MobileNav />
-    </main>
+        <Button type="submit" full size="lg" disabled={!canCreate || saving}>
+          {saving ? "Creando…" : "Crear orden de trabajo"}
+        </Button>
+      </form>
+    </Shell>
   );
 }
