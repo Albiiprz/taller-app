@@ -1,12 +1,11 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
-import { findOrCreateClient, foldSql, plateSql, splitClientFromTitle } from './datos.helpers';
+import { findOrCreateClient, foldSql, PLACEHOLDER_CLIENT, PLACEHOLDER_PLATE_SQL, plateSql, splitClientFromTitle } from './datos.helpers';
 
 // Limpieza de datos que corre sola:
 //  · Matrículas en un solo formato (y vehículos repetidos fundidos en uno).
 //  · Citas viejas que nadie movió se archivan solas.
 //  · Citas de Google con el cliente entre paréntesis en el título («Revisión tacógrafo (AUTASA)»).
-const PLACEHOLDER_CLIENT = 'Cliente Google';
 
 @Injectable()
 export class DatosService implements OnModuleInit, OnModuleDestroy {
@@ -42,9 +41,10 @@ export class DatosService implements OnModuleInit, OnModuleDestroy {
   // Una sola consulta con varias sentencias = una transacción: o se hace todo o nada. Se puede repetir sin daño.
   private async normalizePlates() {
     const norm = plateSql('plate');
+    const real = `plate !~* '${PLACEHOLDER_PLATE_SQL}'`; // los códigos de «sin matrícula» no se tocan
     const before = await this.db.query<{ v: string; w: string }>(`
-      SELECT (SELECT COUNT(*) FROM vehicles WHERE plate <> ${norm}) AS v,
-             (SELECT COUNT(*) FROM work_orders WHERE plate <> ${norm} AND plate <> 'SIN-MATRICULA') AS w
+      SELECT (SELECT COUNT(*) FROM vehicles WHERE plate <> ${norm} AND ${real}) AS v,
+             (SELECT COUNT(*) FROM work_orders WHERE plate <> ${norm} AND ${real}) AS w
     `);
     if (before.rows[0].v === '0' && before.rows[0].w === '0') return;
 
@@ -54,7 +54,7 @@ export class DatosService implements OnModuleInit, OnModuleDestroy {
       FROM vehicles v
       JOIN (
         SELECT DISTINCT ON (${norm}) ${norm} AS norm, id AS keep_id
-        FROM vehicles ORDER BY ${norm}, created_at, id
+        FROM vehicles WHERE ${real} ORDER BY ${norm}, created_at, id
       ) k ON k.norm = ${plateSql('v.plate')} AND v.id <> k.keep_id;
 
       UPDATE vehicles keep SET
@@ -83,8 +83,8 @@ export class DatosService implements OnModuleInit, OnModuleDestroy {
       UPDATE appointments a SET vehicle_id = p.keep_id FROM plate_dups p WHERE a.vehicle_id = p.dup_id;
       DELETE FROM vehicles WHERE id IN (SELECT dup_id FROM plate_dups);
 
-      UPDATE vehicles SET plate = ${norm} WHERE plate <> ${norm} AND ${norm} <> '';
-      UPDATE work_orders SET plate = ${norm} WHERE plate <> ${norm} AND ${norm} <> '' AND plate <> 'SIN-MATRICULA';
+      UPDATE vehicles SET plate = ${norm} WHERE plate <> ${norm} AND ${norm} <> '' AND ${real};
+      UPDATE work_orders SET plate = ${norm} WHERE plate <> ${norm} AND ${norm} <> '' AND ${real};
     `);
     this.logger.log(
       `Matrículas normalizadas: ${before.rows[0].v} vehículos y ${before.rows[0].w} órdenes (repetidos fundidos).`,

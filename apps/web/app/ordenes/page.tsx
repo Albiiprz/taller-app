@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Empty, I, PageHeader, SearchBox, Shell, StepPill, Toast } from "../components/ds";
@@ -81,16 +81,20 @@ export default function HistorialPage() {
 
   const say = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 3000); };
 
+  // Solo vale la última carga: si una anterior llega tarde, no pisa los datos buenos.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
       const [rows, bill] = await Promise.all([listWorkOrders(), isOffice ? listPorFacturar() : Promise.resolve([])]);
+      if (seq !== loadSeq.current) return;
       setItems(rows.filter((r) => r.stage !== "CERRADO"));
       setToBill(bill);
       setError("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo cargar la lista.");
+      if (seq === loadSeq.current) setError(e instanceof Error ? e.message : "No se pudo cargar la lista.");
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [isOffice]);
 

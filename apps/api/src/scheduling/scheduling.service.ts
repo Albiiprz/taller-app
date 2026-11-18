@@ -8,6 +8,8 @@ import {
   normalizePlate,
   plateSql,
   splitClientFromTitle,
+  isPlaceholderClient,
+  isPlaceholderPlate,
 } from '../datos/datos.helpers';
 
 type TimeBlockType = 'APPOINTMENT' | 'VACATION' | 'INTERNAL';
@@ -698,7 +700,10 @@ export class SchedulingService {
 
     let clientId = currentDetail.client_id;
     if (input.client) {
-      if (clientId) {
+      const current = clientId
+        ? await this.db.query<{ name: string }>('SELECT name FROM clients WHERE id = $1', [clientId])
+        : null;
+      if (clientId && !isPlaceholderClient(current?.rows[0]?.name)) {
         await this.db.query(
           `UPDATE clients
            SET name = COALESCE($2, name), phone = COALESCE($3, phone), email = COALESCE($4, email),
@@ -712,15 +717,32 @@ export class SchedulingService {
             input.client.company?.trim() || null,
           ],
         );
-      } else {
-        clientId = await this.upsertClientOptional(input.client);
+      } else if (input.client.name?.trim() || input.client.phone?.trim()) {
+        // La cita tenía el cliente de relleno (compartido): se le pone su cliente de verdad, sin tocar el de relleno.
+        clientId = await findOrCreateClient(this.db, {
+          name: input.client.name,
+          phone: input.client.phone,
+          company: input.client.company,
+        });
+        if (input.client.email?.trim()) {
+          await this.db.query(`UPDATE clients SET email = COALESCE(NULLIF(email, ''), $2) WHERE id = $1`, [clientId, input.client.email.trim()]);
+        }
       }
     }
 
     let vehicleId = currentDetail.vehicle_id;
     if (input.vehicle) {
       const plate = normalizePlate(input.vehicle.plate);
-      if (vehicleId && plate) {
+      const currentVehicle = vehicleId
+        ? await this.db.query<{ plate: string }>('SELECT plate FROM vehicles WHERE id = $1', [vehicleId])
+        : null;
+      const wasPlaceholder = isPlaceholderPlate(currentVehicle?.rows[0]?.plate);
+      if (wasPlaceholder) {
+        // «SIN-MATRICULA» y los códigos de Google no se renombran: la cita pasa a su vehículo de verdad.
+        vehicleId = plate && !isPlaceholderPlate(plate)
+          ? ((await findOrCreateVehicle(this.db, plate, null))?.id ?? vehicleId)
+          : vehicleId;
+      } else if (vehicleId && plate) {
         // Si esa matrícula ya es de otro vehículo, la cita pasa a ese (no puede haber dos con la misma).
         const other = await this.db.query<{ id: number }>(
           `SELECT id FROM vehicles WHERE ${plateSql('plate')} = $1 AND id <> $2 ORDER BY created_at, id LIMIT 1`,
@@ -728,7 +750,7 @@ export class SchedulingService {
         );
         if (other.rows[0]) vehicleId = other.rows[0].id;
       }
-      if (vehicleId) {
+      if (vehicleId && !(wasPlaceholder && (!plate || isPlaceholderPlate(plate)))) {
         await this.db.query(
           `UPDATE vehicles
            SET plate = COALESCE($2, plate),
@@ -744,9 +766,19 @@ export class SchedulingService {
             input.vehicle.notes?.trim() || null,
           ],
         );
-      } else if (plate) {
+      } else if (!vehicleId && plate) {
         vehicleId = await this.upsertVehicle(input.vehicle);
       }
+    }
+
+    // El vehículo de verdad queda enlazado a su cliente de verdad.
+    if (vehicleId && clientId) {
+      await this.db.query(
+        `UPDATE vehicles v SET client_id = $2
+         WHERE v.id = $1 AND v.client_id IS NULL AND v.plate !~* '^(GCAL-|SIN[ -]*MATR)'
+           AND EXISTS (SELECT 1 FROM clients c WHERE c.id = $2 AND lower(c.name) <> 'cliente google')`,
+        [vehicleId, clientId],
+      );
     }
 
     const nextWorkType = input.workType?.trim() || currentDetail.work_type || null;
@@ -794,7 +826,7 @@ export class SchedulingService {
       }
 
       const nextPlate = normalizePlate(input.vehicle?.plate) || currentDetail.vehicle_plate || 'SIN-MATRICULA';
-      const nextTitle = `${nextWorkType}${nextPlate ? ` - ${nextPlate}` : ''}`.trim();
+      const nextTitle = `${nextWorkType}${nextPlate && !isPlaceholderPlate(nextPlate) ? ` - ${nextPlate}` : ''}`.trim();
       if (workOrderId) {
         await this.db.query(
           `UPDATE work_orders

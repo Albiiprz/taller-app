@@ -7,6 +7,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { isPlaceholderClient, isPlaceholderPlate, PLACEHOLDER_PLATE_SQL } from '../datos/datos.helpers';
 
 // Orden de reparación sencilla: 3 momentos (entrada, trabajo, salida) y 4 estados que avanzan solos.
 //  · Citado     (PROGRAMADA)       → llega solo desde Google Calendar.
@@ -420,12 +421,13 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Primero el taller tiene que marcar el trabajo como terminado');
     }
 
+    const vehiculo = isPlaceholderPlate(wo.plate) ? 'el vehículo' : `el vehículo ${wo.plate}`;
     const accepted =
       moment === 'ENTRADA'
         ? budget.lines.length > 0
-          ? `Acepto el presupuesto de ${this.eur(conIva(budget.total).total)} IVA incluido y dejo el vehículo ${wo.plate} en el taller.`
-          : `Dejo el vehículo ${wo.plate} en el taller y autorizo el diagnóstico. El presupuesto se me comunicará antes de reparar.`
-        : `Recojo el vehículo ${wo.plate}. ${GARANTIA}`;
+          ? `Acepto el presupuesto de ${this.eur(conIva(budget.total).total)} IVA incluido y dejo ${vehiculo} en el taller.`
+          : `Dejo ${vehiculo} en el taller y autorizo el diagnóstico. El presupuesto se me comunicará antes de reparar.`
+        : `Recojo ${vehiculo}. ${GARANTIA}`;
 
     await this.db.query(
       `INSERT INTO work_order_signatures (work_order_id, moment, signer_name, data_url, accepted_text, recorded_by)
@@ -446,7 +448,7 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
       else await this.audit(wo.id, 'firma', `Entrada firmada por ${signer}`, actor);
     } else {
       await this.setStatus(wo, 'ENTREGADO', actor, `Entregado; firma ${signer}`);
-      if (this.isTacho(wo)) {
+      if (this.isTacho(wo) && !isPlaceholderPlate(wo.plate)) {
         await this.db.query(
           `UPDATE vehicles SET next_tacho_revision = (CURRENT_DATE + INTERVAL '2 years')::date, tacho_reminder_done_for = NULL
            WHERE id = $1 OR (plate = $2 AND $1::bigint IS NULL)`,
@@ -589,6 +591,7 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
           SELECT ap.start_at, ap.work_type FROM appointments ap WHERE ap.work_order_id = wo.id ORDER BY ap.id DESC LIMIT 1
         ) a ON TRUE
         WHERE v2.next_tacho_revision IS NULL
+          AND v2.plate !~* '${PLACEHOLDER_PLATE_SQL}'
           AND wo.status IN ('ENTREGADO', 'FACTURADO', 'CERRADO')
           AND (wo.title ~* 'tac[oóÓ]grafo' OR a.work_type ~* 'tac[oóÓ]grafo')
         GROUP BY v2.id
@@ -620,14 +623,15 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
       FROM work_orders wo
       LEFT JOIN clients c ON c.id = wo.client_id
       WHERE wo.status = 'ENTREGADO'
+        AND EXISTS (SELECT 1 FROM work_order_signatures s WHERE s.work_order_id = wo.id AND s.moment = 'ENTREGA')
       ORDER BY delivered_at ASC, wo.id ASC
     `);
     return res.rows.map((r) => {
       const v = conIva(Number(r.budget) + Number(r.extras));
       return {
         id: String(r.id),
-        plate: r.plate,
-        clientName: r.client_name ?? null,
+        plate: isPlaceholderPlate(r.plate) ? 'Sin matrícula' : r.plate,
+        clientName: isPlaceholderClient(r.client_name) ? null : (r.client_name ?? null),
         deliveredAt: r.delivered_at,
         base: v.base,
         iva: v.iva,
@@ -650,11 +654,12 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     await this.db.query(`
       UPDATE vehicles v SET client_id = last.client_id
       FROM (
-        SELECT DISTINCT ON (vehicle_id) vehicle_id, client_id
-        FROM work_orders WHERE vehicle_id IS NOT NULL AND client_id IS NOT NULL
-        ORDER BY vehicle_id, created_at DESC
+        SELECT DISTINCT ON (wo.vehicle_id) wo.vehicle_id, wo.client_id
+        FROM work_orders wo JOIN clients c ON c.id = wo.client_id
+        WHERE wo.vehicle_id IS NOT NULL AND lower(c.name) <> 'cliente google'
+        ORDER BY wo.vehicle_id, wo.created_at DESC
       ) last
-      WHERE v.id = last.vehicle_id AND v.client_id IS NULL
+      WHERE v.id = last.vehicle_id AND v.client_id IS NULL AND v.plate !~* '${PLACEHOLDER_PLATE_SQL}'
     `);
   }
 

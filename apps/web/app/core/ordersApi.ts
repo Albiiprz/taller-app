@@ -230,12 +230,25 @@ export type InventoryMove = {
   createdAt: string;
 };
 
+// Citas de Google sin datos: llevan un código interno de matrícula y un cliente de relleno.
+export const NO_PLATE = "Sin matrícula";
+export function hasNoPlate(plate?: string | null): boolean {
+  return !plate?.trim() || plate === NO_PLATE || /^(GCAL-|SIN[ -]*MATR)/i.test(plate.trim());
+}
+export function cleanClientName(name?: string | null): string | null {
+  return !name?.trim() || name.trim().toLowerCase() === "cliente google" ? null : name;
+}
+/** «el vehículo 1234ABC», o solo «el vehículo» si la cita no trae matrícula. */
+export function vehicleText(plate?: string | null): string {
+  return hasNoPlate(plate) ? "el vehículo" : `el vehículo ${plate}`;
+}
+
 function mapApiOrderToOtItem(row: ApiWorkOrder): OtItem {
   return {
     id: row.id,
-    plate: row.plate,
+    plate: hasNoPlate(row.plate) ? NO_PLATE : row.plate,
     title: row.title,
-    clientName: row.clientName ?? null,
+    clientName: cleanClientName(row.clientName),
     clientPhone: row.clientPhone ?? null,
     clientEmail: row.clientEmail ?? null,
     vehicleModel: row.vehicleModel ?? null,
@@ -912,7 +925,13 @@ export async function getAppointment(input: { id: string }): Promise<Appointment
   const raw = await apiFetch<AppointmentDetail | ApiWrapped<AppointmentDetail>>(
     `/appointments/${encodeURIComponent(input.id)}`,
   );
-  return unwrap(raw);
+  const appt = unwrap(raw);
+  // Al editar, los datos de relleno salen vacíos para poder escribir los buenos.
+  return {
+    ...appt,
+    client: { ...appt.client, name: cleanClientName(appt.client?.name) ?? "" },
+    vehicle: { ...appt.vehicle, plate: hasNoPlate(appt.vehicle?.plate) ? "" : appt.vehicle.plate },
+  };
 }
 
 export async function updateAppointment(input: {
@@ -976,7 +995,17 @@ export async function getCalendarSummary(input: { from: string; to: string }): P
   const raw = await apiFetch<CalendarSummaryItem[] | ApiWrapped<CalendarSummaryItem[]>>(
     `/calendar/summary?from=${encodeURIComponent(input.from)}&to=${encodeURIComponent(input.to)}`,
   );
-  return unwrap(raw);
+  return unwrap(raw).map((item) => ({
+    ...item,
+    blocks: item.blocks.map((b) => (b.appointment ? {
+      ...b,
+      appointment: {
+        ...b.appointment,
+        clientName: cleanClientName(b.appointment.clientName),
+        vehiclePlate: hasNoPlate(b.appointment.vehiclePlate) ? null : b.appointment.vehiclePlate,
+      },
+    } : b)),
+  }));
 }
 
 export async function createTechnicianTimeBlock(input: {

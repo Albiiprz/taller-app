@@ -1,12 +1,33 @@
 import { DatabaseService } from '../database/database.service';
 
-// Matrícula siempre igual: mayúsculas, sin espacios, guiones ni puntos («5555-dsn» → «5555DSN»).
+// Matrícula real (1234ABC, TO1234A, M1234AB…) una vez quitados espacios, guiones y puntos.
+const REAL_PLATE = /^(\d{4}[A-Z]{3}|[A-Z]{1,2}\d{4}[A-Z]{0,3})$/;
+const REAL_PLATE_SQL = '^([0-9]{4}[A-Z]{3}|[A-Z]{1,2}[0-9]{4}[A-Z]{0,3})$';
+
+// Matrícula siempre igual: «5555-dsn» → «5555DSN». Lo que no es una matrícula («MAQUINA RETRO») se deja como está.
 export function normalizePlate(plate: string | null | undefined): string {
-  return (plate ?? '').toUpperCase().replace(/[\s.-]+/g, '');
+  const text = (plate ?? '').trim().toUpperCase();
+  const compact = text.replace(/[\s.-]+/g, '');
+  return REAL_PLATE.test(compact) ? compact : text;
 }
 
 // La misma regla en SQL, para comparar con lo que ya hay guardado.
-export const plateSql = (col: string) => `upper(regexp_replace(${col}, '[[:space:].-]', '', 'g'))`;
+export const plateSql = (col: string) => {
+  const compact = `upper(regexp_replace(${col}, '[[:space:].-]', '', 'g'))`;
+  return `(CASE WHEN ${compact} ~ '${REAL_PLATE_SQL}' THEN ${compact} ELSE upper(btrim(${col})) END)`;
+};
+
+// Citas sin matrícula: Google les pone un código interno («GCAL-1A2B3C4D») o «SIN-MATRICULA».
+export const PLACEHOLDER_PLATE_SQL = '^(GCAL-|SIN[ -]*MATR)';
+export function isPlaceholderPlate(plate: string | null | undefined): boolean {
+  return /^(GCAL-|SIN[ -]*MATR)/i.test((plate ?? '').trim());
+}
+
+// Cliente de relleno que comparten todas las citas de Google sin datos: nunca se renombra ni se edita.
+export const PLACEHOLDER_CLIENT = 'Cliente Google';
+export function isPlaceholderClient(name: string | null | undefined): boolean {
+  return (name ?? '').trim().toLowerCase() === PLACEHOLDER_CLIENT.toLowerCase();
+}
 
 // Nombre sin mayúsculas ni tildes, para buscar clientes («Autasa» = «AUTASA», «Gómez» = «GOMEZ»).
 export const foldSql = (expr: string) =>
@@ -72,7 +93,8 @@ export async function findOrCreateVehicle(
   clientId: number | null,
 ): Promise<{ id: number; clientId: number | null } | null> {
   const plate = normalizePlate(plateRaw);
-  if (!plate) return null;
+  // Sin matrícula real no hay vehículo que enlazar: si no, todos esos coches compartirían cliente.
+  if (!plate || isPlaceholderPlate(plate)) return null;
   const found = await db.query<{ id: number; client_id: number | null }>(
     `SELECT id, client_id FROM vehicles WHERE ${plateSql('plate')} = $1 ORDER BY created_at, id LIMIT 1`,
     [plate],

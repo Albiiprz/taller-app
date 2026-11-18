@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { listInventoryProducts, listWorkOrders, updateWorkOrderStatus, type AppRole, type InventoryProduct } from "../core/ordersApi";
+import { hasNoPlate, listInventoryProducts, listWorkOrders, updateWorkOrderStatus, vehicleText, type AppRole, type InventoryProduct } from "../core/ordersApi";
 import {
   addSignature,
   empezar,
@@ -67,6 +67,14 @@ function when(o: OtItem, today: string) {
 function work(o: OtItem) {
   return o.appointmentWorkType || o.title;
 }
+// Si la cita no trae matrícula, se nombra por el cliente o el trabajo.
+function carName(o: OtItem) {
+  return hasNoPlate(o.plate) ? (o.clientName || o.appointmentWorkType || o.title) : o.plate;
+}
+function carSub(o: OtItem) {
+  return hasNoPlate(o.plate) ? `Sin matrícula · ${o.appointmentWorkType || o.title}` : `${o.clientName || "Sin cliente"} · ${o.appointmentWorkType || o.title}`;
+}
+
 const IVA = 0.21;
 function eur(n: number) {
   return `${n.toFixed(2).replace(".", ",")} €`;
@@ -178,13 +186,13 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
       const role = (roles[0] ?? "Oficina") as AppRole;
       if (zone === "listos") {
         await terminar(o.id);
-        say(`${o.plate} está listo para entregar.`);
+        say(`${carName(o)}: listo para entregar.`);
       } else if (zone === "taller") {
         await updateWorkOrderStatus({ id: o.id, toStatus: "RECEPCION", actorRole: role, actorName: activeUser?.name, reason: "Ha llegado (movido en Hoy)", force: true });
-        say(from === "citado" ? `${o.plate} ya está en el taller, sin firma. Recógela desde su ficha.` : `${o.plate} vuelve al taller.`);
+        say(from === "citado" ? `${carName(o)}: ya en el taller, sin firma. Recógela desde su ficha.` : `${carName(o)}: vuelve al taller.`);
       } else {
         await updateWorkOrderStatus({ id: o.id, toStatus: "PROGRAMADA", actorRole: role, actorName: activeUser?.name, reason: "Vuelve a citado (movido en Hoy)", force: true });
-        say(`${o.plate} vuelve a «Llegan hoy».`);
+        say(`${carName(o)}: vuelve a «Llegan hoy».`);
       }
       await load();
     } catch (e) {
@@ -207,7 +215,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     if (!arrival) return;
     try {
       await addSignature(arrival.id, { moment: "ENTRADA", signerName: name, dataUrl });
-      say(`${arrival.plate} ya está en el taller. Entrada firmada.`);
+      say(`${carName(arrival)}: ya en el taller. Entrada firmada.`);
       setArrival(null);
       await load();
     } catch (e) {
@@ -237,7 +245,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
   function reminderText(o: OtItem) {
     const d = new Date(startOf(o) ?? "");
     const dia = d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
-    return `Hola${o.clientName ? ` ${o.clientName}` : ""}, le recordamos su cita en Talleres MALU mañana, ${dia}, a las ${hour(startOf(o))}, para ${work(o).toLowerCase()} del vehículo ${o.plate}. Estamos en el Polígono Torrehierro, C/ Marconi 393B (Talavera). Si no puede venir, avísenos por aquí. ¡Gracias!`;
+    return `Hola${o.clientName ? ` ${o.clientName}` : ""}, le recordamos su cita en Talleres MALU mañana, ${dia}, a las ${hour(startOf(o))}, para ${work(o).toLowerCase()}${hasNoPlate(o.plate) ? "" : ` del vehículo ${o.plate}`}. Estamos en el Polígono Torrehierro, C/ Marconi 393B (Talavera). Si no puede venir, avísenos por aquí. ¡Gracias!`;
   }
 
   function say(m: string) {
@@ -299,7 +307,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
                     <Link href={`/ordenes/${o.id}`} className="flex gap-4">
                       <span className="w-1.5 shrink-0 rounded-full bg-green-600" />
                       <span className="min-w-0">
-                        <span className="block text-[44px] font-extrabold leading-none tracking-tight text-[#0f2a44]">{o.plate}</span>
+                        <span className="block text-[36px] font-extrabold leading-none tracking-tight text-[#0f2a44]">{carName(o)}</span>
                         <span className="mt-2 block text-[20px] font-extrabold text-[#0f2a44]">{o.clientName || "Sin cliente"}</span>
                         <span className="block text-[19px] text-slate-700">{work(o)}</span>
                         <span className="mt-1 block text-[17px] text-slate-500">En marcha desde las <b className="font-semibold text-slate-700">{hour(sums[o.id]?.startedAt)}</b></span>
@@ -319,7 +327,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
             )}
             <Eyebrow>Pendientes</Eyebrow>
             {pendientes.length === 0 ? <Empty>No tienes nada pendiente.</Empty> : pendientes.map((o) => (
-              <Row key={o.id} lead={when(o, today)} title={o.plate} sub={work(o)} href={undefined}
+              <Row key={o.id} lead={when(o, today)} title={carName(o)} sub={hasNoPlate(o.plate) ? `Sin matrícula · ${work(o)}` : work(o)} href={undefined}
                 right={<Button size="sm" disabled={busy === o.id} onClick={() => void act(o, "empezar")}>Empiezo</Button>} />
             ))}
             {otros.length > 0 && (
@@ -328,7 +336,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
                   Ver trabajos de compañeros <I name="chevron" className={`h-6 w-6 text-slate-600 transition-transform ${showOthers ? "rotate-90" : ""}`} />
                 </button>
                 {showOthers && otros.map((o) => (
-                  <Row key={o.id} lead={when(o, today)} title={o.plate} sub={`${work(o)}${o.technicianName ? ` · ${o.technicianName}` : ""}`} href={`/ordenes/${o.id}`} right={<StepPill step={stepOf(o.stage)} />} />
+                  <Row key={o.id} lead={when(o, today)} title={carName(o)} sub={`${work(o)}${o.technicianName ? ` · ${o.technicianName}` : ""}`} href={`/ordenes/${o.id}`} right={<StepPill step={stepOf(o.stage)} />} />
                 ))}
               </>
             )}
@@ -359,7 +367,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
 
   const search = found.length > 0 && (
     <div className="mt-3">
-      {found.map((o) => <Row key={o.id} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`} right={<StepPill step={stepOf(o.stage)} />} />)}
+      {found.map((o) => <Row key={o.id} title={carName(o)} sub={carSub(o)} href={`/ordenes/${o.id}`} right={<StepPill step={stepOf(o.stage)} />} />)}
     </div>
   );
 
@@ -402,7 +410,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           {loading ? <Empty>Cargando…</Empty> : groups.llegan.length === 0 ? <Empty>No hay más citas para hoy.</Empty> : (
             <>
               <div className="lg:hidden">
-                {groups.llegan.map((o) => <Row key={o.id} lead={when(o, today)} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`}
+                {groups.llegan.map((o) => <Row key={o.id} lead={when(o, today)} title={carName(o)} sub={carSub(o)} href={`/ordenes/${o.id}`}
                   right={<MoveButton label="Ha llegado" kind="outline" disabled={busy === o.id} onClick={() => void moveTo(o, "taller")} />} />)}
               </div>
               <table className="hidden w-full text-left lg:table">
@@ -415,7 +423,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
                   {groups.llegan.map((o) => (
                     <tr key={o.id} {...dragProps(o)} className={`cursor-grab border-b border-slate-200 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`} onClick={() => { window.location.href = `/ordenes/${o.id}`; }}>
                       <td className="py-4 font-extrabold tabular-nums text-[#0f2a44]">{when(o, today)}</td>
-                      <td className="py-4 font-extrabold text-[#0f2a44]">{o.plate}</td>
+                      <td className={`py-4 ${hasNoPlate(o.plate) ? "text-slate-400" : "font-extrabold text-[#0f2a44]"}`}>{o.plate}</td>
                       <td className="py-4 text-slate-700">{o.clientName || "—"}</td>
                       <td className="py-4 text-slate-700">{work(o)}</td>
                       <td className="py-4 text-right">
@@ -437,12 +445,12 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           <div className="lg:hidden">
             <SectionHeader id="taller" title="En taller" right={plural(groups.taller.length, "vehículo", "vehículos")} />
             {groups.taller.length === 0 ? <Empty>Nada en el taller ahora.</Empty> : groups.taller.map((o) => (
-              <Row key={o.id} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}${o.technicianName ? ` · ${o.technicianName}` : ""}`} href={`/ordenes/${o.id}`}
+              <Row key={o.id} title={carName(o)} sub={`${carSub(o)}${o.technicianName ? ` · ${o.technicianName}` : ""}`} href={`/ordenes/${o.id}`}
                 right={<MoveButton label="Está listo" kind="success" disabled={busy === o.id} onClick={() => void moveTo(o, "listos")} />} />
             ))}
             <SectionHeader id="listos" title="Listos para entregar" right={plural(groups.listos.length, "vehículo", "vehículos")} />
             {groups.listos.length === 0 ? <Empty>Nada pendiente de entregar.</Empty> : groups.listos.map((o) => (
-              <Row key={o.id} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`} href={`/ordenes/${o.id}`} right={<StepPill step="listo" />} />
+              <Row key={o.id} title={carName(o)} sub={carSub(o)} href={`/ordenes/${o.id}`} right={<StepPill step="listo" />} />
             ))}
           </div>
         </div>
@@ -454,8 +462,8 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           {groups.taller.length === 0 ? <Empty>Nada en el taller.</Empty> : groups.taller.map((o) => (
             <Link key={o.id} href={`/ordenes/${o.id}`} {...dragProps(o)} className={`flex cursor-grab items-center gap-3 border-b border-slate-200 px-1 py-3.5 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`}>
               <span className="min-w-0 flex-1">
-                <b className="block text-[#0f2a44]">{o.plate}</b>
-                <span className="block truncate text-[15px] text-slate-600">{o.clientName || "Sin cliente"} · {work(o)}</span>
+                <b className="block truncate text-[#0f2a44]">{carName(o)}</b>
+                <span className="block truncate text-[15px] text-slate-600">{carSub(o)}</span>
               </span>
               <span className="shrink-0 text-[15px] text-slate-600">{sums[o.id]?.running ? `desde ${hour(sums[o.id]?.startedAt)}` : "parado"}</span>
             </Link>
@@ -466,8 +474,8 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           {groups.listos.length === 0 ? <Empty>Nada por entregar.</Empty> : groups.listos.map((o) => (
             <Link key={o.id} href={`/ordenes/${o.id}`} {...dragProps(o)} className={`flex cursor-grab items-center gap-3 border-b border-slate-200 px-1 py-3.5 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`}>
               <span className="min-w-0 flex-1">
-                <b className="block text-[#0f2a44]">{o.plate}</b>
-                <span className="block truncate text-[15px] text-slate-600">{o.clientName || "Sin cliente"} · {work(o)}</span>
+                <b className="block truncate text-[#0f2a44]">{carName(o)}</b>
+                <span className="block truncate text-[15px] text-slate-600">{carSub(o)}</span>
               </span>
               <I name="chevron" className="h-5 w-5 shrink-0 text-slate-400" />
             </Link>
@@ -476,12 +484,12 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           <p className="mt-6 text-[14px] text-slate-500">Para entregar, abre el coche y recoge la firma del cliente.</p>
         </aside>
       </div>
-      <Sheet open={!!arrival} title={arrival ? `Ha llegado · ${arrival.plate}` : ""} onClose={() => setArrival(null)}>
+      <Sheet open={!!arrival} title={arrival ? `Ha llegado · ${carName(arrival)}` : ""} onClose={() => setArrival(null)}>
         {arrival && (() => {
           const total = arrivalBudget ? arrivalBudget.lines.reduce((a, l) => a + l.qty * l.price, 0) : 0;
           const text = arrivalBudget && arrivalBudget.lines.length > 0
-            ? `Acepto el presupuesto de ${eur(total * (1 + IVA))} IVA incluido y dejo el vehículo ${arrival.plate} en el taller.`
-            : `Dejo el vehículo ${arrival.plate} en el taller y autorizo el diagnóstico. El presupuesto se me comunicará antes de reparar.`;
+            ? `Acepto el presupuesto de ${eur(total * (1 + IVA))} IVA incluido y dejo ${vehicleText(arrival.plate)} en el taller.`
+            : `Dejo ${vehicleText(arrival.plate)} en el taller y autorizo el diagnóstico. El presupuesto se me comunicará antes de reparar.`;
           return (
             <div className="space-y-4">
               <p className="text-[17px] text-slate-700">{arrival.clientName || "Sin cliente"} · {work(arrival)}</p>
@@ -509,7 +517,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           const link = waLink(o.clientPhone, reminderText(o));
           const done = sent.includes(o.id);
           return (
-            <Row key={o.id} lead={hour(startOf(o))} title={o.plate} sub={`${o.clientName || "Sin cliente"} · ${work(o)}`}
+            <Row key={o.id} lead={hour(startOf(o))} title={carName(o)} sub={carSub(o)}
               right={link ? (
                 <a href={link} target="_blank" rel="noreferrer" onClick={() => markSent(o.id)}
                   className={`shrink-0 rounded-lg px-4 py-2 text-[16px] font-bold ${done ? "border border-slate-300 text-slate-500" : "bg-green-600 text-white"}`}>

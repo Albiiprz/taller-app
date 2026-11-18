@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
-import { normalizePlate, plateSql } from '../datos/datos.helpers';
+import { isPlaceholderClient, isPlaceholderPlate, normalizePlate, plateSql } from '../datos/datos.helpers';
 
 export interface ClientRow {
   id: number;
@@ -34,11 +34,12 @@ export class ClientsService {
          FROM clients c
          LEFT JOIN vehicles v ON v.client_id = c.id
          LEFT JOIN appointments a ON a.client_id = c.id AND a.status = 'ACTIVE'
-        WHERE LOWER(c.name) LIKE $1
+        WHERE LOWER(c.name) <> 'cliente google' AND (
+              LOWER(c.name) LIKE $1
            OR c.phone LIKE $1
            OR LOWER(COALESCE(c.company,'')) LIKE $1
            OR EXISTS (SELECT 1 FROM vehicles vv WHERE vv.client_id = c.id
-                      AND (LOWER(vv.plate) LIKE $1 OR ${plateSql('vv.plate')} LIKE $3))
+                      AND (LOWER(vv.plate) LIKE $1 OR ${plateSql('vv.plate')} LIKE $3)))
         GROUP BY c.id
         ORDER BY MAX(a.start_at) DESC NULLS LAST, c.name
         LIMIT $2`,
@@ -46,7 +47,7 @@ export class ClientsService {
     );
     return rows.rows.map((r) => ({
       ...r,
-      plates: r.plates ? r.plates.split(',').filter(Boolean) : [],
+      plates: r.plates ? r.plates.split(',').filter((x) => x && !isPlaceholderPlate(x)) : [],
       models: r.models ? r.models.split(',').filter(Boolean) : [],
     }));
   }
@@ -83,10 +84,18 @@ export class ClientsService {
       [id],
     );
 
-    return { ...client, vehicles: vehiclesRes.rows, appointments: appsRes.rows };
+    return {
+      ...client,
+      vehicles: vehiclesRes.rows.filter((v) => !isPlaceholderPlate(v.plate)),
+      appointments: appsRes.rows.map((a) => ({ ...a, plate: isPlaceholderPlate(a.plate) ? null : a.plate })),
+    };
   }
 
   async update(id: number, data: { name?: string; phone?: string; email?: string; company?: string }) {
+    const current = await this.db.query<{ name: string }>('SELECT name FROM clients WHERE id = $1', [id]);
+    if (isPlaceholderClient(current.rows[0]?.name)) {
+      throw new BadRequestException('Este cliente es de relleno: corrige el cliente desde la cita.');
+    }
     await this.db.query(
       `UPDATE clients
           SET name    = COALESCE($2, name),

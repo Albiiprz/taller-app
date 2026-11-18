@@ -151,8 +151,10 @@ function NuevaCitaForm() {
         const day = days[0];
         if (!day) return;
         setDayStatus(day.status);
-        setMorningSlots(day.morningSlots);
-        setAfternoonSlots(day.afternoonSlots);
+        // Las horas de hoy que ya han pasado no se ofrecen.
+        const upcoming = (slot: { startAt: string }) => new Date(slot.startAt).getTime() > Date.now();
+        setMorningSlots(day.morningSlots.filter(upcoming));
+        setAfternoonSlots(day.afternoonSlots.filter(upcoming));
       } catch (e) {
         setError(e instanceof Error ? e.message : "No pude cargar las horas libres de ese día.");
         setDayStatus("RED");

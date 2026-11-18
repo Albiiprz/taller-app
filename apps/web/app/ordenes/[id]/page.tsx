@@ -10,7 +10,9 @@ import {
   getWorkOrderAudit,
   getWorkOrderById,
   getWorkOrderNotes,
+  hasNoPlate,
   listInventoryProducts,
+  vehicleText,
   type InventoryProduct,
   type WorkOrderAuditEvent,
   type WorkOrderNote,
@@ -297,10 +299,10 @@ export default function OrdenPage() {
   const canEditLines = isOffice && !budget.accepted && step !== "entregado";
   const vat = conIva(budget.totalWithExtras);
   const entradaText = budget.lines.length > 0
-    ? `Acepto el presupuesto de ${eur(conIva(total).total)} IVA incluido y dejo el vehículo ${ot.plate} en el taller.`
-    : `Dejo el vehículo ${ot.plate} en el taller y autorizo el diagnóstico. El presupuesto se me comunicará antes de reparar.`;
-  const salidaText = `Recojo el vehículo ${ot.plate}. ${summary.garantia}`;
-  const listoMsg = `Hola ${ot.clientName ?? ""}, su vehículo ${ot.plate} ya está listo en Talleres MALU. Importe: ${eur(vat.total)} IVA incluido.`;
+    ? `Acepto el presupuesto de ${eur(conIva(total).total)} IVA incluido y dejo ${vehicleText(ot.plate)} en el taller.`
+    : `Dejo ${vehicleText(ot.plate)} en el taller y autorizo el diagnóstico. El presupuesto se me comunicará antes de reparar.`;
+  const salidaText = `Recojo ${vehicleText(ot.plate)}. ${summary.garantia}`;
+  const listoMsg = `Hola ${ot.clientName ?? ""}, ${hasNoPlate(ot.plate) ? "su vehículo" : `su vehículo ${ot.plate}`} ya está listo en Talleres MALU. Importe: ${eur(vat.total)} IVA incluido.`;
 
   const saveLines = (lines: BudgetLine[]) => run(() => saveBudgetLines(id, lines));
 
@@ -309,7 +311,10 @@ export default function OrdenPage() {
       {/* Cabecera del vehículo */}
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
-          <h1 className="text-[48px] font-extrabold leading-none tracking-tight text-[#0f2a44]">{ot.plate}</h1>
+          <h1 className={`font-extrabold leading-none tracking-tight text-[#0f2a44] ${hasNoPlate(ot.plate) ? "text-[34px]" : "text-[48px]"}`}>{ot.plate}</h1>
+          {hasNoPlate(ot.plate) && isOffice && ot.appointmentId && (
+            <Link href={`/citas/${ot.appointmentId}?volver=/ordenes/${id}`} className="mt-2 inline-block text-[16px] font-semibold text-amber-700 underline underline-offset-4">Añadir la matrícula</Link>
+          )}
           <p className="mt-3 text-[21px] text-slate-700">{ot.clientName || "Sin cliente"}</p>
           <p className="text-[21px] text-slate-700">{work}</p>
         </div>
@@ -344,7 +349,7 @@ export default function OrdenPage() {
         {budget.accepted && <p className="text-[15px] text-green-700">Aceptado por {budget.authorizedBy} ({budget.authorizedVia}) · {when(budget.authorizedAt)}</p>}
         {canEditLines && budget.lines.length > 0 && waLink(ot.clientPhone, "") && (
           <a className="mt-3 inline-flex items-center gap-2 text-[16px] text-slate-600 underline underline-offset-4"
-            href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, el presupuesto para ${ot.plate} es de ${eur(conIva(total).total)} IVA incluido: ${budget.lines.map((l) => l.concept).join(", ")}. ¿Le parece bien?`)!} target="_blank" rel="noreferrer">
+            href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, el presupuesto para ${vehicleText(ot.plate)} es de ${eur(conIva(total).total)} IVA incluido: ${budget.lines.map((l) => l.concept).join(", ")}. ¿Le parece bien?`)!} target="_blank" rel="noreferrer">
             <I name="whatsapp" className="h-5 w-5" />Mandar presupuesto por WhatsApp
           </a>
         )}
@@ -374,7 +379,7 @@ export default function OrdenPage() {
               </div>
               {waLink(ot.clientPhone, "") && (
                 <a className="mt-3 inline-flex items-center gap-2 text-[16px] text-slate-600 underline underline-offset-4" target="_blank" rel="noreferrer"
-                  href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, en ${ot.plate} hace falta también: ${e.description}${e.amount !== null ? ` (${eur(conIva(e.amount).total)} IVA incluido)` : ""}. ¿Lo hacemos?`)!}>
+                  href={waLink(ot.clientPhone, `Hola ${ot.clientName ?? ""}, en ${vehicleText(ot.plate)} hace falta también: ${e.description}${e.amount !== null ? ` (${eur(conIva(e.amount).total)} IVA incluido)` : ""}. ¿Lo hacemos?`)!}>
                   <I name="whatsapp" className="h-5 w-5" />Preguntar por WhatsApp
                 </a>
               )}
