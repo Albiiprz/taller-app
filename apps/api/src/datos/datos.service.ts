@@ -133,7 +133,7 @@ export class DatosService implements OnModuleInit, OnModuleDestroy {
       const clientId = await findOrCreateClient(this.db, { name: split.client, company: split.client });
       await this.db.query(`UPDATE work_orders SET client_id = $2, title = $3 WHERE id = $1`, [wo.id, clientId, split.title]);
       if (wo.vehicle_id) {
-        await this.db.query(`UPDATE vehicles SET client_id = $2 WHERE id = $1 AND ${noClient('vehicles')}`, [wo.vehicle_id, clientId]);
+        await this.db.query(`UPDATE vehicles SET client_id = $2 WHERE id = $1 AND plate !~* '${PLACEHOLDER_PLATE_SQL}' AND ${noClient('vehicles')}`, [wo.vehicle_id, clientId]);
       }
       fixed += 1;
     }
@@ -143,7 +143,7 @@ export class DatosService implements OnModuleInit, OnModuleDestroy {
       const clientId = await findOrCreateClient(this.db, { name: split.client, company: split.client });
       await this.db.query(`UPDATE appointments SET client_id = $2, work_type = $3 WHERE id = $1`, [a.id, clientId, split.title]);
       if (a.vehicle_id) {
-        await this.db.query(`UPDATE vehicles SET client_id = $2 WHERE id = $1 AND ${noClient('vehicles')}`, [a.vehicle_id, clientId]);
+        await this.db.query(`UPDATE vehicles SET client_id = $2 WHERE id = $1 AND plate !~* '${PLACEHOLDER_PLATE_SQL}' AND ${noClient('vehicles')}`, [a.vehicle_id, clientId]);
       }
       if (a.work_order_id) {
         await this.db.query(

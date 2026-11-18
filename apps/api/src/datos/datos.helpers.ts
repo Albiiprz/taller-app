@@ -33,6 +33,7 @@ export function isPlaceholderClient(name: string | null | undefined): boolean {
 export const foldSql = (expr: string) =>
   `translate(lower(btrim(${expr})), 'áàäâãéèëêíìïîóòöôõúùüûç', 'aaaaaeeeeiiiiooooouuuuc')`;
 
+const NOT_A_CLIENT = /\b(revision|revisar|dtco|tacografo|digital|analogico|actualizacion|descarga|limitador|frio|atp|cambio|cambiar|rueda|averia|calibr\w*|sensor|urgente|pendiente|llamar|confirmar|hora|manana|tarde|cita)\b/;
 const PLATE_ONLY = /^(\d{4}[A-Z]{3}|[A-Z]{1,2}\d{4}[A-Z]{1,2})$/;
 
 // «Revisión tacógrafo (AUTASA)» → { title: 'Revisión tacógrafo', client: 'AUTASA' }. Si no hay paréntesis al final, null.
@@ -41,6 +42,9 @@ export function splitClientFromTitle(title: string | null | undefined): { title:
   if (!m) return null;
   const client = m[2].trim();
   if (!client || PLATE_ONLY.test(normalizePlate(client))) return null;
+  // Entre paréntesis a veces va una nota del trabajo y no el cliente: «(REVISION DTCO)», «(no sabe hora)».
+  const plain = client.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (client.split(/\s+/).length > 4 || NOT_A_CLIENT.test(plain)) return null;
   return { title: m[1].trim() || client, client };
 }
 

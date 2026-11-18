@@ -381,17 +381,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
       CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs(entity_type, entity_id);
 
-      INSERT INTO products (id, name, stock, min_stock, unit)
-      VALUES ('TACO-001', 'Sensor velocidad', 20, 6, 'ud')
-      ON CONFLICT (id) DO NOTHING;
 
-      INSERT INTO products (id, name, stock, min_stock, unit)
-      VALUES ('TACO-017', 'Cable CAN', 25, 8, 'ud')
-      ON CONFLICT (id) DO NOTHING;
-
-      INSERT INTO products (id, name, stock, min_stock, unit)
-      VALUES ('MANT-110', 'Filtro aceite', 40, 10, 'ud')
-      ON CONFLICT (id) DO NOTHING;
     `);
   }
 }
