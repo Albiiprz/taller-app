@@ -850,7 +850,7 @@ export default function CalendarioPage() {
         style={getBlockSurfaceStyle(event.type, event.color)}
       >
         <p className={`${compact ? "text-[13px]" : "text-[15px]"} font-bold tabular-nums`}>{event.timeLabel}</p>
-        <p className={`mt-0.5 line-clamp-1 ${compact ? "text-[14px]" : "text-[17px]"} font-extrabold`}>{event.title}</p>
+        <p className={`mt-0.5 line-clamp-2 break-words ${compact ? "text-[14px] leading-tight" : "text-[17px]"} font-extrabold`}>{event.title}</p>
         {event.appointment?.workType ? (
           <p className={`line-clamp-1 ${compact ? "text-[12px]" : "text-[15px]"} text-slate-600`}>{event.appointment.workType}</p>
         ) : null}
@@ -860,6 +860,28 @@ export default function CalendarioPage() {
         </p>
         {renderHoverCard(event)}
       </button>
+    );
+  }
+
+  // Móvil y tablet: día y semana como lista (la rejilla por horas no cabe en una pantalla estrecha).
+  function renderDayList(days: Array<{ ymd: string; isToday: boolean; events: UiSummaryEvent[] }>) {
+    return (
+      <div className="lg:hidden">
+        {days.map((day) => (
+          <div key={`${day.ymd}-lista`} className="border-b border-slate-200 py-4 first:pt-0">
+            <p className="mb-2 flex items-center gap-2 text-[17px] font-extrabold text-[#0f2a44]">
+              {capFirst(formatShortDayTitle(day.ymd))}
+              {day.isToday ? <span className="rounded-md bg-[#0f2a44] px-2 py-0.5 text-[13px] font-bold text-white">Hoy</span> : null}
+              <span className="ml-auto text-[14px] font-normal text-slate-500">{day.events.length || ""}</span>
+            </p>
+            {day.events.length === 0 ? (
+              <p className="text-[15px] text-slate-400">Sin citas</p>
+            ) : (
+              <div className="space-y-2">{[...day.events].sort((x, y) => x.startAt.localeCompare(y.startAt)).map((event) => renderSummaryChip(event))}</div>
+            )}
+          </div>
+        ))}
+      </div>
     );
   }
 
@@ -1240,7 +1262,9 @@ export default function CalendarioPage() {
           ) : items.length === 0 ? (
             <Empty>No hay nada previsto o no hay personas activas.</Empty>
           ) : summaryView === "day" ? (
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <>
+            {renderDayList([{ ymd: selectedDay, isToday: selectedDay === todayYmd(), events: summaryEvents.filter((event) => event.dateKey === selectedDay) }])}
+            <div className="hidden overflow-x-auto rounded-xl border border-slate-200 lg:block">
               <div style={{ minWidth: `${64 + summaryRows.length * 180}px` }}>
                 <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `64px repeat(${summaryRows.length}, minmax(180px, 1fr))` }}>
                   <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-3 text-[13px] font-semibold text-slate-500">Hora</div>
@@ -1322,9 +1346,12 @@ export default function CalendarioPage() {
                 </div>
               </div>
             </div>
+            </>
           ) : summaryView === "week" ? (
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <div className="min-w-[980px]">
+            <>
+            {renderDayList(weekGrid)}
+            <div className="hidden overflow-x-auto rounded-xl border border-slate-200 lg:block">
+              <div className="min-w-[980px] lg:min-w-0">
                 <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `64px repeat(7, minmax(130px, 1fr))` }}>
                   <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-3 text-[13px] font-semibold text-slate-500">Hora</div>
                   {weekGrid.map((day) => (
@@ -1357,6 +1384,7 @@ export default function CalendarioPage() {
                 ))}
               </div>
             </div>
+            </>
           ) : (
             <>
               {/* Móvil: solo los días con algo */}

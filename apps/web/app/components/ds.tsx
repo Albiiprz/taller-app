@@ -171,7 +171,7 @@ export function Shell({ children, back, title, right, wide = false, hideNav = fa
         </div>
       </header>
 
-      <main className={`mx-auto w-full px-4 pb-32 pt-5 lg:pb-12 lg:pt-8 ${wide ? "max-w-6xl" : "max-w-3xl"}`}>{children}</main>
+      <main className={`ds-page mx-auto w-full min-w-0 px-4 pb-32 pt-5 lg:pb-12 lg:pt-8 ${wide ? "max-w-6xl" : "max-w-3xl"}`}>{children}</main>
 
       {!hideNav && (
         <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
@@ -322,7 +322,7 @@ export function Button({ kind = "primary", size = "md", full, className = "", ic
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   const sz = size === "lg" ? "px-5 py-[18px] text-[22px] rounded-xl" : size === "sm" ? "px-4 py-2 text-[16px] rounded-lg" : "px-5 py-3 text-[18px] rounded-xl";
   return (
-    <button {...rest} className={`inline-flex items-center justify-center gap-2 font-bold transition disabled:opacity-40 ${sz} ${BTN[kind]} ${full ? "w-full" : ""} ${className}`}>
+    <button {...rest} className={`inline-flex items-center justify-center gap-2 font-bold transition active:scale-[0.97] disabled:opacity-40 disabled:active:scale-100 ${sz} ${BTN[kind]} ${full ? "w-full" : ""} ${className}`}>
       {icon && <I name={icon} className={size === "lg" ? "h-7 w-7" : "h-5 w-5"} strokeWidth={2.2} />}
       {children}
     </button>
@@ -412,15 +412,15 @@ export function Empty({ children }: { children: React.ReactNode }) {
 
 export function Toast({ message }: { message: string }) {
   if (!message) return null;
-  return <div className="fixed inset-x-4 bottom-28 z-50 mx-auto max-w-md rounded-xl bg-[#0f2a44] px-4 py-3 text-center text-[16px] font-semibold text-white shadow-xl lg:bottom-8">{message}</div>;
+  return <div className="ds-toast fixed inset-x-4 bottom-28 z-50 mx-auto max-w-md rounded-xl bg-[#0f2a44] px-4 py-3 text-center text-[16px] font-semibold text-white shadow-xl lg:bottom-8">{message}</div>;
 }
 
 /** Ventana sencilla (para firmar, ajustar…). */
 export function Sheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center" onClick={onClose}>
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="ds-fade fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center" onClick={onClose}>
+      <div className="ds-sheet max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-[22px] font-extrabold text-[#0f2a44]">{title}</h3>
           <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-[16px] text-slate-500">Cerrar</button>

@@ -781,3 +781,26 @@ a[data-tap]:not(.ds *) {
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* --- Microanimaciones (cortas y suaves; nada si el móvil pide menos movimiento) --- */
+/* Solo opacidad: un transform en <main> descolocaría las barras fijas de dentro mientras dura. */
+@keyframes ds-page-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ds-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ds-sheet-up { from { opacity: 0.6; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@keyframes ds-sheet-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+.ds-page { animation: ds-page-in 0.22s ease-out both; }
+.ds-fade { animation: ds-fade-in 0.16s ease-out both; }
+.ds-sheet { animation: ds-sheet-up 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@media (min-width: 640px) { .ds-sheet { animation-name: ds-sheet-pop; } }
+.ds-toast { animation: ds-sheet-up 0.2s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .ds-page, .ds-fade, .ds-sheet, .ds-toast { animation: none; }
+}
+
+/* --- Campos que no se salen de su sitio (sobre todo fecha y hora en iPhone) --- */
+.ds input, .ds select, .ds textarea { min-width: 0; max-width: 100%; }
+.ds input[type="date"], .ds input[type="time"], .ds input[type="month"], .ds input[type="datetime-local"] {
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; min-height: 3rem; text-align: left;
+}
+.ds input::-webkit-date-and-time-value { text-align: left; }
+.ds .grid > * { min-width: 0; }

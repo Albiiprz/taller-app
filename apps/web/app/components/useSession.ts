@@ -195,9 +195,13 @@ export function initUsersIfNeeded() {
   localStorage.setItem(STORAGE_ACTIVE_USER, "u_admin");
 }
 
+// Lo último leído, para que al cambiar de pantalla el menú salga ya (sin parpadeo).
+// En la primera carga está vacío, igual que en el servidor, así que no descuadra nada.
+let sessionCache: { users: User[]; activeUserId: string } | null = null;
+
 export function useSession() {
-  const [users, setUsers] = useState<User[]>([]);
-  const [activeUserId, setActiveUserId] = useState<string>("");
+  const [users, setUsers] = useState<User[]>(() => sessionCache?.users ?? []);
+  const [activeUserId, setActiveUserId] = useState<string>(() => sessionCache?.activeUserId ?? "");
 
   function load() {
     initUsersIfNeeded();
@@ -206,6 +210,7 @@ export function useSession() {
     const normalized = (Array.isArray(uRaw) ? uRaw : [])
       .filter(isRecord)
       .map((item) => normalizeStoredUser(item));
+    sessionCache = { users: normalized, activeUserId: a };
     setUsers(normalized);
     setActiveUserId(a);
   }
@@ -231,11 +236,13 @@ export function useSession() {
 
   function saveUsers(next: User[]) {
     setUsers(next);
+    sessionCache = { users: next, activeUserId: sessionCache?.activeUserId ?? activeUserId };
     localStorage.setItem(STORAGE_USERS, JSON.stringify(next));
   }
 
   function setActive(id: string) {
     setActiveUserId(id);
+    sessionCache = { users: sessionCache?.users ?? users, activeUserId: id };
     localStorage.setItem(STORAGE_ACTIVE_USER, id);
   }
 

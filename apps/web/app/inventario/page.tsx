@@ -620,17 +620,17 @@ function InventarioPageContent() {
       <div className="mt-8 flex items-center justify-center border-t border-slate-200 pt-4 text-[17px] text-[#0f2a44]">
         {canManage && (
           <>
-            <button type="button" onClick={() => setImportOpen(true)} className="flex flex-1 items-center justify-center gap-2 py-2 hover:underline">
+            <button type="button" onClick={() => setImportOpen(true)} className="flex min-w-0 flex-1 flex-col items-center justify-center gap-1 whitespace-nowrap py-2 text-[15px] hover:underline sm:flex-row sm:gap-2 sm:text-[17px]">
               <I name="upload" className="h-6 w-6" /> Cargar Excel
             </button>
             <span className="h-7 w-px bg-slate-300" />
           </>
         )}
-        <button type="button" onClick={() => setHistoryOpen(true)} className="flex flex-1 items-center justify-center gap-2 py-2 hover:underline">
+        <button type="button" onClick={() => setHistoryOpen(true)} className="flex min-w-0 flex-1 flex-col items-center justify-center gap-1 whitespace-nowrap py-2 text-[15px] hover:underline sm:flex-row sm:gap-2 sm:text-[17px]">
           <I name="list" className="h-6 w-6" /> Movimientos
         </button>
         <span className="h-7 w-px bg-slate-300" />
-        <button type="button" onClick={() => void printWithCodes(products.filter((p) => (p.kind ?? "pieza") !== "servicio"))} className="flex flex-1 items-center justify-center gap-2 py-2 hover:underline">
+        <button type="button" onClick={() => void printWithCodes(products.filter((p) => (p.kind ?? "pieza") !== "servicio"))} className="flex min-w-0 flex-1 flex-col items-center justify-center gap-1 whitespace-nowrap py-2 text-[15px] hover:underline sm:flex-row sm:gap-2 sm:text-[17px]">
           <I name="doc" className="h-6 w-6" /> Etiquetas
         </button>
       </div>

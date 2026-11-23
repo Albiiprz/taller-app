@@ -296,9 +296,9 @@ export default function UsuariosAdminPage() {
                 {u.name}
                 {!u.isActive && <span className="ml-2 rounded-md bg-slate-100 px-2 py-0.5 align-middle text-[13px] font-semibold text-slate-600">Desactivado</span>}
               </span>
-              <span className="block truncate text-[16px] text-slate-600">
-                {[...new Set((u.roles ?? []).map(roleLabel))].join(", ")}
-                {mustChange[u.id] && <span className="text-amber-700"> · Tiene que elegir PIN</span>}
+              <span className="block text-[16px] text-slate-600">
+                <span className="block truncate">{[...new Set((u.roles ?? []).map(roleLabel))].join(", ")}</span>
+                {mustChange[u.id] && <span className="block text-amber-700">Tiene que elegir PIN</span>}
               </span>
             </span>
             <I name="chevron" className="h-6 w-6 shrink-0 text-slate-500" />
