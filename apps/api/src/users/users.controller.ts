@@ -14,6 +14,12 @@ function ok(data: unknown) {
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 
+  // Pública: la pantalla de entrar deja elegir el usuario de una lista (como antes).
+  @Get('login-options')
+  async loginOptions() {
+    return ok(await this.users.listLoginOptions());
+  }
+
   @Get()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN', 'OFICINA')

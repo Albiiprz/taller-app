@@ -104,6 +104,20 @@ const REMEMBERED_KEY = "taller_remembered_logins_v1";
 
 export type RememberedLogin = { name: string; login: string };
 
+/** Lista de usuarios para elegir al entrar. Si falla, la pantalla deja escribir el usuario. */
+export async function listLoginOptionsApi(): Promise<RememberedLogin[]> {
+  try {
+    const res = await fetch(`${API_BASE}/users/login-options`, { cache: "no-store" });
+    if (!res.ok) return [];
+    const body = (await res.json()) as { data?: unknown };
+    return Array.isArray(body?.data)
+      ? body.data.filter((r): r is RememberedLogin => typeof r?.name === "string" && typeof r?.login === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export function getRememberedLogins(): RememberedLogin[] {
   if (typeof window === "undefined") return [];
   try {

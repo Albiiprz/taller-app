@@ -46,6 +46,16 @@ export class UsersService implements OnModuleInit {
 
   constructor(private readonly db: DatabaseService) {}
 
+  /** Para elegir usuario en la pantalla de entrar: solo nombre y usuario, nada más. */
+  async listLoginOptions() {
+    const res = await this.db.query<{ name: string; login_name: string }>(
+      `SELECT name, login_name FROM users
+       WHERE is_active = TRUE AND COALESCE(login_name, '') <> ''
+       ORDER BY name ASC`,
+    );
+    return res.rows.map((u) => ({ name: u.name, login: u.login_name }));
+  }
+
   async list(input: ListInput = {}) {
     const values: unknown[] = [];
     const where: string[] = [];

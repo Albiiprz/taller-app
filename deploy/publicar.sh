@@ -81,8 +81,8 @@ WEB=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 https://taller-app.du
 LOGIN=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST -H 'Content-Type: application/json' -d '{"login":"__prueba__","pin":"000000"}' https://taller-app.duckdns.org/api/auth/login || true)
 LISTA=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 https://taller-app.duckdns.org/api/users/login-options || true)
 ERR=$(docker logs --since 5m taller_api 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -cE " ERROR |Unhandled" || true)
-log "Web: $WEB (debe ser 200) · entrar con datos falsos: $LOGIN (debe ser 401) · lista pública de usuarios: $LISTA (debe ser 404) · errores: $ERR"
-if [ "$WEB" = "200" ] && [ "$LOGIN" = "401" ] && [ "$LISTA" = "404" ]; then
+log "Web: $WEB (debe ser 200) · entrar con datos falsos: $LOGIN (debe ser 401) · lista de usuarios para entrar: $LISTA (debe ser 200) · errores: $ERR"
+if [ "$WEB" = "200" ] && [ "$LOGIN" = "401" ] && [ "$LISTA" = "200" ]; then
   log "PUBLICADA. Copia para volver atrás: $B"
 else
   die "algo no responde como debe. Mira los registros (docker logs taller_api) o vuelve atrás: bash $NEW_DIR/deploy/volver-atras.sh"

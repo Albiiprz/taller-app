@@ -10,6 +10,7 @@ import {
   clearAuthTokens,
   forgetLogin,
   getRememberedLogins,
+  listLoginOptionsApi,
   loginApi,
   rememberLogin,
   RememberedLogin,
@@ -55,10 +56,16 @@ export default function LoginClient({ motivo }: { motivo?: string }) {
   const [newPin2, setNewPin2] = useState("");
   const pinRef = useRef<HTMLInputElement>(null);
 
+  const [options, setOptions] = useState<RememberedLogin[]>([]);
+
   useEffect(() => {
     const list = getRememberedLogins();
     setRemembered(list);
     if (list[0]) setLogin(list[0].login);
+    void listLoginOptionsApi().then((opts) => {
+      setOptions(opts);
+      if (opts.length > 0) setLogin((cur) => (opts.some((o) => o.login === cur) ? cur : ""));
+    });
   }, []);
 
   function pickRemembered(entry: RememberedLogin) {
@@ -214,6 +221,17 @@ export default function LoginClient({ motivo }: { motivo?: string }) {
                 </p>
               )}
 
+              {options.length > 0 ? (
+                <>
+                  <label className={labelClass} htmlFor="login-usuario">¿Quién eres?</label>
+                  <select id="login-usuario" className={`${inputCls} text-[19px] font-semibold text-[#0f2a44]`} value={login}
+                    onChange={(e) => { setLogin(e.target.value); setError(""); if (e.target.value) pinRef.current?.focus(); }}>
+                    <option value="">Elige tu nombre</option>
+                    {options.map((o) => <option key={o.login} value={o.login}>{o.name}</option>)}
+                  </select>
+                </>
+              ) : (
+              <>
               {remembered.length > 0 && (
                 <div className="mb-6">
                   <p className="text-[22px] font-extrabold tracking-tight text-[#0f2a44]">¿Quién eres?</p>
@@ -248,6 +266,8 @@ export default function LoginClient({ motivo }: { motivo?: string }) {
                   onKeyDown={(e) => e.key === "Enter" && pinRef.current?.focus()}
                   autoCapitalize="none" autoCorrect="off" autoComplete="username" spellCheck={false} />
               </div>
+              </>
+              )}
 
               <label className={`mt-4 ${labelClass}`} htmlFor="login-pin">PIN</label>
               <input id="login-pin" ref={pinRef} className={pinCls} style={{ fontSize: 26 }} placeholder="· · · · · ·" value={pin}
