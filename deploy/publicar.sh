@@ -70,8 +70,9 @@ docker compose up -d --no-build api web
 # ── 4. Comprobar ────────────────────────────────────────────
 log "Esperando a que arranque…"
 OK=""
+# Si la API no ha cambiado, docker no la reinicia: por eso se mira que responda, no su mensaje de arranque.
 for i in $(seq 1 90); do
-  if docker logs --since 5m taller_api 2>&1 | grep -q "successfully started"; then OK=1; break; fi
+  if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 https://taller-app.duckdns.org/api/users/login-options || true)" = "200" ]; then OK=1; break; fi
   sleep 1
 done
 [ -n "$OK" ] || die "la app nueva no ha arrancado en 90 s. Vuelve atrás: bash $NEW_DIR/deploy/volver-atras.sh"
