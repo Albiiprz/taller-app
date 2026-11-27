@@ -457,7 +457,8 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           </div>
         </div>
 
-        <aside className="hidden border-l border-slate-200 pl-10 lg:block">
+        {/* Fija a la derecha al bajar; si hay muchos coches, se desplaza por dentro. */}
+        <aside className="hidden border-l border-slate-200 pl-10 lg:sticky lg:top-[96px] lg:block lg:max-h-[calc(100vh-112px)] lg:self-start lg:overflow-y-auto">
           <h2 className="mt-2 text-[30px] font-extrabold tracking-tight text-[#0f2a44]">En taller y listos</h2>
           <div {...dropZone("taller")} >
           <p className="mt-6 rounded-lg bg-amber-50 px-4 py-2 text-[18px] font-bold text-amber-700">En taller</p>
