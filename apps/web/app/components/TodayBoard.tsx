@@ -416,17 +416,19 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
               <table className="hidden w-full text-left lg:table">
                 <thead>
                   <tr className="border-b border-slate-300 text-[16px] text-slate-600">
-                    <th className="py-3 font-normal">Hora</th><th className="py-3 font-normal">Matrícula</th><th className="py-3 font-normal">Cliente</th><th className="py-3 font-normal">Trabajo</th><th className="py-3" />
+                    <th className="py-3 pr-6 font-normal">Hora</th><th className="py-3 pr-6 font-normal">Matrícula</th><th className="py-3 pr-4 font-normal">Cliente y trabajo</th><th className="py-3" />
                   </tr>
                 </thead>
                 <tbody>
                   {groups.llegan.map((o) => (
                     <tr key={o.id} {...dragProps(o)} className={`cursor-grab border-b border-slate-200 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`} onClick={() => { window.location.href = `/ordenes/${o.id}`; }}>
-                      <td className="py-4 font-extrabold tabular-nums text-[#0f2a44]">{when(o, today)}</td>
-                      <td className={`py-4 ${hasNoPlate(o.plate) ? "text-slate-400" : "font-extrabold text-[#0f2a44]"}`}>{o.plate}</td>
-                      <td className="py-4 text-slate-700">{o.clientName || "—"}</td>
-                      <td className="py-4 text-slate-700">{work(o)}</td>
-                      <td className="py-4 text-right">
+                      <td className="whitespace-nowrap py-4 pr-6 align-top font-extrabold tabular-nums text-[#0f2a44]">{when(o, today)}</td>
+                      <td className={`whitespace-nowrap py-4 pr-6 align-top ${hasNoPlate(o.plate) ? "text-slate-400" : "font-extrabold text-[#0f2a44]"}`}>{o.plate}</td>
+                      <td className="py-4 pr-4 align-top">
+                        <span className="block font-semibold text-[#0f2a44]">{o.clientName || "Sin cliente"}</span>
+                        <span className="mt-0.5 block text-[16px] text-slate-600">{work(o)}</span>
+                      </td>
+                      <td className="whitespace-nowrap py-3 text-right align-top">
                         {o.appointmentId && (
                           <Link href={`/citas/${o.appointmentId}?volver=/inicio`} onClick={(e) => e.stopPropagation()} title="Editar cita" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[15px] text-slate-600 hover:bg-slate-100 hover:text-[#0f2a44]">
                             <I name="pencil" className="h-5 w-5" />Editar
