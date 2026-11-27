@@ -2,8 +2,7 @@
 
 // Piezas de «Nueva cita» con el diseño claro (las usan /citas/nueva y /citas/asistente).
 
-import { useState } from "react";
-import { I, Segmented } from "../../components/ds";
+import { I } from "../../components/ds";
 import { semaphorePlainLabel } from "../../core/semaphore";
 
 type Status = "GREEN" | "YELLOW" | "RED";
@@ -40,27 +39,17 @@ export function ChoiceRow({ title, status, selected, onClick }: { title: string;
   );
 }
 
-/** Horas libres de mañana o de tarde en botones; la elegida en azul marino. */
+/** Todas las horas libres del día juntas, en orden; la elegida en azul marino. */
 export function SlotPicker({ morning, afternoon, selected, onPick }: {
   morning: Slot[]; afternoon: Slot[]; selected: Slot | null; onPick: (s: Slot) => void;
 }) {
-  const [period, setPeriod] = useState<"m" | "t" | null>(null);
-  const shown = period ?? (morning.length === 0 && afternoon.length > 0 ? "t" : "m");
-  const slots = shown === "m" ? morning : afternoon;
+  const slots = [...morning, ...afternoon].sort((x, y) => x.startAt.localeCompare(y.startAt));
   return (
     <div>
-      <Segmented
-        value={shown}
-        onChange={setPeriod}
-        options={[
-          { value: "m", label: `Mañana (${morning.length})` },
-          { value: "t", label: `Tarde (${afternoon.length})` },
-        ]}
-      />
       {slots.length === 0 ? (
-        <p className="py-5 text-center text-[17px] text-slate-500">{shown === "m" ? "Sin huecos por la mañana." : "Sin huecos por la tarde."}</p>
+        <p className="py-5 text-center text-[17px] text-slate-500">Sin horas libres este día.</p>
       ) : (
-        <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
           {slots.map((s) => {
             const on = selected?.startAt === s.startAt;
             return (

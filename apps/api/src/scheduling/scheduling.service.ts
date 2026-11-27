@@ -1066,6 +1066,7 @@ export class SchedulingService {
     let blockSql = `SELECT * FROM time_blocks
        WHERE technician_id = $1 AND is_active = TRUE
          AND start_at < $3 AND end_at > $2`;
+    if (await this.isSharedTechnician(technicianId)) blockSql += ` AND type <> 'APPOINTMENT'`;
     if (ignoreAppointmentId) {
       blockSql += ` AND NOT (type = 'APPOINTMENT' AND source_id = $4)`;
       values.push(ignoreAppointmentId);
@@ -1132,6 +1133,7 @@ export class SchedulingService {
                FROM time_blocks
                WHERE technician_id = $1 AND is_active = TRUE
                  AND start_at < $3 AND end_at > $2`;
+    if (await this.isSharedTechnician(technicianId)) sql += ` AND type <> 'APPOINTMENT'`;
     if (ignoreAppointmentId) {
       sql += ` AND NOT (type = 'APPOINTMENT' AND source_id = $4)`;
       values.push(ignoreAppointmentId);
@@ -1213,6 +1215,16 @@ export class SchedulingService {
       [plate, vehicle.vin?.trim() || null, vehicle.model?.trim() || null, vehicle.notes?.trim() || null],
     );
     return created.rows[0].id;
+  }
+
+  /**
+   * «Técnico» es el usuario genérico al que llegan las citas de Google: no es una persona,
+   * así que sus citas no le quitan horas (siempre se ven todas las de su horario).
+   */
+  private async isSharedTechnician(technicianId: number) {
+    const login = (process.env.GOOGLE_IMPORT_TECHNICIAN_LOGIN ?? 'tecnico').trim();
+    const res = await this.db.query('SELECT 1 FROM users WHERE id = $1 AND login_name = $2 LIMIT 1', [technicianId, login]);
+    return (res.rowCount ?? 0) > 0;
   }
 
   private async getGenericTechnician() {
