@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button, Field, I, inputCls, PageHeader, SectionHeader, Sheet, Shell } from "../../components/ds";
 import { useSession } from "../../components/useSession";
+import { TRABAJOS_ID, TrabajosSugeridos } from "../../components/TrabajosSugeridos";
 import { ChoiceRow, CloseIcon, Msg, SlotPicker, StatusText } from "./parts";
 import {
   createAppointment,
@@ -497,7 +498,8 @@ function NuevaCitaForm() {
           <div className="mt-4 grid grid-cols-2 gap-4">
             <div className="col-span-2">
               <Field label="Trabajo a realizar *">
-                <input className={inputCls} placeholder="Revisión tacógrafo" value={workType} onChange={(e) => setWorkType(e.target.value)} />
+                <input className={inputCls} placeholder="Revisión tacógrafo" list={TRABAJOS_ID} value={workType} onChange={(e) => setWorkType(e.target.value)} />
+                <TrabajosSugeridos />
               </Field>
             </div>
             <Field label="Duración">

@@ -1,12 +1,27 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OrdenImportService, type Actor } from './orden-import.service';
 import type { OrdenImportada } from './parse-orden';
 
 function actor(req: Request): Actor {
-  const user = (req as Request & { user?: { role?: string; roles?: string[]; name?: string } }).user;
-  const roles = [...(Array.isArray(user?.roles) ? user.roles : []), ...(user?.role ? [user.role] : [])];
+  const user = (
+    req as Request & {
+      user?: { role?: string; roles?: string[]; name?: string };
+    }
+  ).user;
+  const roles = [
+    ...(Array.isArray(user?.roles) ? user.roles : []),
+    ...(user?.role ? [user.role] : []),
+  ];
   return { roles: [...new Set(roles)], name: user?.name ?? null };
 }
 
@@ -26,12 +41,20 @@ export class OrdenImportController {
   }
 
   @Post(':id/orden-importada/leer')
-  leer(@Param('id') id: string, @Body() body: { pdf?: string }, @Req() req: Request) {
+  leer(
+    @Param('id') id: string,
+    @Body() body: { pdf?: string },
+    @Req() req: Request,
+  ) {
     return this.svc.leer(id, body?.pdf, actor(req));
   }
 
   @Post(':id/orden-importada/aplicar')
-  aplicar(@Param('id') id: string, @Body() body: { datos?: OrdenImportada; pdf?: string }, @Req() req: Request) {
+  aplicar(
+    @Param('id') id: string,
+    @Body() body: { datos?: OrdenImportada; pdf?: string },
+    @Req() req: Request,
+  ) {
     return this.svc.aplicar(id, body ?? {}, actor(req));
   }
 }

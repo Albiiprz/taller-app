@@ -12,7 +12,11 @@ export type OrdenImportada = {
   iri?: string;
   cliente: { nombre?: string; direccion?: string; cp?: string; poblacion?: string; provincia?: string; codigo?: string; nif?: string };
   vehiculo: { matricula?: string; bastidor?: string; marca?: string; modelo?: string; km?: number | null };
-  lineas: Array<{ seccion: string; codigo: string; descripcion: string; unidades: number; precio: number; dto: number; importe: number }>;
+  lineas: Array<{
+    seccion: string; codigo: string; descripcion: string; unidades: number; precio: number; dto: number; importe: number;
+    /** Con qué servicio o recambio del inventario se une (id) o si se crea nuevo. */
+    catalogo?: { id: string | null; nombre?: string; nuevo: boolean };
+  }>;
   totales: { manoObra?: number; recambios?: number; dto?: number; imprevistos?: number; base?: number; iva?: number; ivaPct?: number; total?: number };
 };
 

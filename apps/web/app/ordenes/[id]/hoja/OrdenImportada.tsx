@@ -28,7 +28,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
       <header className="oi-head">
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/hoja/talleres-malu.svg" alt="Talleres MALU s.l.u." className="oi-logo" />
+          <img src="/brand/hoja/talleres-malu.png" alt="Talleres MALU" className="oi-logo" />
           <p className="oi-tag">Centro Técnico de Tacógrafos y Electricidad en General</p>
           <p className="oi-small">C/ Marconi, 393 · Pol. Ind. Torrehierro · 45600 Talavera de la Reina (Toledo)</p>
           <p className="oi-small">Tel. y fax 925 82 65 18 · Tel. 925 85 10 17 · talleresmalu@hotmail.com</p>
@@ -162,7 +162,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         .oi p { margin: 0; }
         .oi i { font-style: normal; }
         .oi-head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #003172; padding-bottom: 10px; }
-        .oi-logo { display: block; height: 34px; width: auto; }
+        .oi-logo { display: block; height: 40px; width: auto; margin-left: -3px; }
         .oi-tk { display: block; height: 21px; width: auto; margin: 0 0 7px auto; }
         .oi-tag { font-weight: 700; color: #0f2a44; margin: 3px 0 2px !important; }
         .oi-small { font-size: 9.5px; color: #64748b; }
@@ -220,7 +220,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
           .oi-table th:nth-child(1), .oi-table th:nth-child(5), .oi-table td.oi-code, .oi-table td:nth-child(5) { display: none; }
         }
         @media print {
-          .oi { padding: 0; width: auto; max-width: none; min-height: 272mm; box-shadow: none; }
+          .oi { padding: 0 1.5mm; width: auto; max-width: none; min-height: 272mm; box-shadow: none; overflow: visible; }
           .oi-table th, .oi-sec td, .oi-total, .oi-meta { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         }
       `}</style>
@@ -246,7 +246,9 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
       const url = await new Promise<string>((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ko(new Error("No se pudo leer el archivo")); r.readAsDataURL(f); });
       const dataUrl = url.replace(/^data:[^;]*;/, "data:application/pdf;");
       setPdf(dataUrl);
-      setDatos(await leerOrdenPdf(id, dataUrl));
+      const leidos = await leerOrdenPdf(id, dataUrl);
+      setOriginal(leidos.lineas.map((l) => l.catalogo));
+      setDatos(leidos);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo leer el PDF");
     } finally {
@@ -268,6 +270,11 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
       setBusy(false);
     }
   }
+
+  // Propuesta del inventario al leer el PDF (para poder volver a ella)
+  const [original, setOriginal] = useState<Array<OrdenImportada["lineas"][number]["catalogo"]>>([]);
+  const setCatalogo = (i: number, c: OrdenImportada["lineas"][number]["catalogo"]) =>
+    setDatos((cur) => (cur ? { ...cur, lineas: cur.lineas.map((l, k) => (k === i ? { ...l, catalogo: c } : l)) } : cur));
 
   const set = (path: string, value: string) => setDatos((cur) => {
     if (!cur) return cur;
@@ -300,7 +307,7 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
               <h3 className="text-[21px] font-extrabold text-[#0f2a44]">Revisa los datos de la orden</h3>
               <button type="button" onClick={() => setDatos(null)} className="rounded-lg px-2 py-1 text-[16px] text-slate-500">Cerrar</button>
             </div>
-            <p className="mb-4 text-[15px] text-slate-600">Al aplicarlos, la orden, la cita, el cliente, el vehículo y el presupuesto quedarán con estos datos, y la hoja se hará con ellos.</p>
+            <p className="mb-4 text-[15px] text-slate-600">Al aplicarlos, la orden, la cita, el cliente, el vehículo y el presupuesto quedarán con estos datos, y la hoja se hará con ellos. Los trabajos y recambios se guardan en el inventario sin repetirse, para usarlos en nuevos presupuestos y citas.</p>
 
             <p className="mb-1 text-[15px] font-extrabold text-[#0f2a44]">Orden</p>
             <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -332,7 +339,26 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
               {datos.lineas.map((l, i) => (
                 <div key={i} className="flex items-start gap-3 border-b border-slate-100 px-3 py-2 text-[14px] last:border-b-0">
                   <span className="w-24 shrink-0 text-[12px] font-bold uppercase text-slate-500">{l.seccion}</span>
-                  <span className="min-w-0 flex-1 text-[#0f2a44]">{l.codigo ? <span className="text-slate-500">{l.codigo} · </span> : null}{l.descripcion}</span>
+                  <span className="min-w-0 flex-1 text-[#0f2a44]">
+                    {l.codigo ? <span className="text-slate-500">{l.codigo} · </span> : null}{l.descripcion}
+                    {l.catalogo && (
+                      <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
+                        {l.catalogo.id ? (
+                          <>
+                            <span className="rounded-md bg-green-50 px-1.5 py-0.5 font-semibold text-green-700">Ya está en el inventario: {l.catalogo.nombre}</span>
+                            <button type="button" onClick={() => setCatalogo(i, { id: null, nuevo: true })} className="font-semibold text-slate-500 underline">No es el mismo</button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="rounded-md bg-sky-50 px-1.5 py-0.5 font-semibold text-sky-700">Se añade al inventario</span>
+                            {original[i]?.id && (
+                              <button type="button" onClick={() => setCatalogo(i, original[i])} className="font-semibold text-slate-500 underline">Es «{original[i]?.nombre}»</button>
+                            )}
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </span>
                   <span className="shrink-0 tabular-nums text-slate-600">{l.unidades} × {eur(l.precio)}</span>
                   <b className="w-20 shrink-0 text-right tabular-nums text-[#0f2a44]">{eur(l.importe)}</b>
                 </div>

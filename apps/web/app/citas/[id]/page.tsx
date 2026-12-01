@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Button, Empty, Field, I, inputCls, PageHeader, SectionHeader, Shell } from "../../components/ds";
 import { getAppointment, listUsers, updateAppointment } from "../../core/ordersApi";
+import { TRABAJOS_ID, TrabajosSugeridos } from "../../components/TrabajosSugeridos";
 
 function toLocalInput(iso: string): string {
   const d = new Date(iso);
@@ -168,7 +169,7 @@ export default function EditarCitaPage() {
               </Field>
             </div>
             <div className="sm:col-span-2">
-              <Field label="Trabajo"><input className={inputCls} placeholder="Trabajo" value={workType} onChange={(e) => setWorkType(e.target.value)} /></Field>
+              <Field label="Trabajo"><input className={inputCls} placeholder="Trabajo" list={TRABAJOS_ID} value={workType} onChange={(e) => setWorkType(e.target.value)} /><TrabajosSugeridos /></Field>
             </div>
             <Field label="Empieza"><input type="datetime-local" className={inputCls} value={startAt} onChange={(e) => setStartAt(e.target.value)} /></Field>
             <Field label="Termina"><input type="datetime-local" className={inputCls} value={endAt} onChange={(e) => setEndAt(e.target.value)} /></Field>

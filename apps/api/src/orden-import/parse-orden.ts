@@ -12,16 +12,51 @@ export type OrdenImportada = {
   telefono?: string;
   referencia?: string;
   iri?: string;
-  cliente: { nombre?: string; direccion?: string; cp?: string; poblacion?: string; provincia?: string; codigo?: string; nif?: string };
-  vehiculo: { matricula?: string; bastidor?: string; marca?: string; modelo?: string; km?: number | null };
-  lineas: Array<{ seccion: string; codigo: string; descripcion: string; unidades: number; precio: number; dto: number; importe: number }>;
-  totales: { manoObra?: number; recambios?: number; dto?: number; imprevistos?: number; base?: number; iva?: number; ivaPct?: number; total?: number };
+  cliente: {
+    nombre?: string;
+    direccion?: string;
+    cp?: string;
+    poblacion?: string;
+    provincia?: string;
+    codigo?: string;
+    nif?: string;
+  };
+  vehiculo: {
+    matricula?: string;
+    bastidor?: string;
+    marca?: string;
+    modelo?: string;
+    km?: number | null;
+  };
+  lineas: Array<{
+    seccion: string;
+    codigo: string;
+    descripcion: string;
+    unidades: number;
+    precio: number;
+    dto: number;
+    importe: number;
+    /** Con qué servicio o recambio del inventario se une (id) o si se crea nuevo. */
+    catalogo?: { id: string | null; nombre?: string; nuevo: boolean };
+  }>;
+  totales: {
+    manoObra?: number;
+    recambios?: number;
+    dto?: number;
+    imprevistos?: number;
+    base?: number;
+    iva?: number;
+    ivaPct?: number;
+    total?: number;
+  };
 };
 
 type Fila = { y: number; items: TextoPdf[] };
 
 function filas(items: TextoPdf[]): Fila[] {
-  const sorted = items.filter((i) => i.s.trim()).sort((a, b) => b.y - a.y || a.x - b.x);
+  const sorted = items
+    .filter((i) => i.s.trim())
+    .sort((a, b) => b.y - a.y || a.x - b.x);
   const out: Fila[] = [];
   for (const it of sorted) {
     const r = out.find((f) => Math.abs(f.y - it.y) <= 3);
@@ -35,7 +70,10 @@ function filas(items: TextoPdf[]): Fila[] {
 const T = (s: string) => s.replace(/\s+/g, ' ').trim();
 const num = (s: string | undefined | null): number | null => {
   if (s === undefined || s === null) return null;
-  const clean = String(s).replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '');
+  const clean = String(s)
+    .replace(/\./g, '')
+    .replace(',', '.')
+    .replace(/[^\d.-]/g, '');
   if (!clean || clean === '-' || clean === '.') return null;
   const n = Number(clean);
   return Number.isFinite(n) ? n : null;
@@ -43,18 +81,29 @@ const num = (s: string | undefined | null): number | null => {
 
 export function parseOrden(items: TextoPdf[]): OrdenImportada {
   const R = filas(items);
-  const find = (re: RegExp) => R.findIndex((r) => r.items.some((i) => re.test(i.s)));
-  const itemOf = (r: Fila | null | undefined, re: RegExp) => r?.items.find((i) => re.test(i.s));
+  const find = (re: RegExp) =>
+    R.findIndex((r) => r.items.some((i) => re.test(i.s)));
+  const itemOf = (r: Fila | null | undefined, re: RegExp) =>
+    r?.items.find((i) => re.test(i.s));
   const below = (idx: number, maxGap = 22): Fila | null =>
-    idx >= 0 && R[idx + 1] && R[idx].y - R[idx + 1].y <= maxGap ? R[idx + 1] : null;
+    idx >= 0 && R[idx + 1] && R[idx].y - R[idx + 1].y <= maxGap
+      ? R[idx + 1]
+      : null;
   const near = (row: Fila | null, x: number, tol = 45) =>
-    row?.items.filter((i) => Math.abs(i.x - x) <= tol).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    row?.items
+      .filter((i) => Math.abs(i.x - x) <= tol)
+      .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
   const afterOnRow = (row: Fila | null | undefined, re: RegExp) => {
     if (!row) return '';
     const i = row.items.findIndex((it) => re.test(it.s));
     return i >= 0 && row.items[i + 1] ? T(row.items[i + 1].s) : '';
   };
-  const o: OrdenImportada = { cliente: {}, vehiculo: {}, lineas: [], totales: {} };
+  const o: OrdenImportada = {
+    cliente: {},
+    vehiculo: {},
+    lineas: [],
+    totales: {},
+  };
 
   // Cabecera: Nº ORDEN / serie, fecha, operario, teléfono, forma de pago
   const hi = find(/N[ºo°]\s*ORDEN/i);
@@ -66,7 +115,9 @@ export function parseOrden(items: TextoPdf[]): OrdenImportada {
     o.telefono = afterOnRow(h, /Tef|Tel[eé]f/i) || undefined;
     if (v) {
       const fechaX = itemOf(h, /FECHA/i)?.x ?? 90;
-      const numero = v.items.find((i) => i.x < fechaX - 10 && /^\d+$/.test(i.s.trim()));
+      const numero = v.items.find(
+        (i) => i.x < fechaX - 10 && /^\d+$/.test(i.s.trim()),
+      );
       if (numero) o.numero = T(numero.s);
       const fecha = v.items.find((i) => /\d{1,2}\/\d{1,2}\/\d{2,4}/.test(i.s));
       if (fecha) o.fecha = T(fecha.s);
@@ -82,8 +133,17 @@ export function parseOrden(items: TextoPdf[]): OrdenImportada {
   // Cliente (bloque de arriba a la derecha)
   const ci = find(/C[oó]digo Cliente/i);
   if (ci >= 0) {
-    const block = R.filter((r) => r.y > R[ci].y + 2 && r.items.some((i) => i.x > 330))
-      .map((r) => T(r.items.filter((i) => i.x > 330).map((i) => i.s).join(' ')))
+    const block = R.filter(
+      (r) => r.y > R[ci].y + 2 && r.items.some((i) => i.x > 330),
+    )
+      .map((r) =>
+        T(
+          r.items
+            .filter((i) => i.x > 330)
+            .map((i) => i.s)
+            .join(' '),
+        ),
+      )
       .filter(Boolean);
     const top = block.slice(-4); // nombre, dirección, CP + población, provincia
     if (top[0]) o.cliente.nombre = top[0];
@@ -98,7 +158,8 @@ export function parseOrden(items: TextoPdf[]): OrdenImportada {
     if (top[3]) o.cliente.provincia = top[3];
     o.cliente.codigo = afterOnRow(R[ci], /C[oó]digo Cliente/i) || undefined;
     const ni = find(/CIF\/?DNI|NIF/i);
-    if (ni >= 0) o.cliente.nif = afterOnRow(R[ni], /CIF\/?DNI|NIF/i) || undefined;
+    if (ni >= 0)
+      o.cliente.nif = afterOnRow(R[ni], /CIF\/?DNI|NIF/i) || undefined;
   }
 
   // Vehículo
@@ -109,7 +170,9 @@ export function parseOrden(items: TextoPdf[]): OrdenImportada {
     if (v) {
       const plate = v.items.find((i) => i.x < 80);
       if (plate) o.vehiculo.matricula = T(plate.s);
-      const vin = v.items.find((i) => /^[A-HJ-NPR-Z0-9]{11,17}$/i.test(i.s.trim()));
+      const vin = v.items.find((i) =>
+        /^[A-HJ-NPR-Z0-9]{11,17}$/i.test(i.s.trim()),
+      );
       if (vin) o.vehiculo.bastidor = T(vin.s);
       const mk = itemOf(h, /^Marca/i);
       if (mk) {
@@ -127,7 +190,8 @@ export function parseOrden(items: TextoPdf[]): OrdenImportada {
         if (it && num(it.s) !== null) o.vehiculo.km = num(it.s);
       }
       const ref = below(vi + 1, 16);
-      if (ref && ref.items.length === 1 && /^\d+$/.test(ref.items[0].s.trim())) o.referencia = T(ref.items[0].s);
+      if (ref && ref.items.length === 1 && /^\d+$/.test(ref.items[0].s.trim()))
+        o.referencia = T(ref.items[0].s);
     }
   }
 
@@ -148,17 +212,30 @@ export function parseOrden(items: TextoPdf[]): OrdenImportada {
       const r = R[k];
       const txt = T(r.items.map((i) => i.s).join(' '));
       if (/^(Mano de Obra|Recambios|Materiales|Varios|Otros)$/i.test(txt)) {
-        seccion = /^mano de obra$/i.test(txt) ? 'Mano de obra' : txt.charAt(0).toUpperCase() + txt.slice(1).toLowerCase();
+        seccion = /^mano de obra$/i.test(txt)
+          ? 'Mano de obra'
+          : txt.charAt(0).toUpperCase() + txt.slice(1).toLowerCase();
         continue;
       }
-      const at = (c: number | null) => (c === null ? undefined : r.items.find((i) => Math.abs(i.x - c) <= 22 && num(i.s) !== null));
+      const at = (c: number | null) =>
+        c === null
+          ? undefined
+          : r.items.find((i) => Math.abs(i.x - c) <= 22 && num(i.s) !== null);
       const u = at(cU);
       const p = at(cP);
       const d = at(cD);
       const imp = at(cI);
-      const desc = T(r.items.filter((i) => i.x >= cDesc - 5 && i.x < (cU ?? 320) - 5).map((i) => i.s).join(' '));
+      const desc = T(
+        r.items
+          .filter((i) => i.x >= cDesc - 5 && i.x < (cU ?? 320) - 5)
+          .map((i) => i.s)
+          .join(' '),
+      );
       if (u || imp) {
-        const codes = r.items.filter((i) => i.x < cDesc - 5).map((i) => T(i.s)).filter(Boolean);
+        const codes = r.items
+          .filter((i) => i.x < cDesc - 5)
+          .map((i) => T(i.s))
+          .filter(Boolean);
         const codigo = codes.sort((a, b) => b.length - a.length)[0] || '';
         o.lineas.push({
           seccion: seccion || 'Trabajos',
@@ -169,7 +246,11 @@ export function parseOrden(items: TextoPdf[]): OrdenImportada {
           dto: num(d?.s) ?? 0,
           importe: num(imp?.s) ?? 0,
         });
-      } else if (desc && o.lineas.length && !r.items.some((i) => i.x < cDesc - 5)) {
+      } else if (
+        desc &&
+        o.lineas.length &&
+        !r.items.some((i) => i.x < cDesc - 5)
+      ) {
         const last = o.lineas[o.lineas.length - 1];
         last.descripcion = T(`${last.descripcion} ${desc}`);
       }
@@ -182,18 +263,28 @@ export function parseOrden(items: TextoPdf[]): OrdenImportada {
     const v = below(ti, 18);
     const labels = h.items.map((i) => ({ x: i.x, t: T(i.s) }));
     const key = (t: string): keyof OrdenImportada['totales'] | null =>
-      /Mano/i.test(t) ? 'manoObra'
-        : /Recambios/i.test(t) ? 'recambios'
-          : /Dto/i.test(t) ? 'dto'
-            : /mprev|mpresv/i.test(t) ? 'imprevistos'
-              : /Base/i.test(t) ? 'base'
-                : /I\.?V\.?A/i.test(t) ? 'iva'
-                  : /TOTAL/i.test(t) ? 'total' : null;
+      /Mano/i.test(t)
+        ? 'manoObra'
+        : /Recambios/i.test(t)
+          ? 'recambios'
+          : /Dto/i.test(t)
+            ? 'dto'
+            : /mprev|mpresv/i.test(t)
+              ? 'imprevistos'
+              : /Base/i.test(t)
+                ? 'base'
+                : /I\.?V\.?A/i.test(t)
+                  ? 'iva'
+                  : /TOTAL/i.test(t)
+                    ? 'total'
+                    : null;
     if (v) {
       for (const it of v.items) {
         const n = num(it.s);
         if (n === null) continue;
-        const lab = labels.filter((l) => l.x <= it.x + 5).sort((a, b) => b.x - a.x)[0];
+        const lab = labels
+          .filter((l) => l.x <= it.x + 5)
+          .sort((a, b) => b.x - a.x)[0];
         if (!lab) continue;
         const k = key(lab.t);
         if (k && o.totales[k] === undefined) o.totales[k] = n;
