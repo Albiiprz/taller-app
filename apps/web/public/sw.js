@@ -1,4 +1,4 @@
-const CACHE_NAME = "taller-app-shell-v2";
+const CACHE_NAME = "taller-app-shell-v3"; // v3: icono nuevo de Talleres MALU
 const APP_SHELL = [
   "/",
   "/inicio",
@@ -65,7 +65,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(data.title, {
       body: data.body,
       icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      badge: "/badge-96.png",
       data: { url: data.url ?? "/avisos" },
       ...(data.tag ? { tag: data.tag, renotify: true } : {}),
       // Vibración propia para el chat (en los Android que dejan elegirla; si no, la del móvil).

@@ -7,7 +7,7 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui", "browser"],
   "orientation": "portrait",
-  "background_color": "#0c2540",
+  "background_color": "#003172",
   "theme_color": "#0c2540",
   "lang": "es",
   "categories": ["productivity", "business"],
