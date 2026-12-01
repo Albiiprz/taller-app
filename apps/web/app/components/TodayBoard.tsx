@@ -438,7 +438,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           )}
           {avisos}
 
-          <div {...(esHoy ? dropZone("llegan") : {})}>
+          <div {...dropZone("llegan")}>
           <SectionHeader id="llegan" title={tituloDia} right={plural(llegan.length, "vehículo", "vehículos")} />
           {/* Hoy, mañana, pasado mañana u otro día */}
           <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:gap-2">
@@ -460,7 +460,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
               );
             })()}
           </div>
-          {esHoy && <p className="mt-2 hidden text-[15px] text-slate-500 lg:block">Arrastra un coche a «En taller» cuando llegue, o a «Listos» cuando esté terminado.</p>}
+          <p className="mt-2 hidden text-[15px] text-slate-500 lg:block">Arrastra un coche a «En taller» cuando llegue, o a «Listos» cuando esté terminado.</p>
           {ausencias.length > 0 && (
             <p className="mt-3 flex flex-wrap items-center gap-2 text-[15px] text-slate-600">
               <span className="font-semibold">Cursos y ausencias:</span>
@@ -473,7 +473,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
             <>
               <div className="lg:hidden">
                 {llegan.map((o) => <Row key={o.id} lead={when(o, dia || today)} title={carName(o)} sub={carSub(o)} href={`/ordenes/${o.id}`}
-                  right={esHoy ? <MoveButton label="Ha llegado" kind="outline" disabled={busy === o.id} onClick={() => void moveTo(o, "taller")} /> : undefined} />)}
+                  right={<MoveButton label="Ha llegado" kind="outline" disabled={busy === o.id} onClick={() => void moveTo(o, "taller")} />} />)}
               </div>
               <table className="hidden w-full text-left lg:table">
                 <thead>
@@ -483,7 +483,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
                 </thead>
                 <tbody>
                   {llegan.map((o) => (
-                    <tr key={o.id} {...(esHoy ? dragProps(o) : {})} className={`${esHoy ? "cursor-grab" : "cursor-pointer"} border-b border-slate-200 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`} onClick={() => { window.location.href = `/ordenes/${o.id}`; }}>
+                    <tr key={o.id} {...dragProps(o)} className={`cursor-grab border-b border-slate-200 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`} onClick={() => { window.location.href = `/ordenes/${o.id}`; }}>
                       <td className="whitespace-nowrap py-4 pr-6 align-top font-extrabold tabular-nums text-[#0f2a44]">{when(o, dia || today)}</td>
                       <td className={`whitespace-nowrap py-4 pr-6 align-top ${hasNoPlate(o.plate) ? "text-slate-400" : "font-extrabold text-[#0f2a44]"}`}>{o.plate}</td>
                       <td className="py-4 pr-4 align-top">
