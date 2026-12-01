@@ -17,6 +17,7 @@ import { ExportModule } from './export/export.module';
 import { OrdenModule } from './orden/orden.module';
 import { DatosModule } from './datos/datos.module';
 import { ChatModule } from './chat/chat.module';
+import { OrdenImportModule } from './orden-import/orden-import.module';
 import { AvisosModule } from './avisos/avisos.module';
 import { FichajeModule } from './fichaje/fichaje.module';
 
@@ -39,6 +40,7 @@ const featureModules =
         OrdenModule,
         DatosModule,
         ChatModule,
+        OrdenImportModule,
         AvisosModule,
         FichajeModule,
       ];

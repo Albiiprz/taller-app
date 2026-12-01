@@ -7,6 +7,11 @@ import { getWorkOrderById } from "../../../core/ordersApi";
 import { conIva, eur, getBudget, getSummary, IVA_PCT, listSignatures, type OrdenBudget, type OrdenSignature, type OrdenSummary } from "../../../core/ordenApi";
 import type { OtItem } from "../../../core/workflow";
 import { I } from "../../../components/ds";
+import { useSession } from "../../../components/useSession";
+import { getOrdenImportada, type DocumentoOrden } from "../../../core/ordenImportApi";
+import { GARANTIA, HojaOrdenImportada, ImportarOrden } from "./OrdenImportada";
+
+const OFICINA = ["Administración", "Oficina", "Jefe de Taller", "Contabilidad"];
 
 function d(value?: string | null) {
   return value ? new Date(value).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "";
@@ -19,7 +24,10 @@ export default function HojaOrdenPage() {
   const [budget, setBudget] = useState<OrdenBudget | null>(null);
   const [summary, setSummary] = useState<OrdenSummary | null>(null);
   const [signatures, setSignatures] = useState<OrdenSignature[]>([]);
+  const [doc, setDoc] = useState<DocumentoOrden | undefined>(undefined);
   const [error, setError] = useState("");
+  const { activeUser } = useSession();
+  const esOficina = (activeUser?.roles ?? []).some((r) => OFICINA.includes(r));
 
   useEffect(() => {
     Promise.all([
@@ -27,11 +35,19 @@ export default function HojaOrdenPage() {
       getBudget(id).then(setBudget),
       getSummary(id).then(setSummary),
       listSignatures(id).then(setSignatures),
+      getOrdenImportada(id).then(setDoc, () => setDoc(null)),
     ]).catch((e) => setError(e instanceof Error ? e.message : "No pude cargar la orden."));
   }, [id]);
 
+  async function recargar(nuevo: DocumentoOrden) {
+    setDoc(nuevo);
+    const [o, b] = await Promise.all([getWorkOrderById(id), getBudget(id)]);
+    setOt(o);
+    setBudget(b);
+  }
+
   if (error) return <main className="p-6 text-[17px] font-semibold text-red-600">{error}</main>;
-  if (!ot || !budget || !summary) return <main className="p-6 text-[17px] text-slate-500">Cargando la hoja…</main>;
+  if (!ot || !budget || !summary || doc === undefined) return <main className="p-6 text-[17px] text-slate-500">Cargando la hoja…</main>;
 
   const aceptados = budget.extras.filter((e) => e.status === "AUTORIZADO");
   const rechazados = budget.extras.filter((e) => e.status === "RECHAZADO");
@@ -46,11 +62,15 @@ export default function HojaOrdenPage() {
         <Link href={`/ordenes/${id}`} className="inline-flex items-center gap-1 rounded-xl border border-slate-400 bg-white px-4 py-2.5 text-[17px] font-bold text-[#0f2a44]">
           <I name="back" className="h-5 w-5" /> Volver
         </Link>
-        <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-[#0f2a44] px-4 py-2.5 text-[17px] font-bold text-white">
-          <I name="download" className="h-5 w-5" /> Imprimir o guardar PDF
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {esOficina && <ImportarOrden id={id} actual={doc} onDone={(n) => void recargar(n)} />}
+          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-[#0f2a44] px-4 py-2.5 text-[17px] font-bold text-white">
+            <I name="download" className="h-5 w-5" /> Imprimir o guardar PDF
+          </button>
+        </div>
       </div>
 
+      {doc ? <HojaOrdenImportada d={doc.datos} firmaEntrada={firma("ENTRADA")} /> : (
       <article className="hoja">
         <header className="hoja-head">
           <div>
@@ -126,7 +146,7 @@ export default function HojaOrdenPage() {
           </svg>
           <div>
             <p className="hoja-k">Garantía</p>
-            <p>{summary.garantia}</p>
+            <p>{GARANTIA}</p>
           </div>
         </section>
 
@@ -134,6 +154,7 @@ export default function HojaOrdenPage() {
           <p><b>PENDIENTE DE VALIDACIÓN JURÍDICA.</b> Protección de datos del cliente; plazos orientativos; vehículos no recogidos y custodia.</p>
         </section>
       </article>
+      )}
 
       <style jsx global>{`
         .hoja-screen { min-height: 100vh; background: #f1f5f9; padding: 16px; }
@@ -177,7 +198,7 @@ export default function HojaOrdenPage() {
         }
         @media print {
           .hoja-screen { background: #fff; padding: 0; }
-          .hoja-toolbar, nav { display: none !important; }
+          .hoja-toolbar, nav, [aria-label="Activar avisos"] { display: none !important; }
           .hoja { padding: 0; max-width: none; box-shadow: none; }
           .hoja-total { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           @page { size: A4; margin: 12mm; }
