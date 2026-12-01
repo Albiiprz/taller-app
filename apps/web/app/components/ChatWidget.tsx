@@ -203,7 +203,7 @@ export default function ChatWidget() {
         <label className="flex items-center justify-end gap-2 px-4 pt-2 text-[13px] text-slate-500">
           <input type="checkbox" className="h-4 w-4 accent-[#0f2a44]" checked={summary.notifyAllTaller}
             onChange={(e) => { const v = e.target.checked; setSummary({ ...summary, notifyAllTaller: v }); void setChatPrefs(v); }} />
-          Avisarme de todo (si no, solo cuando me nombren con @)
+          Avisarme de todos los mensajes
         </label>
       )}
       <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-3 py-3">
@@ -253,7 +253,7 @@ export default function ChatWidget() {
         </button>
         <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden"
           onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { try { await send(text, await compress(f)); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo enviar la foto"); } } }} />
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} placeholder={channel === "taller" ? "Escribe al taller… (@nombre para avisar)" : "Escribe un mensaje…"}
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} placeholder={channel === "taller" ? "Mensaje al taller (@nombre)" : "Escribe un mensaje…"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(text); } }}
           className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-slate-300 px-3.5 py-2.5 text-[16px] text-[#0f2a44] outline-none focus:border-[#0f2a44]" />
         <button type="button" onClick={() => void send(text)} disabled={busy || !text.trim()} aria-label="Enviar"
