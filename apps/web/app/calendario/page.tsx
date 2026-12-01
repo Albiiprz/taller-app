@@ -649,7 +649,8 @@ export default function CalendarioPage() {
       cursor = Math.max(cursor, b);
     }
     if (cursor < DAY_END_MINUTES) gaps.push([cursor, DAY_END_MINUTES]);
-    const label = work.length === 0 ? "No trabaja" : work.map(([a, b]) => `${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}–${String(Math.floor(b / 60)).padStart(2, "0")}:${String(b % 60).padStart(2, "0")}`).join(" · ");
+    const hm = (m: number) => (m % 60 === 0 ? String(m / 60) : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`);
+    const label = work.length === 0 ? "No trabaja" : `${work.map(([a, b]) => `${hm(a)}–${hm(b)}`).join(" y ")} h`;
     return {
       label,
       bands: gaps.map(([a, b]) => ({ top: ((a - DAY_START_MINUTES) / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT, height: ((b - a) / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT })),
@@ -1327,8 +1328,8 @@ export default function CalendarioPage() {
                       </div>
                       {offHours(tech).bands.map((band, i) => (
                         <div key={`${tech.technicianId}-off-${i}`} aria-hidden title="Fuera de horario"
-                          className="pointer-events-none absolute inset-x-0 bg-slate-100/90"
-                          style={{ top: `${band.top}px`, height: `${band.height}px`, backgroundImage: "repeating-linear-gradient(135deg, transparent 0 8px, rgba(100,116,139,0.10) 8px 10px)" }} />
+                          className="pointer-events-none absolute inset-x-0 bg-slate-200/70"
+                          style={{ top: `${band.top}px`, height: `${band.height}px`, backgroundImage: "repeating-linear-gradient(135deg, transparent 0 7px, rgba(71,85,105,0.16) 7px 9px)" }} />
                       ))}
                       {tech.blocks.map((block) => {
                         const hoverEvent: UiSummaryEvent = {
