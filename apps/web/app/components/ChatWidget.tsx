@@ -250,7 +250,7 @@ export default function ChatWidget() {
             );
           }
           const time = (
-            <span className={`ml-2 inline-flex shrink-0 items-center gap-1 self-end text-[11px] tabular-nums ${mine ? "text-white/70" : "text-slate-400"}`}>
+            <span className={`ml-auto inline-flex shrink-0 items-center gap-1 self-end pl-2 text-[11px] tabular-nums ${mine ? "text-white/70" : "text-slate-400"}`}>
               {when(m.createdAt)}
               {mine && <span aria-label={m.read ? "Leído" : "Enviado"} className={m.read ? "text-sky-300" : ""}>{m.read ? "✓✓" : "✓"}</span>}
             </span>
@@ -316,7 +316,7 @@ export default function ChatWidget() {
   return (
     <>
       {open && (
-        <div className="ds-sheet fixed inset-0 z-[66] flex flex-col bg-white print:hidden lg:inset-auto lg:right-6 lg:top-[84px] lg:h-[min(620px,calc(100vh-110px))] lg:w-[390px] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-2xl"
+        <div className="ds-sheet fixed inset-0 z-[90] flex flex-col bg-white print:hidden lg:inset-auto lg:right-6 lg:top-[84px] lg:h-[min(620px,calc(100vh-110px))] lg:w-[390px] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-2xl"
           style={{ paddingTop: "env(safe-area-inset-top)" }} role="dialog" aria-label="Chat del taller">
           {header}
           {!(tab === "privados" && channel) && tabs}
@@ -324,7 +324,7 @@ export default function ChatWidget() {
         </div>
       )}
       {bigPhoto && (
-        <div className="ds-fade fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/80 p-4 lg:p-12" onClick={() => setBigPhoto(null)} role="dialog" aria-label="Foto en grande">
+        <div className="ds-fade fixed inset-0 z-[95] flex items-center justify-center bg-slate-900/80 p-4 lg:p-12" onClick={() => setBigPhoto(null)} role="dialog" aria-label="Foto en grande">
           <div className="relative w-full max-w-5xl rounded-2xl bg-slate-800 p-4 pt-14 shadow-2xl lg:p-6 lg:pt-16" onClick={(e) => e.stopPropagation()}>
             <button type="button" onClick={() => setBigPhoto(null)} aria-label="Cerrar foto" className="absolute right-3 top-3 rounded-lg p-1.5 text-white/90 hover:bg-white/10"><Icon d={P.close} className="h-7 w-7" /></button>
             {/* eslint-disable-next-line @next/next/no-img-element */}
