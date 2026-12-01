@@ -5,7 +5,7 @@ type ApiWrapped<T> = { statusCode: number; data: T; error?: string | null };
 /** Fichajes con Tolday (registro oficial de jornada). */
 export type EstadoFichaje = "out" | "working" | "break";
 export type TramoHorario = { inicio: string; fin: string };
-export type MiFichaje = { activo: boolean; enlazado: boolean; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado: boolean; horario: TramoHorario[]; zonaRadio?: number | null; ausencia?: string | null; jornadaHoy?: { entrada: string | null; salida: string | null; salidaProvisional?: boolean } | null };
+export type MiFichaje = { activo: boolean; enlazado: boolean; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado: boolean; horario: TramoHorario[]; zonaRadio?: number | null; ausencia?: string | null; jornadaHoy?: { entrada: string | null; salida: string | null; salidaProvisional?: boolean; pausa?: number } | null };
 export type Ubicacion = { lat: number; lon: number; precision: number };
 export type AccionFichaje = "entrada" | "pausa" | "vuelta" | "salida";
 export type PersonaFichaje = { id: string; nombre: string; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado?: boolean; foto?: string | null };
@@ -51,7 +51,7 @@ export type Correccion = {
   id: string; persona: string; fecha: string; cambios: Array<{ tipo: AccionFichaje | null; antes: string | null; propuesta: string | null }>;
   motivo: string; estado: "pending" | "approved" | "rejected" | "cancelled"; respuesta: string | null; pedida: string;
 };
-export type MisHoras = { activo: boolean; enlazado: boolean; mes: string; hoy?: string; desde?: string; dias: DiaHoras[]; totales: TotalHoras | null; semana: TotalHoras | null; correcciones: Correccion[] };
+export type MisHoras = { activo: boolean; enlazado: boolean; mes: string; hoy?: string; desde?: string; lunes?: string; dias: DiaHoras[]; totales: TotalHoras | null; semana: TotalHoras | null; correcciones: Correccion[] };
 
 export async function getMisHoras(mes?: string): Promise<MisHoras> {
   return unwrap(await apiFetch<MisHoras | ApiWrapped<MisHoras>>(`/fichaje/yo/horas${mes ? `?mes=${mes}` : ""}`));

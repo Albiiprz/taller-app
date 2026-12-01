@@ -459,16 +459,17 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     const z = await this.zona();
     const v = this.view(states[0]);
     // Jornada ya cerrada hoy: su entrada y su salida, para «Jornada finalizada».
-    let jornadaHoy: { entrada: string | null; salida: string | null; salidaProvisional: boolean } | null = null;
-    if (v.estado === 'out' && v.hoyFichado) {
+    // Jornada de hoy (para «Jornada finalizada» y para el contador: pausas ya hechas).
+    let jornadaHoy: { entrada: string | null; salida: string | null; salidaProvisional: boolean; pausa: number } | null = null;
+    if (v.hoyFichado) {
       const hoy = madridAhora().ymd;
-      type Ses = { date: string; startedAt: string | null; endedAt: string | null; automaticExit?: boolean };
+      type Ses = { date: string; startedAt: string | null; endedAt: string | null; automaticExit?: boolean; breakMinutes?: number };
       const { sessions } = await this.tolday<{ sessions: Ses[] }>(
         `/sessions?employeeId=${employeeId}&from=${hoy}&to=${hoy}`,
       ).catch(() => ({ sessions: [] as Ses[] }));
       const s = sessions.find((x) => x.date === hoy);
       // salidaProvisional: la cerró la app sola; pendiente de revisión hasta que se corrija.
-      if (s) jornadaHoy = { entrada: s.startedAt, salida: s.endedAt, salidaProvisional: Boolean(s.automaticExit) };
+      if (s) jornadaHoy = { entrada: s.startedAt, salida: s.endedAt, salidaProvisional: Boolean(s.automaticExit), pausa: Number(s.breakMinutes) || 0 };
     }
     return { activo: true, enlazado: true, ...v, horario, zonaRadio: z?.radio ?? null, ausencia: await this.ausenciaHoy(userId), jornadaHoy };
   }
@@ -775,7 +776,9 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
       mes: m,
       hoy: hoy.ymd,
       desde: inicio,
-      dias: delMes.filter((x) => x.fecha <= hoy.ymd).reverse(),
+      // Mes actual: también los días de esta semana que caen en el mes anterior (vista «Esta semana»).
+      dias: (m === hoy.ymd.slice(0, 7) ? dias : delMes).filter((x) => x.fecha <= hoy.ymd).reverse(),
+      lunes: lunesYmd,
       totales: suma(delMes),
       semana,
       correcciones: corrections.slice(0, 20).map((c) => this.vistaCorreccion(c)),
