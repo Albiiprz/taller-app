@@ -195,11 +195,11 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         .oi-total { background: #003172; color: #fff; border-radius: 6px; font-size: 14px; font-weight: 900; padding: 6px 8px !important; margin-top: 3px !important; }
         .oi-garantia svg { flex-shrink: 0; margin-top: 2px; }
         .oi-garantia { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid #003172; border-radius: 8px; padding: 9px 11px; margin-top: 10px; break-inside: avoid; }
-        .oi-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 30px; margin-top: 14px; break-inside: avoid; }
+        .oi-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 30px; margin-top: auto; padding-top: 18px; break-inside: avoid; }
         .oi-sign-line { height: 46px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; }
         .oi-sign-img { height: 46px; max-width: 100%; object-fit: contain; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; display: block; }
         .oi-lugar { grid-column: 1 / -1; font-size: 10.5px; color: #334155; }
-        .oi-legal { font-size: 8.5px; color: #64748b; margin-top: auto !important; padding-top: 12px; }
+        .oi-legal { font-size: 8.5px; color: #64748b; margin-top: 10px !important; }
         .oi-foot { border-top: 2px solid #003172; margin-top: 10px; padding-top: 6px; text-align: center; color: #003172; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; }
         .oi-logos { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 7px; }
         .oi-logos img { height: 20px; width: auto; display: block; }
