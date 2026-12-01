@@ -26,6 +26,8 @@ export const TIPOS_AVISO = {
   FICHAJE_PROBLEMA: { label: 'Alguien no puede fichar (sin ubicación)', para: 'oficina' },
   FICHAJE_PROVISIONAL: { label: 'Una jornada se cerró sola y hay que revisarla', para: 'oficina' },
   FICHAJE_SALIDA: { label: 'Recordatorio de fichar la salida al acabar tu horario', para: 'taller' },
+  FICHAJE_FIRMA_MES: { label: 'Firmar tus fichajes del mes anterior', para: 'taller' },
+  FICHAJE_FIRMAS_PENDIENTES: { label: 'Quién no ha firmado sus fichajes del mes', para: 'oficina' },
   CITA_TUYA: { label: 'Te dan, cambian o quitan una cita', para: 'taller' },
   CORRECCION_RESPUESTA: { label: 'Te aprueban o rechazan una corrección de fichaje', para: 'taller' },
   EXTRA_RESPUESTA: {

@@ -83,3 +83,42 @@ export const TEXTO_ACCION: Record<AccionFichaje, string> = { entrada: "Entrada",
 export async function avisarProblemaFichaje(): Promise<void> {
   unwrap(await apiFetch<{ ok: boolean } | ApiWrapped<{ ok: boolean }>>("/fichaje/yo/aviso", { method: "POST", body: "{}" }));
 }
+
+// ── Firma mensual de los fichajes ──────────────────────────────
+export type DocumentoMes = {
+  mes: string;
+  estado: "PENDIENTE" | "FIRMADA";
+  huella: string;
+  firmante: string | null;
+  firma: string | null;
+  firmadoAt: string | null;
+  contenido: {
+    empresa: string;
+    persona: string;
+    mes: string;
+    dias: Array<{ fecha: string; entrada: string | null; salida: string | null; pausa: number; trabajado: number; previsto: number; ausencia: string | null; salidaAutomatica: boolean }>;
+    totales: { trabajado: number; previsto: number; diferencia: number };
+  };
+};
+export type EstadoFirmasMes = { mes: string; meses: string[]; personas: Array<{ userId: string; nombre: string; estado: string; firmadoAt: string | null }> };
+
+export async function getDocumentoMes(mes: string, userId?: string): Promise<DocumentoMes> {
+  const path = userId ? `/fichaje/firmas/${mes}/persona/${userId}` : `/fichaje/firmas/${mes}`;
+  return unwrap(await apiFetch<DocumentoMes | ApiWrapped<DocumentoMes>>(path));
+}
+
+export async function firmarDocumentoMes(mes: string, input: { huella: string; firmante: string; firma: string }): Promise<DocumentoMes> {
+  return unwrap(await apiFetch<DocumentoMes | ApiWrapped<DocumentoMes>>(`/fichaje/firmas/${mes}/firmar`, { method: "POST", body: JSON.stringify(input) }));
+}
+
+export async function getMisFirmas(): Promise<Array<{ mes: string; estado: string; firmadoAt: string | null }>> {
+  return unwrap(await apiFetch<Array<{ mes: string; estado: string; firmadoAt: string | null }> | ApiWrapped<Array<{ mes: string; estado: string; firmadoAt: string | null }>>>("/fichaje/firmas/mias"));
+}
+
+export async function getEstadoFirmas(mes: string): Promise<EstadoFirmasMes> {
+  return unwrap(await apiFetch<EstadoFirmasMes | ApiWrapped<EstadoFirmasMes>>(`/fichaje/firmas/estado?mes=${mes}`));
+}
+
+export async function generarFirmasMes(mes: string): Promise<{ mes: string; nuevos: number }> {
+  return unwrap(await apiFetch<{ mes: string; nuevos: number } | ApiWrapped<{ mes: string; nuevos: number }>>("/fichaje/firmas/generar", { method: "POST", body: JSON.stringify({ mes }) }));
+}

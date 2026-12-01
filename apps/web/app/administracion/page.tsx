@@ -17,6 +17,7 @@ export default function AdministracionPage() {
           <LinkRow icon="user" label="Quién está ahora" href="/fichaje/equipo" />
           <LinkRow icon="clock" label="Zona de fichaje" href="/ajustes/fichaje" />
           <LinkRow icon="clock" label="Fichaje · correcciones" href="/fichaje/correcciones" />
+          <LinkRow icon="sign" label="Fichaje · firmas de cada mes" href="/fichaje/firmas" />
         </div>
       ) : (
         <Empty>Solo Administración puede entrar aquí.</Empty>
