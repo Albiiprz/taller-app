@@ -290,7 +290,9 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     const me = activeUser?.id;
     const mineOrFree = (o: OtItem) => !o.assignedToUserId || o.assignedToUserId === me;
     const enCurso = groups.taller.filter((o) => mineOrFree(o) && sums[o.id]?.running);
-    const pendientes = [...groups.taller.filter((o) => mineOrFree(o) && !sums[o.id]?.running), ...groups.llegan.filter(mineOrFree)];
+    const yaEnTaller = groups.taller.filter((o) => mineOrFree(o) && !sums[o.id]?.running);
+    const lleganHoy = groups.llegan.filter(mineOrFree);
+    const pendientes = [...yaEnTaller, ...lleganHoy];
     const otros = [...groups.taller, ...groups.llegan].filter((o) => !mineOrFree(o));
     const firstName = (activeUser?.name ?? "").split(" ")[0];
     return (
@@ -325,11 +327,23 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
                 ))}
               </>
             )}
-            <Eyebrow>Pendientes</Eyebrow>
-            {pendientes.length === 0 ? <Empty>No tienes nada pendiente.</Empty> : pendientes.map((o) => (
-              <Row key={o.id} lead={when(o, today)} title={carName(o)} sub={hasNoPlate(o.plate) ? `Sin matrícula · ${work(o)}` : work(o)} href={undefined}
-                right={<Button size="sm" disabled={busy === o.id} onClick={() => void act(o, "empezar")}>Empiezo</Button>} />
-            ))}
+            {pendientes.length === 0 ? (
+              <>
+                <Eyebrow>Pendientes</Eyebrow>
+                <Empty>No tienes nada pendiente.</Empty>
+              </>
+            ) : (
+              // Primero lo que ya está en el taller y después lo que llega hoy, cada grupo por hora.
+              ([["Ya en el taller", yaEnTaller], ["Llegan hoy", lleganHoy]] as const).filter(([, list]) => list.length > 0).map(([label, list]) => (
+                <div key={label}>
+                  <Eyebrow>{label}</Eyebrow>
+                  {list.map((o) => (
+                    <Row key={o.id} lead={when(o, today)} title={carName(o)} sub={hasNoPlate(o.plate) ? `Sin matrícula · ${work(o)}` : work(o)} href={undefined}
+                      right={<Button size="sm" disabled={busy === o.id} onClick={() => void act(o, "empezar")}>Empiezo</Button>} />
+                  ))}
+                </div>
+              ))
+            )}
             {otros.length > 0 && (
               <>
                 <button type="button" onClick={() => setShowOthers((v) => !v)} className="flex w-full items-center justify-between border-b border-slate-200 py-5 text-[20px] font-extrabold text-[#0f2a44]">
