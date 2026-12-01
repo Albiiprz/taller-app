@@ -749,9 +749,27 @@ export default function CalendarioPage() {
         groupEnd = Math.max(groupEnd, item.to);
       }
       if (group.length) closeGroup();
-      return { ...day, allDay, timed };
+      // Como mucho 3 citas una al lado de otra; el resto se resume en «+N» (abre el día).
+      const MAX_LANES = 3;
+      const shown = timed.filter((t) => t.lanes <= MAX_LANES || t.lane < MAX_LANES - 1).map((t) => ({ ...t, lanes: Math.min(t.lanes, MAX_LANES) }));
+      const hidden = timed.filter((t) => t.lanes > MAX_LANES && t.lane >= MAX_LANES - 1);
+      const more: Array<{ from: number; count: number }> = [];
+      for (const h of hidden.sort((x, y) => x.from - y.from)) {
+        const last = more[more.length - 1];
+        if (last && h.from - last.from < 60) last.count += 1; else more.push({ from: h.from, count: 1 });
+      }
+      const dow = new Date(`${day.ymd}T12:00:00`).getDay();
+      const weekend = dow === 0 || dow === 6;
+      return { ...day, allDay, timed: shown, more, weekend, citas: day.events.filter((e) => e.type === "APPOINTMENT").length };
     });
   }, [weekGrid]);
+  // Sábado y domingo solo salen si tienen algo.
+  const weekDays = weekLayout.filter((d) => !d.weekend || d.events.length > 0);
+  const weekPeople = useMemo(() => {
+    const seen = new Map<string, { name: string; color: string }>();
+    weekDays.forEach((d) => d.timed.forEach(({ event }) => { if (!seen.has(event.technicianId)) seen.set(event.technicianId, { name: event.techName, color: event.color.solid }); }));
+    return [...seen.values()];
+  }, [weekDays]);
 
   const summaryMonthGrid = useMemo(() => {
     const monthStart = new Date(`${startOfMonthYmd(selectedMonth)}T12:00:00`);
@@ -1387,25 +1405,34 @@ export default function CalendarioPage() {
             </>
           ) : summaryView === "week" ? (
             <>
-            {renderDayList(weekGrid)}
+            {renderDayList(weekGrid.filter((d) => { const w = new Date(`${d.ymd}T12:00:00`).getDay(); return (w !== 0 && w !== 6) || d.events.length > 0; }))}
+            {weekPeople.length > 0 && (
+              <div className="mb-3 hidden flex-wrap items-center gap-x-5 gap-y-2 lg:flex">
+                {weekPeople.map((person) => (
+                  <span key={person.name} className="inline-flex items-center gap-2 text-[15px] text-slate-700">
+                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: person.color }} />{person.name}
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="hidden overflow-x-auto rounded-xl border border-slate-200 lg:block">
-              <div className="min-w-[980px] lg:min-w-0">
-                <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `64px repeat(7, minmax(130px, 1fr))` }}>
+              <div className="min-w-[860px] lg:min-w-0">
+                <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `64px repeat(${weekDays.length}, minmax(150px, 1fr))` }}>
                   <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-3 text-[13px] font-semibold text-slate-500">Hora</div>
-                  {weekGrid.map((day) => (
+                  {weekDays.map((day) => (
                     <div key={`${day.ymd}-header`} className={`border-r border-slate-200 px-3 py-2.5 last:border-r-0 ${day.isToday ? "bg-[#0f2a44] text-white" : "text-[#0f2a44]"}`}>
                       <p className="text-[16px] font-extrabold">{capFirst(day.label)}</p>
                       <p className={`text-[13px] ${day.isToday ? "text-white/80" : "text-slate-500"}`}>
-                        {day.isToday ? "Hoy · " : ""}{day.events.length} evento(s)
+                        {day.isToday ? "Hoy · " : ""}{day.citas === 1 ? "1 cita" : `${day.citas} citas`}
                       </p>
                     </div>
                   ))}
                 </div>
 
-                {weekLayout.some((d) => d.allDay.length > 0) && (
-                  <div className="grid border-b border-slate-200 bg-slate-50/60" style={{ gridTemplateColumns: `64px repeat(7, minmax(130px, 1fr))` }}>
+                {weekDays.some((d) => d.allDay.length > 0) && (
+                  <div className="grid border-b border-slate-200 bg-slate-50/60" style={{ gridTemplateColumns: `64px repeat(${weekDays.length}, minmax(150px, 1fr))` }}>
                     <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-2 text-[12px] font-semibold leading-tight text-slate-500">Todo el día</div>
-                    {weekLayout.map((day) => (
+                    {weekDays.map((day) => (
                       <div key={`${day.ymd}-allday`} className="space-y-1 border-r border-slate-100 p-1.5 last:border-r-0">
                         {day.allDay.map((event) => (
                           <button key={`${event.id}-${day.ymd}-ad`} type="button" onClick={() => setActiveEvent(event)}
@@ -1419,16 +1446,23 @@ export default function CalendarioPage() {
                   </div>
                 )}
 
-                <div className="grid" style={{ gridTemplateColumns: `64px repeat(7, minmax(130px, 1fr))` }}>
+                <div className="grid" style={{ gridTemplateColumns: `64px repeat(${weekDays.length}, minmax(150px, 1fr))` }}>
                   <div className="sticky left-0 z-20 border-r border-slate-200 bg-white" style={{ height: `${weekHours.length * WEEK_HOUR_PX}px` }}>
                     {weekHours.map((hour) => (
                       <div key={hour} className="px-2 pt-1 text-[14px] font-bold tabular-nums text-[#0f2a44]" style={{ height: `${WEEK_HOUR_PX}px` }}>{hour}</div>
                     ))}
                   </div>
-                  {weekLayout.map((day) => (
+                  {weekDays.map((day) => (
                     <div key={`${day.ymd}-col`} className={`relative border-r border-slate-100 last:border-r-0 ${day.isToday ? "bg-slate-50" : "bg-white"}`} style={{ height: `${weekHours.length * WEEK_HOUR_PX}px` }}>
                       {weekHours.map((hour, i) => (
                         <div key={hour} className="absolute inset-x-0 border-t border-slate-100" style={{ top: `${i * WEEK_HOUR_PX}px` }} />
+                      ))}
+                      {day.more.map((m) => (
+                        <button key={`${day.ymd}-more-${m.from}`} type="button" onClick={() => { setSelectedDay(day.ymd); setSummaryView("day"); }}
+                          className="absolute right-1 z-10 rounded-md bg-[#0f2a44] px-2 py-0.5 text-[12px] font-bold text-white shadow"
+                          style={{ top: `${((m.from - DAY_START_MINUTES) / 60) * WEEK_HOUR_PX + 2}px` }} title="Ver todas en el día">
+                          +{m.count}
+                        </button>
                       ))}
                       {day.timed.map(({ event, from, to, lane, lanes }) => {
                         const top = ((from - DAY_START_MINUTES) / 60) * WEEK_HOUR_PX;
@@ -1436,12 +1470,18 @@ export default function CalendarioPage() {
                         const plate = event.appointment?.vehiclePlate;
                         return (
                           <button key={`${event.id}-${day.ymd}`} type="button" onClick={() => setActiveEvent(event)}
-                            className="group absolute flex flex-col justify-start overflow-hidden rounded-md px-1.5 py-0.5 text-left hover:z-10 hover:shadow-md"
-                            style={{ top: `${top + 1}px`, height: `${height}px`, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)`, ...getBlockSurfaceStyle(event.type, event.color) }}
+                            className="group absolute flex flex-col justify-start overflow-hidden rounded-md border border-slate-200 bg-white px-2 py-1 text-left text-[#0f2a44] shadow-sm transition hover:z-10 hover:shadow-md"
+                            style={{ top: `${top + 1}px`, height: `${height}px`, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)`, borderLeft: `4px solid ${event.color.solid}` }}
                             title={`${event.timeLabel} · ${event.title} · ${event.techName}`}>
-                            <p className="truncate text-[12px] font-bold tabular-nums leading-tight">{height < 34 ? `${formatTime(event.startAt)} ${plate || event.title}` : lanes > 1 ? formatTime(event.startAt) : event.timeLabel}</p>
-                            {height >= 34 && <p className="truncate text-[13px] font-extrabold leading-tight">{lanes > 1 && plate ? plate : event.title}</p>}
-                            {height >= 60 && <p className="truncate text-[12px] leading-tight text-slate-600">{event.techName}</p>}
+                            {height < 40 ? (
+                              <p className="truncate text-[12px] leading-tight"><span className="font-semibold tabular-nums text-slate-500">{formatTime(event.startAt)}</span> <b className="font-extrabold">{plate || event.title}</b></p>
+                            ) : (
+                              <>
+                                <p className="truncate text-[12px] font-semibold tabular-nums leading-tight text-slate-500">{formatTime(event.startAt)}{lanes === 1 ? ` – ${formatTime(event.endAt)}` : ""}</p>
+                                <p className="truncate text-[13px] font-extrabold leading-tight">{plate || event.title}</p>
+                              </>
+                            )}
+                            {height >= 58 && plate && <p className="truncate text-[12px] leading-tight text-slate-600">{event.appointment?.clientName || event.appointment?.workType || ""}</p>}
                           </button>
                         );
                       })}
