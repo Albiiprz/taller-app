@@ -27,13 +27,16 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
     <article className="oi">
       <header className="oi-head">
         <div>
-          <p className="oi-brand">Talleres <b>MALU</b> <span>s.l.u.</span></p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/hoja/talleres-malu.svg" alt="Talleres MALU s.l.u." className="oi-logo" />
           <p className="oi-tag">Centro Técnico de Tacógrafos y Electricidad en General</p>
           <p className="oi-small">C/ Marconi, 393 · Pol. Ind. Torrehierro · 45600 Talavera de la Reina (Toledo)</p>
           <p className="oi-small">Tel. y fax 925 82 65 18 · Tel. 925 85 10 17 · talleresmalu@hotmail.com</p>
           <p className="oi-small">CIF B-45329067 · {d.iri || "Nº IRI CM TO 17486"}</p>
         </div>
         <div className="oi-ref">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/hoja/thermo-king.svg" alt="Thermo King" className="oi-tk" />
           <p className="oi-doc">Orden de reparación</p>
           <p className="oi-num">Nº <b>{d.numero || "—"}</b>{d.serie ? <span> · Serie {d.serie}</span> : null}</p>
           <p className="oi-small">Fecha de salida: <b>{d.fecha || "—"}</b></p>
@@ -142,8 +145,16 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
       </p>
 
       <footer className="oi-foot">
+        <div className="oi-logos">
+          {/* eslint-disable @next/next/no-img-element */}
+          <img src="/brand/hoja/dtco.png" alt="DTCO+ Expertos en tacógrafos" className="oi-l-dtco" />
+          <img src="/brand/hoja/webasto.svg" alt="Webasto" />
+          <img src="/brand/hoja/dirna.svg" alt="Dirna" className="oi-l-dirna" />
+          <img src="/brand/hoja/osram.svg" alt="OSRAM" />
+          <span className="oi-l-vdo"><small>Servicio Oficial<br />Autorizado</small><img src="/brand/hoja/vdo.svg" alt="VDO" /></span>
+          {/* eslint-enable @next/next/no-img-element */}
+        </div>
         <p>S.O. THERMO KING · Centro Oficial de Tacógrafos · Electricidad V.I. · Aire acondicionado</p>
-        <p className="oi-brands">DTCO+ <i>·</i> Webasto <i>·</i> Dirna <i>·</i> OSRAM <i>·</i> VDO</p>
       </footer>
 
       <style jsx global>{`
@@ -151,9 +162,8 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         .oi p { margin: 0; }
         .oi i { font-style: normal; }
         .oi-head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #003172; padding-bottom: 10px; }
-        .oi-brand { font-size: 26px; color: #003172; letter-spacing: -0.02em; line-height: 1.05; font-weight: 300; }
-        .oi-brand b { font-weight: 900; font-style: italic; letter-spacing: -0.01em; }
-        .oi-brand span { font-size: 14px; font-weight: 600; }
+        .oi-logo { display: block; height: 34px; width: auto; }
+        .oi-tk { display: block; height: 21px; width: auto; margin: 0 0 7px auto; }
         .oi-tag { font-weight: 700; color: #0f2a44; margin: 3px 0 2px !important; }
         .oi-small { font-size: 9.5px; color: #64748b; }
         .oi-ref { text-align: right; }
@@ -191,12 +201,20 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         .oi-lugar { grid-column: 1 / -1; font-size: 10.5px; color: #334155; }
         .oi-legal { font-size: 8.5px; color: #64748b; margin-top: 10px !important; }
         .oi-foot { border-top: 2px solid #003172; margin-top: 10px; padding-top: 6px; text-align: center; color: #003172; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; }
-        .oi-brands { color: #475569; font-weight: 700; letter-spacing: .08em; margin-top: 2px !important; }
-        .oi-brands i { color: #94a3b8; margin: 0 4px; }
+        .oi-logos { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 7px; }
+        .oi-logos img { height: 20px; width: auto; display: block; }
+        .oi-logos .oi-l-dtco { height: 42px; }
+        .oi-logos .oi-l-dirna { height: 19px; }
+        .oi-l-vdo { display: flex; align-items: center; gap: 6px; }
+        .oi-l-vdo small { font-size: 7px; line-height: 1.1; color: #475569; font-weight: 600; text-align: right; letter-spacing: 0; border-right: 1.5px solid #94a3b8; padding-right: 6px; }
+        .oi-l-vdo img { height: 15px; }
         @media (max-width: 640px) {
           .oi { padding: 16px; }
           .oi-head, .oi-grid2, .oi-bottom, .oi-signs { display: block; }
           .oi-ref { text-align: left; margin-top: 8px; }
+          .oi-tk { margin-left: 0; }
+          .oi-logo { height: 26px; }
+          .oi-logos { flex-wrap: wrap; justify-content: center; }
           .oi-grid2 .oi-box { margin-bottom: 8px; }
           .oi-meta { flex-wrap: wrap; gap: 6px 16px; }
           .oi-table th:nth-child(1), .oi-table th:nth-child(5), .oi-table td.oi-code, .oi-table td:nth-child(5) { display: none; }
