@@ -92,8 +92,9 @@ export class ChatService implements OnModuleInit {
 
   private async people(meId: number) {
     const res = await this.db.query<{ id: number; name: string }>(
-      `SELECT id, name FROM users WHERE is_active = TRUE AND id <> $1 ORDER BY name ASC`,
-      [meId],
+      `SELECT id, name FROM users WHERE is_active = TRUE AND id <> $1 AND COALESCE(login_name, '') <> $2 ORDER BY name ASC`,
+      // La cuenta interna de las citas de Google no es una persona.
+      [meId, (process.env.GOOGLE_IMPORT_TECHNICIAN_LOGIN ?? 'tecnico').trim()],
     );
     return res.rows.map((r) => ({ id: Number(r.id), name: r.name }));
   }
