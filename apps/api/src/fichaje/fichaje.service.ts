@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { AvisosService } from '../avisos/avisos.service';
 
 /**
  * Fichajes a través de Tolday (registro oficial de jornada).
@@ -42,6 +43,12 @@ const ACCIONES = {
   salida: 'clock_out',
 } as const;
 export type Accion = keyof typeof ACCIONES;
+const TEXTO_ACCION: Record<Accion, string> = {
+  entrada: 'Entrada',
+  pausa: 'Inicio de pausa',
+  vuelta: 'Vuelta de la pausa',
+  salida: 'Salida',
+};
 
 const norm = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
@@ -86,9 +93,13 @@ function madridAhora(now = new Date()) {
 
 @Injectable()
 export class FichajeService implements OnModuleInit, OnModuleDestroy {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly avisos: AvisosService,
+  ) {}
   private readonly logger = new Logger('Fichaje');
   private timer: NodeJS.Timeout | null = null;
+  private syncTimer: NodeJS.Timeout | null = null;
 
   private readonly baseUrl = (process.env.TOLDAY_INTERNAL_URL ?? '').replace(
     /\/+$/,
@@ -100,6 +111,18 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     await this.db.query(
       'ALTER TABLE users ADD COLUMN IF NOT EXISTS tolday_employee_id TEXT',
     );
+    // Ausencia de Tolday que corresponde a cada bloqueo (vacaciones, médico, baja, formación).
+    await this.db.query(
+      'ALTER TABLE time_blocks ADD COLUMN IF NOT EXISTS tolday_absence_id TEXT',
+    );
+    if (this.configured) {
+      const sync = () =>
+        void this.syncAusencias().catch((e) =>
+          this.logger.warn(`Ausencias a Tolday: ${String(e?.message ?? e)}`),
+        );
+      setTimeout(sync, 20_000);
+      this.syncTimer = setInterval(sync, 120_000);
+    }
     // Salida automática al acabar el horario (cada 2 minutos).
     if (
       this.configured &&
@@ -117,6 +140,7 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+    if (this.syncTimer) clearInterval(this.syncTimer);
   }
 
   /** Tramos del horario de hoy de una persona (semana A/B incluida), ordenados. */
@@ -351,7 +375,7 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
       `/status?employeeIds=${employeeId}`,
     );
     const z = await this.zona();
-    return { activo: true, enlazado: true, ...this.view(states[0]), horario, zonaRadio: z?.radio ?? null };
+    return { activo: true, enlazado: true, ...this.view(states[0]), horario, zonaRadio: z?.radio ?? null, ausencia: await this.ausenciaHoy(userId) };
   }
 
   async clock(userId: number, accion: Accion, ubicacion: Ubicacion = {}) {
@@ -427,5 +451,318 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
         ...this.view(states.find((s) => s.employeeId === u.tolday_employee_id)),
       })),
     };
+  }
+
+  // ─── Ausencias: los bloqueos del calendario van a Tolday ───────────────────
+
+  /** Bloqueo del taller → tipo de ausencia en Tolday. «Bloqueo interno» no es una ausencia. */
+  private static readonly AUSENCIA_TOLDAY: Record<string, string> = {
+    VACATION: 'vacaciones',
+    MEDICAL: 'medico',
+    SICK_LEAVE: 'baja_medica',
+    TRAINING: 'formacion',
+  };
+  private static readonly AUSENCIA_TEXTO: Record<string, string> = {
+    VACATION: 'Vacaciones',
+    MEDICAL: 'Médico',
+    SICK_LEAVE: 'Baja médica',
+    TRAINING: 'Formación',
+  };
+
+  /**
+   * Manda a Tolday los bloqueos nuevos y anula los que se han quitado. Se repite cada
+   * 2 minutos, así que si Tolday no responde se reintenta solo. Un bloqueo que Tolday
+   * rechaza se marca con «-» para no insistir (queda en el registro de la API).
+   */
+  async syncAusencias() {
+    await this.autoLink();
+    const tipos = Object.keys(FichajeService.AUSENCIA_TOLDAY);
+    const nuevos = await this.db.query<{
+      id: number;
+      type: string;
+      start_at: Date;
+      end_at: Date;
+      note: string | null;
+      tolday_employee_id: string;
+      name: string;
+    }>(
+      `SELECT tb.id, tb.type, tb.start_at, tb.end_at, tb.note, u.tolday_employee_id, u.name
+       FROM time_blocks tb JOIN users u ON u.id = tb.technician_id
+       WHERE tb.is_active = TRUE AND tb.tolday_absence_id IS NULL AND tb.type = ANY($1)
+         AND u.tolday_employee_id IS NOT NULL AND tb.end_at >= '2026-11-01'
+       ORDER BY tb.start_at LIMIT 50`,
+      [tipos],
+    );
+    for (const b of nuevos.rows) {
+      const ini = madridAhora(new Date(b.start_at));
+      const fin = madridAhora(new Date(new Date(b.end_at).getTime() - 60_000));
+      const horas = (new Date(b.end_at).getTime() - new Date(b.start_at).getTime()) / 3_600_000;
+      const medio = ini.ymd === fin.ymd && horas <= 5;
+      try {
+        const { id } = await this.tolday<{ id: string }>('/absences', {
+          method: 'POST',
+          body: JSON.stringify({
+            employeeId: b.tolday_employee_id,
+            code: FichajeService.AUSENCIA_TOLDAY[b.type],
+            startDate: ini.ymd,
+            endDate: fin.ymd < ini.ymd ? ini.ymd : fin.ymd,
+            halfDay: medio,
+            halfDayPeriod: medio ? (ini.minutos < 13 * 60 ? 'morning' : 'afternoon') : undefined,
+            reason: (b.note ?? '').trim() || undefined,
+          }),
+        });
+        await this.db.query(
+          'UPDATE time_blocks SET tolday_absence_id = $2 WHERE id = $1',
+          [b.id, id],
+        );
+      } catch (e) {
+        if (e instanceof ServiceUnavailableException) throw e;
+        this.logger.warn(
+          `Tolday no acepta el bloqueo ${b.id} de ${b.name}: ${String((e as Error)?.message ?? e)}`,
+        );
+        await this.db.query(
+          `UPDATE time_blocks SET tolday_absence_id = '-' WHERE id = $1`,
+          [b.id],
+        );
+      }
+    }
+    const quitados = await this.db.query<{ id: number; tolday_absence_id: string }>(
+      `SELECT id, tolday_absence_id FROM time_blocks
+       WHERE is_active = FALSE AND tolday_absence_id IS NOT NULL AND tolday_absence_id <> '-' LIMIT 50`,
+    );
+    for (const b of quitados.rows) {
+      try {
+        await this.tolday(`/absences?id=${encodeURIComponent(b.tolday_absence_id)}`, {
+          method: 'DELETE',
+        });
+      } catch (e) {
+        if (e instanceof ServiceUnavailableException) throw e;
+      }
+      await this.db.query(
+        'UPDATE time_blocks SET tolday_absence_id = NULL WHERE id = $1',
+        [b.id],
+      );
+    }
+  }
+
+  /** Bloqueos-ausencia de una persona entre dos instantes. */
+  private async ausenciasDe(userId: number, desde: Date, hasta: Date) {
+    const res = await this.db.query<{ type: string; start_at: Date; end_at: Date }>(
+      `SELECT type, start_at, end_at FROM time_blocks
+       WHERE technician_id = $1 AND is_active = TRUE AND type = ANY($2)
+         AND start_at < $4 AND end_at > $3 ORDER BY start_at`,
+      [userId, Object.keys(FichajeService.AUSENCIA_TOLDAY), desde.toISOString(), hasta.toISOString()],
+    );
+    return res.rows;
+  }
+
+  /** «Vacaciones», «Baja médica»… si hoy la persona tiene una ausencia que cubre ahora mismo. */
+  async ausenciaHoy(userId: number): Promise<string | null> {
+    const now = new Date();
+    const [a] = await this.ausenciasDe(userId, now, new Date(now.getTime() + 1000));
+    return a ? FichajeService.AUSENCIA_TEXTO[a.type] ?? null : null;
+  }
+
+  // ─── Mis horas ─────────────────────────────────────────────────────────────
+
+  /**
+   * Horas de un mes: lo fichado en Tolday frente a lo previsto por el horario del taller
+   * (semana A/B), restando las ausencias. Los totales cuentan hasta ayer.
+   */
+  async horas(userId: number, mes?: string) {
+    const hoy = madridAhora();
+    const m = /^\d{4}-\d{2}$/.test(mes ?? '') ? mes! : hoy.ymd.slice(0, 7);
+    const [y, mo] = m.split('-').map(Number) as [number, number];
+    const ultimo = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    const desde = `${m}-01`;
+    const hasta = `${m}-${String(ultimo).padStart(2, '0')}`;
+    const employeeId = this.configured ? await this.employeeIdOf(userId) : null;
+    if (!employeeId) return { activo: this.configured, enlazado: false, mes: m, dias: [], totales: null, semana: null, correcciones: [] };
+
+    // Lunes de esta semana (para el resumen semanal, aunque empiece el mes anterior).
+    const lunes = new Date(`${hoy.ymd}T12:00:00Z`);
+    lunes.setUTCDate(lunes.getUTCDate() - ((lunes.getUTCDay() + 6) % 7));
+    const lunesYmd = lunes.toISOString().slice(0, 10);
+    const pedirDesde = m === hoy.ymd.slice(0, 7) && lunesYmd < desde ? lunesYmd : desde;
+    const hastaPedido = hasta > hoy.ymd ? hoy.ymd : hasta;
+    // Antes de empezar a fichar con la app no hay nada que comparar.
+    const inicio =
+      (await this.db.query<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'fichaje_desde'`)).rows[0]?.value ??
+      '2026-12-01';
+
+    const [{ sessions }, { corrections }] = await Promise.all([
+      pedirDesde <= hastaPedido
+        ? this.tolday<{ sessions: Array<{ date: string; startedAt: string | null; endedAt: string | null; workedMinutes: number; breakMinutes: number; status: string; automaticExit: boolean }> }>(
+            `/sessions?employeeId=${employeeId}&from=${pedirDesde}&to=${hastaPedido}`,
+          )
+        : Promise.resolve({ sessions: [] }),
+      this.tolday<{ corrections: Array<Record<string, unknown>> }>(`/corrections?employeeId=${employeeId}`),
+    ]);
+    const ausencias = await this.ausenciasDe(
+      userId,
+      new Date(`${pedirDesde}T00:00:00Z`),
+      new Date(new Date(`${hasta}T23:59:59Z`).getTime() + 86_400_000),
+    );
+
+    const dias: Array<{
+      fecha: string; entrada: string | null; salida: string | null; trabajado: number; pausa: number;
+      previsto: number; ausencia: string | null; salidaAutomatica: boolean; abierta: boolean;
+    }> = [];
+    for (let d = new Date(`${pedirDesde}T12:00:00Z`); d.toISOString().slice(0, 10) <= hasta; d.setUTCDate(d.getUTCDate() + 1)) {
+      const ymd = d.toISOString().slice(0, 10);
+      if (ymd < inicio) continue;
+      const dia = madridAhora(d);
+      const tramos = await this.horarioHoy(userId, dia);
+      let previsto = 0;
+      let ausencia: string | null = null;
+      for (const t of tramos) {
+        let min = toMin(t.fin) - toMin(t.inicio);
+        for (const a of ausencias) {
+          const ai = madridAhora(new Date(a.start_at));
+          const af = madridAhora(new Date(a.end_at));
+          const ini = ai.ymd < ymd ? 0 : ai.ymd > ymd ? 1440 : ai.minutos;
+          const fin = af.ymd > ymd ? 1440 : af.ymd < ymd ? 0 : af.minutos;
+          const solape = Math.max(0, Math.min(fin, toMin(t.fin)) - Math.max(ini, toMin(t.inicio)));
+          if (solape > 0) ausencia = FichajeService.AUSENCIA_TEXTO[a.type] ?? 'Ausencia';
+          min -= solape;
+        }
+        previsto += Math.max(0, min);
+      }
+      const s = sessions.find((x) => x.date === ymd);
+      dias.push({
+        fecha: ymd,
+        entrada: s?.startedAt ?? null,
+        salida: s?.endedAt ?? null,
+        trabajado: s?.workedMinutes ?? 0,
+        pausa: s?.breakMinutes ?? 0,
+        previsto,
+        ausencia,
+        salidaAutomatica: Boolean(s?.automaticExit),
+        abierta: Boolean(s && !s.endedAt),
+      });
+    }
+    const suma = (lista: typeof dias) => {
+      const pasados = lista.filter((x) => x.fecha < hoy.ymd);
+      const trabajado = pasados.reduce((n, x) => n + x.trabajado, 0);
+      const previsto = pasados.reduce((n, x) => n + x.previsto, 0);
+      return { trabajado, previsto, diferencia: trabajado - previsto };
+    };
+    const delMes = dias.filter((x) => x.fecha >= desde);
+    const semana = m === hoy.ymd.slice(0, 7) ? suma(dias.filter((x) => x.fecha >= lunesYmd && x.fecha <= hoy.ymd)) : null;
+    return {
+      activo: true,
+      enlazado: true,
+      mes: m,
+      hoy: hoy.ymd,
+      desde: inicio,
+      dias: delMes.filter((x) => x.fecha <= hoy.ymd).reverse(),
+      totales: suma(delMes),
+      semana,
+      correcciones: corrections.slice(0, 20).map((c) => this.vistaCorreccion(c)),
+    };
+  }
+
+  // ─── Correcciones ──────────────────────────────────────────────────────────
+
+  private vistaCorreccion(c: Record<string, unknown>) {
+    const cambios = ((c.changes as Array<Record<string, unknown>> | undefined) ?? []).map((x) => ({
+      tipo: (Object.entries(ACCIONES).find(([, v]) => v === x.eventType)?.[0] ?? null) as Accion | null,
+      antes: (x.originalValue as string | null) ?? null,
+      propuesta: (x.proposedValue as string | null) ?? null,
+    }));
+    return {
+      id: String(c.id),
+      persona: String(c.employeeName ?? ''),
+      fecha: String(c.date ?? ''),
+      cambios,
+      motivo: (c.reason as string | null) ?? '',
+      estado: String(c.status ?? 'pending') as 'pending' | 'approved' | 'rejected' | 'cancelled',
+      // Tolday guarda «… (taller-malu)»: aquí no hace falta el nombre de la conexión.
+      respuesta: ((c.reviewComment as string | null) ?? '').replace(/\s\([a-z0-9-]+\)/g, '') || null,
+      pedida: String(c.createdAt ?? ''),
+    };
+  }
+
+  /** Pedir que se corrijan uno o varios fichajes de un día: { fecha, cambios: [{ tipo, hora }], motivo }. */
+  async pedirCorreccion(
+    userId: number,
+    input: { fecha?: string; cambios?: Array<{ tipo?: string; hora?: string }>; motivo?: string },
+  ) {
+    const fecha = String(input.fecha ?? '');
+    const motivo = String(input.motivo ?? '').trim();
+    const cambios = Array.isArray(input.cambios) ? input.cambios : [];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > madridAhora().ymd)
+      throw new BadRequestException('Elige un día que ya haya pasado o el de hoy.');
+    if (!cambios.length || cambios.length > 4) throw new BadRequestException('Pon al menos una hora que haya que corregir.');
+    for (const c of cambios) {
+      if (!(String(c?.tipo) in ACCIONES)) throw new BadRequestException('Elige qué fichaje quieres corregir.');
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(c?.hora ?? ''))) throw new BadRequestException('Pon una hora válida (por ejemplo 08:00).');
+    }
+    if (new Set(cambios.map((c) => c.tipo)).size !== cambios.length) throw new BadRequestException('Cada fichaje solo una vez.');
+    if (motivo.length < 3) throw new BadRequestException('Explica brevemente el motivo.');
+    const employeeId = await this.employeeIdOf(userId);
+    if (!employeeId)
+      throw new BadRequestException('Tu usuario no está enlazado con Tolday. Avisa a Administración.');
+    await this.tolday('/corrections', {
+      method: 'POST',
+      body: JSON.stringify({
+        employeeId,
+        sessionDate: fecha,
+        changes: cambios.map((c) => ({ eventType: ACCIONES[c.tipo as Accion], proposedTime: c.hora })),
+        reason: motivo,
+      }),
+    });
+    const quien = (await this.db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])).rows[0]?.name ?? '';
+    const [yy, mm, dd] = fecha.split('-');
+    void this.avisos.notify({
+      tipo: 'CORRECCION_FICHAJE',
+      roles: ['Administración'],
+      exceptName: quien,
+      title: `${quien} pide corregir un fichaje`,
+      body: `Día ${dd}/${mm}/${yy}: ${cambios.map((c) => `${TEXTO_ACCION[c.tipo as Accion].toLowerCase()} ${c.hora}`).join(', ')}. Motivo: ${motivo.slice(0, 120)}`,
+      url: '/fichaje/correcciones',
+    });
+    return { ok: true };
+  }
+
+  async correcciones(estado?: string) {
+    if (!this.configured) return { activo: false, correcciones: [] };
+    const q = estado === 'todas' ? '' : '?status=pending';
+    const { corrections } = await this.tolday<{ corrections: Array<Record<string, unknown>> }>(`/corrections${q}`);
+    return { activo: true, correcciones: corrections.map((c) => this.vistaCorreccion(c)) };
+  }
+
+  async decidirCorreccion(
+    adminId: number,
+    id: string,
+    input: { decision?: string; comentario?: string },
+  ) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new BadRequestException('Corrección no válida.');
+    if (input.decision !== 'aprobar' && input.decision !== 'rechazar')
+      throw new BadRequestException('Elige aprobar o rechazar.');
+    const admin = (await this.db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [adminId])).rows[0]?.name ?? 'Administración';
+    const { corrections } = await this.tolday<{ corrections: Array<Record<string, unknown>> }>('/corrections?status=pending');
+    const c = corrections.find((x) => x.id === id);
+    await this.tolday('/corrections', {
+      method: 'POST',
+      body: JSON.stringify({
+        id,
+        decision: input.decision === 'aprobar' ? 'approved' : 'rejected',
+        reviewerName: admin,
+        comment: String(input.comentario ?? '').trim() || undefined,
+      }),
+    });
+    if (c?.employeeId) {
+      const u = await this.db.query<{ id: number }>('SELECT id FROM users WHERE tolday_employee_id = $1', [c.employeeId]);
+      const fecha = String(c.date ?? '').split('-').reverse().join('/');
+      void this.avisos.notify({
+        tipo: 'CORRECCION_RESPUESTA',
+        userIds: u.rows.map((r) => r.id),
+        title: input.decision === 'aprobar' ? 'Corrección de fichaje aprobada' : 'Corrección de fichaje rechazada',
+        body: `Tu corrección del ${fecha}${String(input.comentario ?? '').trim() ? `: ${String(input.comentario).trim().slice(0, 120)}` : '.'}`,
+        url: '/fichaje/horas',
+      });
+    }
+    return { ok: true };
   }
 }

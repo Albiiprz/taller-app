@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Put, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -47,5 +47,31 @@ export class FichajeController {
   @Roles('ADMIN', 'OFICINA')
   async team() {
     return ok(await this.fichaje.team());
+  }
+
+  /** Mis horas de un mes (?mes=YYYY-MM): fichado frente a previsto, y mis correcciones. */
+  @Get('yo/horas')
+  async horas(@Req() req: { user?: { sub?: string } }, @Query('mes') mes?: string) {
+    return ok(await this.fichaje.horas(userIdOf(req), mes));
+  }
+
+  /** Pedir una corrección de mis fichajes de un día: { fecha, cambios: [{ tipo, hora }], motivo }. */
+  @Post('yo/correccion')
+  async pedirCorreccion(@Req() req: { user?: { sub?: string } }, @Body() body: { fecha?: string; cambios?: Array<{ tipo?: string; hora?: string }>; motivo?: string }) {
+    return ok(await this.fichaje.pedirCorreccion(userIdOf(req), body ?? {}));
+  }
+
+  /** Correcciones pendientes (o ?estado=todas) para Administración. */
+  @Get('correcciones')
+  @Roles('ADMIN')
+  async correcciones(@Query('estado') estado?: string) {
+    return ok(await this.fichaje.correcciones(estado));
+  }
+
+  /** Aprobar o rechazar: { decision: "aprobar" | "rechazar", comentario? }. */
+  @Post('correcciones/:id')
+  @Roles('ADMIN')
+  async decidir(@Req() req: { user?: { sub?: string } }, @Param('id') id: string, @Body() body: { decision?: string; comentario?: string }) {
+    return ok(await this.fichaje.decidirCorreccion(userIdOf(req), id, body ?? {}));
   }
 }

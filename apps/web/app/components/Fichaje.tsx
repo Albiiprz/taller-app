@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, Sheet } from "./ds";
+import { Button, Sheet, TextLink } from "./ds";
 import { fichar, getEquipoFichaje, getMiFichaje, pedirUbicacion, type AccionFichaje, type MiFichaje, type PersonaFichaje, type TramoHorario } from "../core/fichajeApi";
 
 const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "");
@@ -47,7 +47,7 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
 
   // Al abrir la app: si es su horario y todavía no ha fichado hoy, se le pregunta (una vez al día).
   useEffect(() => {
-    if (!preguntarAlEntrar || !me?.enlazado || me.estado !== "out" || me.hoyFichado || !me.horario.length) return;
+    if (!preguntarAlEntrar || !me?.enlazado || me.estado !== "out" || me.hoyFichado || me.ausencia || !me.horario.length) return;
     const now = ahoraMin();
     if (now < minutos(me.horario[0]!.inicio) - 60 || now >= minutos(me.horario[me.horario.length - 1]!.fin)) return;
     const key = `fichaje-pregunta-${new Date().toISOString().slice(0, 10)}`;
@@ -87,6 +87,7 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
     ? "Tu usuario no está enlazado con Tolday. Avisa a Administración."
     : estado === "working" ? `Trabajando desde las ${hora(me.desde)}`
     : estado === "break" ? `En pausa desde las ${hora(me.desde)}`
+    : me.ausencia ? `Hoy: ${me.ausencia}. No hace falta fichar.`
     : "Fuera · todavía no has fichado la entrada";
 
   return (
@@ -126,6 +127,7 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
         Se guarda en Tolday (registro oficial de jornada) con tu ubicación en el momento de fichar.
         {me?.zonaRadio ? ` Solo se puede fichar en el taller (a menos de ${me.zonaRadio} m).` : ""}
       </p>
+      {me?.enlazado && <div className="mt-2"><TextLink href="/fichaje/horas">Mis horas y correcciones</TextLink></div>}
 
       <Sheet open={pregunta} title="¿Fichas la entrada?" onClose={() => setPregunta(false)}>
         <p className="text-[18px] text-slate-700">

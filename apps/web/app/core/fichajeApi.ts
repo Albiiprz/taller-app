@@ -5,7 +5,7 @@ type ApiWrapped<T> = { statusCode: number; data: T; error?: string | null };
 /** Fichajes con Tolday (registro oficial de jornada). */
 export type EstadoFichaje = "out" | "working" | "break";
 export type TramoHorario = { inicio: string; fin: string };
-export type MiFichaje = { activo: boolean; enlazado: boolean; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado: boolean; horario: TramoHorario[]; zonaRadio?: number | null };
+export type MiFichaje = { activo: boolean; enlazado: boolean; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado: boolean; horario: TramoHorario[]; zonaRadio?: number | null; ausencia?: string | null };
 export type Ubicacion = { lat: number; lon: number; precision: number };
 export type AccionFichaje = "entrada" | "pausa" | "vuelta" | "salida";
 export type PersonaFichaje = { id: string; nombre: string; estado: EstadoFichaje; desde: string | null; entrada: string | null };
@@ -44,3 +44,37 @@ export function pedirUbicacion(): Promise<Ubicacion | null> {
 export async function getEquipoFichaje(): Promise<{ activo: boolean; personas: PersonaFichaje[] }> {
   return unwrap(await apiFetch<{ activo: boolean; personas: PersonaFichaje[] } | ApiWrapped<{ activo: boolean; personas: PersonaFichaje[] }>>("/fichaje/equipo"));
 }
+
+export type DiaHoras = { fecha: string; entrada: string | null; salida: string | null; trabajado: number; pausa: number; previsto: number; ausencia: string | null; salidaAutomatica: boolean; abierta: boolean };
+export type TotalHoras = { trabajado: number; previsto: number; diferencia: number };
+export type Correccion = {
+  id: string; persona: string; fecha: string; cambios: Array<{ tipo: AccionFichaje | null; antes: string | null; propuesta: string | null }>;
+  motivo: string; estado: "pending" | "approved" | "rejected" | "cancelled"; respuesta: string | null; pedida: string;
+};
+export type MisHoras = { activo: boolean; enlazado: boolean; mes: string; hoy?: string; desde?: string; dias: DiaHoras[]; totales: TotalHoras | null; semana: TotalHoras | null; correcciones: Correccion[] };
+
+export async function getMisHoras(mes?: string): Promise<MisHoras> {
+  return unwrap(await apiFetch<MisHoras | ApiWrapped<MisHoras>>(`/fichaje/yo/horas${mes ? `?mes=${mes}` : ""}`));
+}
+
+export async function pedirCorreccion(input: { fecha: string; cambios: Array<{ tipo: AccionFichaje; hora: string }>; motivo: string }): Promise<void> {
+  unwrap(await apiFetch<{ ok: boolean } | ApiWrapped<{ ok: boolean }>>("/fichaje/yo/correccion", { method: "POST", body: JSON.stringify(input) }));
+}
+
+export async function getCorrecciones(todas = false): Promise<{ activo: boolean; correcciones: Correccion[] }> {
+  return unwrap(await apiFetch<{ activo: boolean; correcciones: Correccion[] } | ApiWrapped<{ activo: boolean; correcciones: Correccion[] }>>(`/fichaje/correcciones${todas ? "?estado=todas" : ""}`));
+}
+
+export async function decidirCorreccion(id: string, decision: "aprobar" | "rechazar", comentario?: string): Promise<void> {
+  unwrap(await apiFetch<{ ok: boolean } | ApiWrapped<{ ok: boolean }>>(`/fichaje/correcciones/${id}`, { method: "POST", body: JSON.stringify({ decision, comentario }) }));
+}
+
+/** «7 h 30 min», «45 min». */
+export function textoMinutos(min: number): string {
+  const m = Math.abs(Math.round(min));
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`;
+}
+
+export const TEXTO_ACCION: Record<AccionFichaje, string> = { entrada: "Entrada", pausa: "Inicio de pausa", vuelta: "Vuelta de la pausa", salida: "Salida" };
