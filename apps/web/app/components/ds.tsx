@@ -49,6 +49,13 @@ const PATHS: Record<string, string> = {
   settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
   scan: "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10",
   download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
+  car: "M5 17h14M3 13l2-6h14l2 6v4h-2M3 13v4h2M3 13h18M7 17a2 2 0 1 0 0 .01M17 17a2 2 0 1 0 0 .01",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  close: "M6 6l12 12M18 6L6 18",
+  umbrella: "M3 12a9 9 0 0 1 18 0zM12 12v7a2 2 0 0 1-4 0M12 3v0",
+  cap: "M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5M22 9v6",
+  layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5",
   cart: "M6 6h15l-1.5 9h-12zM6 6L5 3H2M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
 };
 
@@ -115,8 +122,8 @@ function isActive(pathname: string, href: string) {
  * - right: lo que va a la derecha (por defecto la campana de avisos).
  * - wide: ancho de escritorio (para pantallas con dos columnas o tablas).
  */
-export function Shell({ children, back, title, right, wide = false, hideNav = false }: {
-  children: React.ReactNode; back?: string; title?: string; right?: React.ReactNode; wide?: boolean; hideNav?: boolean;
+export function Shell({ children, back, title, right, wide = false, full = false, hideNav = false }: {
+  children: React.ReactNode; back?: string; title?: string; right?: React.ReactNode; wide?: boolean; full?: boolean; hideNav?: boolean;
 }) {
   const pathname = usePathname();
   const { activeUser } = useSession();
@@ -143,7 +150,7 @@ export function Shell({ children, back, title, right, wide = false, hideNav = fa
   return (
     <div className="ds min-h-screen bg-white text-slate-900">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top)" }}>
-        <div className={`mx-auto flex h-16 items-center gap-3 px-4 lg:h-[72px] ${wide ? "max-w-6xl" : "max-w-6xl"}`}>
+        <div className={`mx-auto flex h-16 items-center gap-3 px-4 lg:h-[72px] ${full ? "lg:max-w-none lg:px-6" : "max-w-6xl"}`}>
           {back && (
             <Link href={back} aria-label="Volver" className="-ml-1 p-1 text-[#0f2a44] lg:hidden">
               <I name="back" className="h-7 w-7" />
@@ -171,7 +178,7 @@ export function Shell({ children, back, title, right, wide = false, hideNav = fa
         </div>
       </header>
 
-      <main className={`ds-page mx-auto w-full min-w-0 px-4 pb-32 pt-5 lg:pb-12 lg:pt-8 ${wide ? "max-w-6xl" : "max-w-3xl"}`}>{children}</main>
+      <main className={`ds-page mx-auto w-full min-w-0 px-4 pb-32 pt-5 lg:pb-12 lg:pt-8 ${full ? "max-w-6xl lg:max-w-none lg:px-6" : wide ? "max-w-6xl" : "max-w-3xl"}`}>{children}</main>
 
       {!hideNav && (
         <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>

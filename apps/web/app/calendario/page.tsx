@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertBar, Button, Empty, Field, I, inputCls, PageHeader, SectionHeader, Segmented, Sheet, Shell, Toast } from "../components/ds";
@@ -8,6 +8,7 @@ import { useSession } from "../components/useSession";
 import { timeBlockFormLabel } from "../core/labels";
 import { useUndoAction } from "../components/useUndoAction";
 import VoiceAppointment from "../components/VoiceAppointment";
+import { EventPanel, HoverInfo, MiniMonth, PeopleFilter, RangeSummary } from "./desktop";
 import { getReminderTargetMonday, markReminderDone } from "../core/weeklyScheduleReminder";
 import {
   cancelAppointment,
@@ -274,6 +275,21 @@ export default function CalendarioPage() {
   const [summaryView, setSummaryView] = useState<SummaryView>("week");
   const router = useRouter();
   const [activeEvent, setActiveEvent] = useState<UiSummaryEvent | null>(null);
+  // Ordenador: filtro de técnicos, tarjeta al pasar el ratón, ficha lateral y calendario pequeño.
+  const [hiddenPeople, setHiddenPeople] = useState<Set<string>>(new Set());
+  const [hover, setHover] = useState<{ event: UiSummaryEvent; x: number; y: number } | null>(null);
+  const [isDesktop, setIsDesktop] = useState(false);
+  const [miniMonth, setMiniMonth] = useState(startOfMonthYmd(todayYmd()));
+  const lastPanelEvent = useRef<UiSummaryEvent | null>(null);
+  if (activeEvent) lastPanelEvent.current = activeEvent;
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const on = () => setIsDesktop(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  useEffect(() => { setMiniMonth(startOfMonthYmd(selectedDay)); }, [selectedDay]);
 
   const [blockTech, setBlockTech] = useState("");
   const [blockType, setBlockType] = useState<"VACATION" | "INTERNAL">("VACATION");
@@ -608,6 +624,27 @@ export default function CalendarioPage() {
     });
   }, []);
 
+  const people = useMemo(() => orderedItems
+    .map((tech, index) => ({
+      id: tech.technicianId,
+      name: tech.name,
+      color: getEmployeeColor(index).solid,
+      count: tech.blocks.filter((b) => b.isActive && b.type === "APPOINTMENT").length,
+      any: tech.blocks.some((b) => b.isActive),
+    }))
+    .filter((p) => p.any), [orderedItems]);
+  const rangeSummary = useMemo(() => {
+    const blocks = items.flatMap((t) => t.blocks).filter((b) => b.isActive);
+    const internal = blocks.filter((b) => b.type === "INTERNAL");
+    const curso = internal.filter((b) => /curso|formaci/i.test(b.note || "")).length;
+    return [
+      { icon: "calendar" as const, value: blocks.filter((b) => b.type === "APPOINTMENT").length, label: "citas" },
+      { icon: "umbrella" as const, value: blocks.filter((b) => b.type === "VACATION").length, label: "vacaciones" },
+      { icon: "cap" as const, value: curso, label: "formación / curso" },
+      { icon: "layers" as const, value: internal.length - curso, label: "bloqueos" },
+    ];
+  }, [items]);
+
   const summaryRows = useMemo(() => {
     return orderedItems.map((tech, index) => {
       const color = getEmployeeColor(index);
@@ -634,8 +671,8 @@ export default function CalendarioPage() {
         })
         .filter((block): block is NonNullable<typeof block> => block !== null);
       return { ...tech, color, blocks };
-    });
-  }, [orderedItems]);
+    }).filter((tech) => !hiddenPeople.has(tech.technicianId));
+  }, [orderedItems, hiddenPeople]);
 
   // Huecos de media hora pulsables para crear una cita (no en el pasado).
   const HALF_HOURS = Array.from({ length: (DAY_END_MINUTES - DAY_START_MINUTES) / 30 }, (_, i) => DAY_START_MINUTES + i * 30);
@@ -677,6 +714,7 @@ export default function CalendarioPage() {
 
   const summaryEvents = useMemo<UiSummaryEvent[]>(() => {
     return orderedItems.flatMap((tech, index) => {
+      if (hiddenPeople.has(tech.technicianId)) return [];
       const color = getEmployeeColor(index);
       return tech.blocks
         .filter((block) => block.isActive)
@@ -713,7 +751,7 @@ export default function CalendarioPage() {
           return events;
         });
     });
-  }, [orderedItems]);
+  }, [orderedItems, hiddenPeople]);
 
   const weekGrid = useMemo(() => {
     const start = startOfWeekYmd(selectedDay);
@@ -767,7 +805,7 @@ export default function CalendarioPage() {
       }
       if (group.length) closeGroup();
       // Como mucho 3 citas una al lado de otra; el resto se resume en «+N» (abre el día).
-      const MAX_LANES = 3;
+      const MAX_LANES = 5;
       const shown = timed.filter((t) => t.lanes <= MAX_LANES || t.lane < MAX_LANES - 1).map((t) => ({ ...t, lanes: Math.min(t.lanes, MAX_LANES) }));
       const hidden = timed.filter((t) => t.lanes > MAX_LANES && t.lane >= MAX_LANES - 1);
       const more: Array<{ from: number; count: number }> = [];
@@ -782,11 +820,6 @@ export default function CalendarioPage() {
   }, [weekGrid]);
   // Sábado y domingo solo salen si tienen algo.
   const weekDays = weekLayout.filter((d) => !d.weekend || d.events.length > 0);
-  const weekPeople = useMemo(() => {
-    const seen = new Map<string, { name: string; color: string }>();
-    weekDays.forEach((d) => d.timed.forEach(({ event }) => { if (!seen.has(event.technicianId)) seen.set(event.technicianId, { name: event.techName, color: event.color.solid }); }));
-    return [...seen.values()];
-  }, [weekDays]);
 
   const summaryMonthGrid = useMemo(() => {
     const monthStart = new Date(`${startOfMonthYmd(selectedMonth)}T12:00:00`);
@@ -976,10 +1009,12 @@ export default function CalendarioPage() {
   const monthDaysWithEvents = summaryMonthGrid.filter((cell) => cell.inMonth && cell.events.length > 0);
   const monthDaysWithBlocks = monthGrid.filter((cell) => cell.inMonth && cell.blocks.length > 0);
 
+  const isAgenda = pane === "summary";
+  const hideOnDesktopAgenda = isAgenda ? "lg:hidden" : "";
   return (
-    <Shell wide>
+    <Shell full>
       {/* ── CABECERA ── */}
-      <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div className={`mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between ${hideOnDesktopAgenda}`}>
         <div className="min-w-0">
           <h1 className="text-[34px] font-extrabold leading-tight tracking-tight text-[#0f2a44] lg:text-[40px]">Calendario</h1>
           <p className="mt-0.5 text-[17px] text-slate-500">{capFirst(heroTitle)}</p>
@@ -1010,8 +1045,8 @@ export default function CalendarioPage() {
         </div>
       ) : null}
 
-      {/* ── CONTADORES ── */}
-      <div className="grid grid-cols-3 gap-3">
+      {/* ── CONTADORES ── (en el ordenador, en la agenda, van en la barra lateral) */}
+      <div className={`grid grid-cols-3 gap-3 ${hideOnDesktopAgenda}`}>
         <button
           type="button"
           onClick={() => { setPane("summary"); setSummaryView("week"); }}
@@ -1040,7 +1075,7 @@ export default function CalendarioPage() {
 
       {/* ── CONTROLES ── */}
       {pane === "summary" ? (
-        <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="mt-5 flex flex-col gap-3 lg:hidden">
           <div className="lg:w-[420px]">
             <Segmented options={VIEW_OPTIONS} value={summaryView} onChange={changeSummaryView} />
           </div>
@@ -1324,7 +1359,54 @@ export default function CalendarioPage() {
 
       {/* ── AGENDA ── */}
       {pane === "summary" && (
-        <div className="mt-5">
+        <div className="mt-5 lg:mt-0 lg:flex lg:items-start lg:gap-6">
+          {/* Barra lateral (ordenador) */}
+          <aside className={`hidden w-[270px] shrink-0 space-y-4 lg:sticky lg:top-[88px] ${activeEvent ? "2xl:block" : "lg:block"}`}>
+            <MiniMonth
+              month={miniMonth}
+              selected={selectedDay}
+              weekStart={summaryView === "week" ? startOfWeekYmd(selectedDay) : selectedDay}
+              weekEnd={summaryView === "week" ? endOfWeekYmd(selectedDay) : selectedDay}
+              onPick={(ymd) => { setSelectedDay(ymd); if (summaryView === "month") setSelectedMonth(startOfMonthYmd(ymd)); }}
+              onMonth={(d) => setMiniMonth((m) => shiftMonthYmd(m, d))}
+            />
+            <PeopleFilter
+              people={people}
+              hidden={hiddenPeople}
+              onToggle={(id) => setHiddenPeople((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else next.add(id); return next; })}
+              onAll={(on) => setHiddenPeople(on ? new Set() : new Set(people.map((p) => p.id)))}
+            />
+            <RangeSummary title={summaryView === "week" ? "Resumen de la semana" : summaryView === "day" ? "Resumen del día" : "Resumen del mes"} rows={rangeSummary} />
+          </aside>
+
+          <div className="min-w-0 flex-1">
+          {/* Cabecera (ordenador) */}
+          <div className="mb-3 hidden flex-wrap items-center justify-between gap-x-4 gap-y-3 lg:flex">
+            <div className="min-w-0">
+              <h1 className="whitespace-nowrap text-[30px] font-extrabold leading-tight tracking-tight text-[#0f2a44]">
+                {summaryView === "week" ? "Calendario semanal" : summaryView === "day" ? "Calendario del día" : "Calendario del mes"}
+              </h1>
+              <p className="text-[16px] text-slate-500">{capFirst(heroTitle)}</p>
+            </div>
+            <div className="flex items-center gap-2 whitespace-nowrap">
+              <button type="button" onClick={() => moveSummaryView(-1)} className={NAV_BTN} title="Anterior" aria-label="Anterior"><I name="back" className="h-6 w-6" /></button>
+              <button type="button" onClick={goToday} className="h-12 rounded-xl border border-slate-300 bg-white px-5 text-[17px] font-bold text-[#0f2a44] hover:bg-slate-50">Hoy</button>
+              <button type="button" onClick={() => moveSummaryView(1)} className={NAV_BTN} title="Siguiente" aria-label="Siguiente"><I name="chevron" className="h-6 w-6" /></button>
+              <select value={summaryView} onChange={(e) => changeSummaryView(e.target.value as SummaryView)} aria-label="Vista"
+                className="ml-2 h-12 min-w-[130px] rounded-xl border border-slate-300 bg-white px-4 text-[16px] font-bold text-[#0f2a44]">
+                {VIEW_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <Link href="/citas/nueva" className={`${PRIMARY_LINK} ml-2 whitespace-nowrap`}><I name="plus" className="h-5 w-5" strokeWidth={2.2} />Nueva cita</Link>
+              <VoiceAppointment className={VOICE_BTN} />
+            </div>
+          </div>
+          <div className="mb-4 hidden flex-wrap items-center gap-x-5 gap-y-2 lg:flex">
+            {people.filter((p) => !hiddenPeople.has(p.id)).map((p) => (
+              <span key={p.id} className="inline-flex items-center gap-2 text-[15px] text-slate-700">
+                <span className="h-3 w-3 rounded-full" style={{ backgroundColor: p.color }} />{p.name}
+              </span>
+            ))}
+          </div>
           {loading ? (
             <Empty>Cargando agenda...</Empty>
           ) : items.length === 0 ? (
@@ -1427,18 +1509,9 @@ export default function CalendarioPage() {
           ) : summaryView === "week" ? (
             <>
             {renderDayList(weekGrid.filter((d) => { const w = new Date(`${d.ymd}T12:00:00`).getDay(); return (w !== 0 && w !== 6) || d.events.length > 0; }))}
-            {weekPeople.length > 0 && (
-              <div className="mb-3 hidden flex-wrap items-center gap-x-5 gap-y-2 lg:flex">
-                {weekPeople.map((person) => (
-                  <span key={person.name} className="inline-flex items-center gap-2 text-[15px] text-slate-700">
-                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: person.color }} />{person.name}
-                  </span>
-                ))}
-              </div>
-            )}
             <div className="hidden overflow-x-auto rounded-xl border border-slate-200 lg:block">
               <div className="min-w-[860px] lg:min-w-0">
-                <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `64px repeat(${weekDays.length}, minmax(150px, 1fr))` }}>
+                <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `64px repeat(${weekDays.length}, minmax(140px, 1fr))` }}>
                   <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-3 text-[13px] font-semibold text-slate-500">Hora</div>
                   {weekDays.map((day) => (
                     <div key={`${day.ymd}-header`} className={`border-r border-slate-200 px-3 py-2.5 last:border-r-0 ${day.isToday ? "bg-[#0f2a44] text-white" : "text-[#0f2a44]"}`}>
@@ -1451,7 +1524,7 @@ export default function CalendarioPage() {
                 </div>
 
                 {weekDays.some((d) => d.allDay.length > 0) && (
-                  <div className="grid border-b border-slate-200 bg-slate-50/60" style={{ gridTemplateColumns: `64px repeat(${weekDays.length}, minmax(150px, 1fr))` }}>
+                  <div className="grid border-b border-slate-200 bg-slate-50/60" style={{ gridTemplateColumns: `64px repeat(${weekDays.length}, minmax(140px, 1fr))` }}>
                     <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-2 text-[12px] font-semibold leading-tight text-slate-500">Todo el día</div>
                     {weekDays.map((day) => (
                       <div key={`${day.ymd}-allday`} className="space-y-1 border-r border-slate-100 p-1.5 last:border-r-0">
@@ -1467,7 +1540,7 @@ export default function CalendarioPage() {
                   </div>
                 )}
 
-                <div className="grid" style={{ gridTemplateColumns: `64px repeat(${weekDays.length}, minmax(150px, 1fr))` }}>
+                <div className="grid" style={{ gridTemplateColumns: `64px repeat(${weekDays.length}, minmax(140px, 1fr))` }}>
                   <div className="sticky left-0 z-20 border-r border-slate-200 bg-white" style={{ height: `${weekHours.length * WEEK_HOUR_PX}px` }}>
                     {weekHours.map((hour) => (
                       <div key={hour} className="px-2 pt-1 text-[14px] font-bold tabular-nums text-[#0f2a44]" style={{ height: `${WEEK_HOUR_PX}px` }}>{hour}</div>
@@ -1491,19 +1564,28 @@ export default function CalendarioPage() {
                         const height = Math.max(22, ((to - from) / 60) * WEEK_HOUR_PX - 2);
                         const plate = event.appointment?.vehiclePlate;
                         return (
-                          <button key={`${event.id}-${day.ymd}`} type="button" onClick={() => setActiveEvent(event)}
-                            className="group absolute flex flex-col justify-start overflow-hidden rounded-md border border-slate-200 bg-white px-2 py-1 text-left text-[#0f2a44] shadow-sm transition hover:z-10 hover:shadow-md"
-                            style={{ top: `${top + 1}px`, height: `${height}px`, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)`, borderLeft: `4px solid ${event.color.solid}` }}
-                            title={`${event.timeLabel} · ${event.title} · ${event.techName}`}>
+                          <button key={`${event.id}-${day.ymd}`} type="button"
+                            onClick={() => { setHover(null); setActiveEvent(event); }}
+                            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover({ event, x: r.right, y: r.top }); }}
+                            onMouseLeave={() => setHover(null)}
+                            className={`absolute flex flex-col justify-start overflow-hidden rounded-md px-1.5 py-0.5 text-left text-white transition-shadow hover:shadow-lg ${activeEvent?.id === event.id ? "ring-2 ring-[#0f2a44] ring-offset-1" : ""}`}
+                            style={{
+                              top: `${top + 1}px`, height: `${height}px`,
+                              left: lanes === 1 ? "2px" : `calc(${lane * Math.min(28, 70 / (lanes - 1))}% + 2px)`,
+                              right: "3px",
+                              zIndex: 1 + lane,
+                              backgroundColor: event.type === "APPOINTMENT" ? event.color.solid : "#94a3b8",
+                              border: "1px solid #fff",
+                            }}>
                             {height < 40 ? (
-                              <p className="truncate text-[12px] leading-tight"><span className="font-semibold tabular-nums text-slate-500">{formatTime(event.startAt)}</span> <b className="font-extrabold">{plate || event.title}</b></p>
+                              <p className="truncate text-[12px] leading-tight"><b className="font-extrabold">{plate || event.title}</b> <span className="tabular-nums opacity-90">{formatTime(event.startAt)}</span></p>
                             ) : (
                               <>
-                                <p className="truncate text-[12px] font-semibold tabular-nums leading-tight text-slate-500">{formatTime(event.startAt)}{lanes === 1 ? ` – ${formatTime(event.endAt)}` : ""}</p>
-                                <p className="truncate text-[13px] font-extrabold leading-tight">{plate || event.title}</p>
+                                <p className="truncate text-[13px] font-extrabold leading-tight">{plate || event.title}{plate && event.appointment?.clientName ? ` · ${event.appointment.clientName}` : ""}</p>
+                                <p className="truncate text-[12px] tabular-nums leading-tight opacity-90">{formatTime(event.startAt)} – {formatTime(event.endAt)}</p>
                               </>
                             )}
-                            {height >= 58 && plate && <p className="truncate text-[12px] leading-tight text-slate-600">{event.appointment?.clientName || event.appointment?.workType || ""}</p>}
+                            {height >= 58 && <p className="truncate text-[12px] leading-tight opacity-90">{event.appointment?.workType || event.techName}</p>}
                           </button>
                         );
                       })}
@@ -1561,11 +1643,27 @@ export default function CalendarioPage() {
               </div>
             </>
           )}
+          </div>
+
+          {/* Ficha lateral (ordenador): entra por la derecha y el calendario se encoge */}
+          <div className={`hidden shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-out lg:sticky lg:top-[88px] lg:block ${activeEvent ? "w-[380px] opacity-100" : "w-0 opacity-0"}`}>
+            <div className={`max-h-[calc(100vh-110px)] w-[380px] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-transform duration-300 ease-out ${activeEvent ? "translate-x-0" : "translate-x-10"}`}>
+              {lastPanelEvent.current && (
+                <EventPanel
+                  event={lastPanelEvent.current}
+                  onClose={() => setActiveEvent(null)}
+                  onDelete={canCancelAppointments && lastPanelEvent.current.sourceId ? () => { const id = lastPanelEvent.current!.sourceId!; setActiveEvent(null); cancelAppt(id); } : undefined}
+                  onRemoveBlock={canEdit ? () => { const ev = lastPanelEvent.current!; setActiveEvent(null); void removeBlock(ev.technicianId, ev.id); } : undefined}
+                />
+              )}
+            </div>
+          </div>
         </div>
       )}
+      {hover && isDesktop && <HoverInfo event={hover.event} x={hover.x} y={hover.y} />}
 
-      {/* ── VENTANA: EVENTO ── */}
-      <Sheet open={!!activeEvent} title={activeEvent ? getBlockTypeLabel(activeEvent.type) : ""} onClose={() => setActiveEvent(null)}>
+      {/* ── VENTANA: EVENTO ── (móvil; en el ordenador sale la ficha lateral) */}
+      <Sheet open={!!activeEvent && (!isDesktop || pane !== "summary")} title={activeEvent ? getBlockTypeLabel(activeEvent.type) : ""} onClose={() => setActiveEvent(null)}>
         {activeEvent ? (
           <>
             <p className="text-[22px] font-extrabold leading-tight text-[#0f2a44]">{activeEvent.title}</p>
