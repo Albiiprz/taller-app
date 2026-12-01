@@ -79,6 +79,10 @@ export function useJornada(preguntarAlEntrar = false) {
   const [confirmarSalida, setConfirmarSalida] = useState(false);
   const [sinGps, setSinGps] = useState<AccionFichaje | null>(null);
   const [ubicacionBloqueada, setUbicacionBloqueada] = useState(false);
+  /** «Guardado en Tolday · 15:32» tras fichar bien. */
+  const [guardado, setGuardado] = useState<{ hora: string; conUbicacion: boolean } | null>(null);
+  /** El fichaje NO se ha guardado: qué se intentó y por qué. */
+  const [fallo, setFallo] = useState<{ accion: AccionFichaje; mensaje: string } | null>(null);
 
   const load = useCallback(async () => {
     try { setMe(await getMiFichaje()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "No pude ver tu fichaje."); }
@@ -117,14 +121,19 @@ export function useJornada(preguntarAlEntrar = false) {
   async function ejecutar(accion: AccionFichaje, ubicacion: Ubicacion | null) {
     setBusy(true);
     setError("");
+    setFallo(null);
     try {
       setMe(await fichar(accion, ubicacion));
-      flash(ubicacion ? "Fichaje guardado con tu ubicación." : "Fichaje guardado sin ubicación.");
+      setGuardado({ hora: hora(new Date().toISOString()), conUbicacion: Boolean(ubicacion) });
+      flash("Guardado en Tolday.");
       setPregunta(false);
       setConfirmarSalida(false);
       setSinGps(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo fichar.");
+      setGuardado(null);
+      setSinGps(null);
+      setPregunta(false);
+      setFallo({ accion, mensaje: e instanceof Error ? e.message : "Tolday no ha respondido." });
     } finally {
       setBusy(false);
     }
@@ -133,6 +142,7 @@ export function useJornada(preguntarAlEntrar = false) {
   /** Fichar: primero la ubicación; si el móvil no la da, se pregunta qué hacer. */
   async function act(accion: AccionFichaje) {
     setError("");
+    setFallo(null);
     setBusy(true);
     const ubicacion = await pedirUbicacion();
     setBusy(false);
@@ -158,7 +168,7 @@ export function useJornada(preguntarAlEntrar = false) {
         </p>
         <p className="mt-2 text-[15px] text-slate-500">Se guardará tu ubicación en este momento.</p>
         <div className="mt-5 space-y-2">
-          <BotonFichar tono="navy" icon="play" disabled={busy} onClick={() => void act("entrada")}>Fichar entrada</BotonFichar>
+          <BotonFichar tono="green" icon="play" disabled={busy} onClick={() => void act("entrada")}>Fichar entrada</BotonFichar>
           <Button full kind="outline" onClick={() => setPregunta(false)}>Ahora no</Button>
         </div>
         {error && <p className="mt-3 text-[15px] font-semibold text-red-600">{error}</p>}
@@ -190,11 +200,47 @@ export function useJornada(preguntarAlEntrar = false) {
     </>
   );
 
+  const estadoGuardado = (
+    <>
+      {fallo && (
+        <div role="alert" className="ds-fade mt-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 text-left">
+          <p className="flex items-center gap-2 text-[17px] font-extrabold text-red-700"><I name="alert" className="h-5 w-5 shrink-0" strokeWidth={2.2} />NO se ha guardado tu fichaje</p>
+          <p className="mt-1 text-[15px] text-red-800">{fallo.mensaje}</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" disabled={busy} onClick={() => { const a = fallo.accion; setFallo(null); if (a === "salida") setConfirmarSalida(true); else void act(a); }}
+              className="rounded-lg bg-red-600 px-3 py-2.5 text-[16px] font-bold text-white active:scale-[0.97] disabled:opacity-40">Reintentar</button>
+            <Link href="/fichaje/horas" className="rounded-lg border border-red-300 bg-white px-3 py-2.5 text-center text-[16px] font-bold text-red-700">Pedir corrección</Link>
+          </div>
+          <p className="mt-2 text-[13px] text-red-700">Si no se arregla, pide una corrección con la hora real o avisa a Administración.</p>
+        </div>
+      )}
+      {!fallo && guardado && faseDe(me) !== "fin" && (
+        <p className="ds-fade mt-3 flex items-center gap-1.5 text-[15px] font-semibold text-green-700">
+          <I name="checkCircle" className="h-5 w-5 shrink-0" strokeWidth={2.2} />
+          Guardado en Tolday · {guardado.hora}{guardado.conUbicacion ? "" : " · sin ubicación"}
+        </p>
+      )}
+    </>
+  );
+
   return {
-    me, fase: faseDe(me), busy, error, ubicacionBloqueada, dialogos,
+    me, fase: faseDe(me), busy, error, ubicacionBloqueada, dialogos, estadoGuardado,
     act: (a: AccionFichaje) => void act(a),
     pedirSalida: () => { setError(""); setConfirmarSalida(true); },
   };
+}
+
+/** La salida la cerró la app sola porque no se fichó: hay que revisarla. */
+export function SalidaProvisional() {
+  return (
+    <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-left">
+      <p className="text-[16px] font-bold text-amber-900">Salida provisional · pendiente de revisión</p>
+      <p className="mt-0.5 text-[14px] text-amber-900">No fichaste la salida y la app cerró tu jornada. Pon la hora real.</p>
+      <Link href="/fichaje/horas" className="mt-2 inline-flex items-center gap-1 text-[15px] font-bold text-amber-900 underline underline-offset-4">
+        Corregir mi salida <I name="chevron" className="h-4 w-4" strokeWidth={2.4} />
+      </Link>
+    </div>
+  );
 }
 
 export function AvisoUbicacionBloqueada() {
@@ -255,7 +301,7 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
       </Link>
 
       <div className="mt-4">
-        {fase === "sin" && <BotonFichar tono="navy" icon="play" disabled={busy} onClick={() => j.act("entrada")}>Fichar entrada</BotonFichar>}
+        {fase === "sin" && <BotonFichar tono="green" icon="play" disabled={busy} onClick={() => j.act("entrada")}>Fichar entrada</BotonFichar>}
         {fase === "trabajando" && (
           <div className="grid grid-cols-2 gap-3">
             <button type="button" disabled={busy} onClick={() => j.act("pausa")}
@@ -277,12 +323,22 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
           </>
         )}
         {fase === "fin" && (
-          <Link href="/fichaje/horas" className="flex items-center justify-center gap-1 text-[18px] font-semibold text-[#0f2a44] underline underline-offset-4">
-            Ver registro <I name="chevron" className="h-5 w-5" strokeWidth={2.4} />
-          </Link>
+          <>
+            {me.jornadaHoy?.salidaProvisional && <SalidaProvisional />}
+            <div className="flex items-center justify-between gap-3">
+              <Link href="/fichaje/horas" className="flex items-center gap-1 text-[18px] font-semibold text-[#0f2a44] underline underline-offset-4">
+                Ver registro <I name="chevron" className="h-5 w-5" strokeWidth={2.4} />
+              </Link>
+              <button type="button" disabled={busy} onClick={() => j.act("entrada")}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-[15px] font-bold text-[#0f2a44] active:scale-[0.97] disabled:opacity-40">
+                Abrir otro tramo
+              </button>
+            </div>
+          </>
         )}
       </div>
 
+      {j.estadoGuardado}
       {j.ubicacionBloqueada && fase !== "fin" && <AvisoUbicacionBloqueada />}
       {j.error && <p className="mt-3 text-[15px] font-semibold text-red-600">{j.error}</p>}
       {j.dialogos}

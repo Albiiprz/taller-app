@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Empty, I, PageHeader, Shell } from "../components/ds";
-import { AvisoUbicacionBloqueada, BotonFichar, hora, rangoHorario, textoHorario, useJornada } from "../components/Fichaje";
+import { AvisoUbicacionBloqueada, BotonFichar, hora, rangoHorario, SalidaProvisional, textoHorario, useJornada } from "../components/Fichaje";
 
 /** Mi jornada: fichar entrada, pausa y salida en grande (queda en Tolday con la ubicación). */
 export default function MiJornadaPage() {
@@ -65,15 +65,24 @@ export default function MiJornadaPage() {
                 {me.jornadaHoy && (
                   <div className="mx-auto mt-4 max-w-xs space-y-2 rounded-2xl bg-white/70 px-5 py-4 text-left text-[20px] text-[#0f2a44]">
                     <p className="flex items-center gap-3"><I name="login" className="h-6 w-6 shrink-0" strokeWidth={2} />Entrada: <b className="font-semibold">{hora(me.jornadaHoy.entrada)}</b></p>
-                    <p className="flex items-center gap-3"><I name="logout" className="h-6 w-6 shrink-0" strokeWidth={2} />Salida: <b className="font-semibold">{hora(me.jornadaHoy.salida)}</b></p>
+                    <p className="flex items-center gap-3"><I name="logout" className="h-6 w-6 shrink-0" strokeWidth={2} />Salida: <b className="font-semibold">{hora(me.jornadaHoy.salida)}</b>{me.jornadaHoy.salidaProvisional && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[13px] font-bold text-amber-800">provisional</span>}</p>
+                    <p className="flex items-center gap-2 pt-1 text-[14px] font-semibold text-green-700"><I name="checkCircle" className="h-4 w-4 shrink-0" strokeWidth={2.2} />Guardado en Tolday</p>
                   </div>
                 )}
               </>
             )}
           </div>
 
+          {j.estadoGuardado}
           <div className="mt-5 space-y-3">
-            {fase === "sin" && <BotonFichar tono="navy" icon="play" disabled={busy} onClick={() => j.act("entrada")}>Fichar entrada</BotonFichar>}
+            {fase === "sin" && <BotonFichar tono="green" icon="play" disabled={busy} onClick={() => j.act("entrada")}>Fichar entrada</BotonFichar>}
+            {fase === "fin" && me.jornadaHoy?.salidaProvisional && <SalidaProvisional />}
+            {fase === "fin" && (
+              <button type="button" disabled={busy} onClick={() => j.act("entrada")}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-slate-300 bg-white px-5 py-3.5 text-[19px] font-bold text-[#0f2a44] transition active:scale-[0.97] disabled:opacity-40">
+                <I name="play" className="h-6 w-6" strokeWidth={2.2} />Abrir otro tramo
+              </button>
+            )}
             {fase === "trabajando" && (
               <>
                 <BotonFichar tono="amber" icon="cup" disabled={busy} onClick={() => j.act("pausa")}>Pausa</BotonFichar>
@@ -100,7 +109,7 @@ export default function MiJornadaPage() {
             {me.horario.length > 0 && (
               <p>
                 Tu horario hoy: <b className="font-semibold text-slate-700">{textoHorario(me.horario)}</b>
-                {(fase === "trabajando" || fase === "pausa") && <> · salida automática a las {me.horario[me.horario.length - 1]!.fin}</>}
+                {(fase === "trabajando" || fase === "pausa") && <> · recuerda fichar la salida a las {me.horario[me.horario.length - 1]!.fin}</>}
               </p>
             )}
             <p>

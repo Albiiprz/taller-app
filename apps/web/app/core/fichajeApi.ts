@@ -5,7 +5,7 @@ type ApiWrapped<T> = { statusCode: number; data: T; error?: string | null };
 /** Fichajes con Tolday (registro oficial de jornada). */
 export type EstadoFichaje = "out" | "working" | "break";
 export type TramoHorario = { inicio: string; fin: string };
-export type MiFichaje = { activo: boolean; enlazado: boolean; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado: boolean; horario: TramoHorario[]; zonaRadio?: number | null; ausencia?: string | null; jornadaHoy?: { entrada: string | null; salida: string | null } | null };
+export type MiFichaje = { activo: boolean; enlazado: boolean; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado: boolean; horario: TramoHorario[]; zonaRadio?: number | null; ausencia?: string | null; jornadaHoy?: { entrada: string | null; salida: string | null; salidaProvisional?: boolean } | null };
 export type Ubicacion = { lat: number; lon: number; precision: number };
 export type AccionFichaje = "entrada" | "pausa" | "vuelta" | "salida";
 export type PersonaFichaje = { id: string; nombre: string; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado?: boolean };

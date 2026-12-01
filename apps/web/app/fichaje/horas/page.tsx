@@ -145,7 +145,7 @@ export default function MisHorasPage() {
                 const sub = [
                   d.ausencia,
                   d.pausa ? `pausa ${textoMinutos(d.pausa)}` : null,
-                  d.salidaAutomatica ? "salida automática" : null,
+                  d.salidaAutomatica ? "salida provisional · pendiente de revisión" : null,
                   d.abierta ? "jornada abierta" : null,
                   d.previsto ? `horario ${textoMinutos(d.previsto)}` : null,
                 ].filter(Boolean).join(" · ");
