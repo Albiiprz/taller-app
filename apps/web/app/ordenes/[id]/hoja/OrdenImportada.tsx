@@ -162,7 +162,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         .oi p { margin: 0; }
         .oi i { font-style: normal; }
         .oi-head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #003172; padding-bottom: 10px; }
-        .oi-logo { display: block; height: 40px; width: auto; margin-left: -3px; }
+        .oi-logo { display: block; height: 58px; width: auto; margin: -4px 0 2px -4px; }
         .oi-tk { display: block; height: 21px; width: auto; margin: 0 0 7px auto; }
         .oi-tag { font-weight: 700; color: #0f2a44; margin: 3px 0 2px !important; }
         .oi-small { font-size: 9.5px; color: #64748b; }
@@ -213,7 +213,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
           .oi-head, .oi-grid2, .oi-bottom, .oi-signs { display: block; }
           .oi-ref { text-align: left; margin-top: 8px; }
           .oi-tk { margin-left: 0; }
-          .oi-logo { height: 26px; }
+          .oi-logo { height: 44px; }
           .oi-logos { flex-wrap: wrap; justify-content: center; }
           .oi-grid2 .oi-box { margin-bottom: 8px; }
           .oi-meta { flex-wrap: wrap; gap: 6px 16px; }
