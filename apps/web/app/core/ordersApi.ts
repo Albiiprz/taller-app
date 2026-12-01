@@ -805,6 +805,8 @@ export type AppointmentDetail = {
 export type CalendarSummaryItem = {
   technicianId: string;
   name: string;
+  /** Horario de ese día (solo en día/semana): para marcar las horas que no trabaja. */
+  workHours?: Array<{ date: string; start: string; end: string }>;
   blocks: Array<{
     id: string;
     technicianId: string;

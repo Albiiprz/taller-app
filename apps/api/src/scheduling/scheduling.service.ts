@@ -968,9 +968,24 @@ export class SchedulingService {
     this.validateDateRange(fromAt, toAt, 366);
 
     const techs = await this.listActiveUsersForCalendar();
+
+    // Horario de cada persona en cada día (solo para día/semana): para marcar las horas que no trabaja.
+    const days: Array<{ ymd: string; dow: number; pattern: 'A' | 'B' }> = [];
+    if (toAt.getTime() - fromAt.getTime() <= 8 * 86_400_000) {
+      const last = this.formatDateOnlyInTimezone(toAt, this.defaultTimezone);
+      for (let d = this.parseDateOnly(this.formatDateOnlyInTimezone(fromAt, this.defaultTimezone), 'from'); this.formatDateOnly(d) <= last; d = this.addDays(d, 1)) {
+        days.push({ ymd: this.formatDateOnly(d), dow: this.dayOfWeek(d), pattern: await this.getWeekPatternForDate(d) });
+      }
+    }
+    const allRules = days.length
+      ? (await this.db.query<RuleRow>(`SELECT * FROM technician_schedule_rules WHERE is_active = TRUE ORDER BY start_time ASC`)).rows
+      : [];
+    const hhmm = (t: string) => String(t).slice(0, 5);
+
     const out: Array<{
       technicianId: string;
       name: string;
+      workHours: Array<{ date: string; start: string; end: string }>;
       blocks: Array<{
         id: string;
         technicianId: string;
@@ -1018,6 +1033,11 @@ export class SchedulingService {
       out.push({
         technicianId: String(tech.id),
         name: tech.name,
+        workHours: days.flatMap((d) =>
+          allRules
+            .filter((r) => r.technician_id === tech.id && r.day_of_week === d.dow && (r.week_pattern === 'ALL' || r.week_pattern === d.pattern))
+            .map((r) => ({ date: d.ymd, start: hhmm(r.start_time), end: hhmm(r.end_time) })),
+        ),
         blocks: blocks.rows.map((b) => ({
           ...this.toTimeBlockResponse(b),
           appointment: b.source_id

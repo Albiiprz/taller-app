@@ -634,6 +634,28 @@ export default function CalendarioPage() {
     });
   }, [orderedItems]);
 
+  // Horas que cada persona NO trabaja el día elegido (franjas grises en la vista Día).
+  function offHours(tech: CalendarSummaryItem) {
+    const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    const work = (tech.workHours ?? [])
+      .filter((h) => h.date === selectedDay)
+      .map((h) => [Math.max(DAY_START_MINUTES, toMin(h.start)), Math.min(DAY_END_MINUTES, toMin(h.end))] as const)
+      .filter(([a, b]) => b > a)
+      .sort((x, y) => x[0] - y[0]);
+    const gaps: Array<[number, number]> = [];
+    let cursor = DAY_START_MINUTES;
+    for (const [a, b] of work) {
+      if (a > cursor) gaps.push([cursor, a]);
+      cursor = Math.max(cursor, b);
+    }
+    if (cursor < DAY_END_MINUTES) gaps.push([cursor, DAY_END_MINUTES]);
+    const label = work.length === 0 ? "No trabaja" : work.map(([a, b]) => `${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}–${String(Math.floor(b / 60)).padStart(2, "0")}:${String(b % 60).padStart(2, "0")}`).join(" · ");
+    return {
+      label,
+      bands: gaps.map(([a, b]) => ({ top: ((a - DAY_START_MINUTES) / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT, height: ((b - a) / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT })),
+    };
+  }
+
   const summaryEvents = useMemo<UiSummaryEvent[]>(() => {
     return orderedItems.flatMap((tech, index) => {
       const color = getEmployeeColor(index);
@@ -1274,7 +1296,7 @@ export default function CalendarioPage() {
                         <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: tech.color.solid }} />
                         <p className="truncate text-[17px] font-extrabold text-[#0f2a44]">{tech.name}</p>
                       </div>
-                      <p className="mt-0.5 text-[14px] text-slate-500">{tech.blocks.length} bloque(s)</p>
+                      <p className={`mt-0.5 truncate text-[14px] ${offHours(tech).label === "No trabaja" ? "font-semibold text-slate-400" : "text-slate-500"}`}>{offHours(tech).label}</p>
                     </div>
                   ))}
                 </div>
@@ -1303,6 +1325,11 @@ export default function CalendarioPage() {
                           />
                         ))}
                       </div>
+                      {offHours(tech).bands.map((band, i) => (
+                        <div key={`${tech.technicianId}-off-${i}`} aria-hidden title="Fuera de horario"
+                          className="pointer-events-none absolute inset-x-0 bg-slate-100/90"
+                          style={{ top: `${band.top}px`, height: `${band.height}px`, backgroundImage: "repeating-linear-gradient(135deg, transparent 0 8px, rgba(100,116,139,0.10) 8px 10px)" }} />
+                      ))}
                       {tech.blocks.map((block) => {
                         const hoverEvent: UiSummaryEvent = {
                           ...block,
