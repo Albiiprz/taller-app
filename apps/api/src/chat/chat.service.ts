@@ -1,0 +1,320 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
+import * as webpush from 'web-push';
+import { DatabaseService } from '../database/database.service';
+
+/**
+ * Chat interno del taller: un canal común («taller») y mensajes privados entre dos personas.
+ * Canal privado = "dm:<idMenor>-<idMayor>". Los mensajes no salen del servidor del taller.
+ */
+export type ChatUser = { id: number; name: string; roles: string[] };
+
+type MessageRow = {
+  id: string;
+  channel: string;
+  sender_id: number;
+  sender_name: string;
+  body: string;
+  photo_data_url: string | null;
+  created_at: string;
+  deleted_at: string | null;
+};
+
+const MAX_BODY = 2000;
+const MAX_PHOTO = 1_500_000; // ~1,1 MB en base64 (las fotos se comprimen en el móvil)
+
+@Injectable()
+export class ChatService implements OnModuleInit {
+  constructor(private readonly db: DatabaseService) {
+    const pub = process.env.WEB_PUSH_VAPID_PUBLIC_KEY ?? '';
+    const priv = process.env.WEB_PUSH_VAPID_PRIVATE_KEY ?? '';
+    if (pub && priv) {
+      webpush.setVapidDetails(
+        process.env.WEB_PUSH_VAPID_SUBJECT ?? 'mailto:admin@taller-app.local',
+        pub,
+        priv,
+      );
+    }
+  }
+
+  async onModuleInit() {
+    await this.db.query(`
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        id BIGSERIAL PRIMARY KEY,
+        channel TEXT NOT NULL,
+        sender_id BIGINT NOT NULL REFERENCES users(id),
+        body TEXT NOT NULL DEFAULT '',
+        photo_data_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        deleted_at TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS idx_chat_messages_channel ON chat_messages(channel, id);
+      CREATE TABLE IF NOT EXISTS chat_reads (
+        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        channel TEXT NOT NULL,
+        last_read_id BIGINT NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, channel)
+      );
+      CREATE TABLE IF NOT EXISTS chat_prefs (
+        user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        notify_all_taller BOOLEAN NOT NULL DEFAULT FALSE
+      );
+    `);
+  }
+
+  private dmChannel(a: number, b: number) {
+    return `dm:${Math.min(a, b)}-${Math.max(a, b)}`;
+  }
+
+  /** Comprueba que el canal existe y que la persona puede verlo. */
+  private resolveChannel(
+    me: ChatUser,
+    channel: string,
+  ): { channel: string; otherId: number | null } {
+    if (channel === 'taller') return { channel, otherId: null };
+    const m = /^dm:(\d+)$/.exec(channel);
+    if (m) {
+      const other = Number(m[1]);
+      if (other === me.id)
+        throw new BadRequestException('No puedes escribirte a ti mismo');
+      return { channel: this.dmChannel(me.id, other), otherId: other };
+    }
+    throw new BadRequestException('Conversación no válida');
+  }
+
+  private async people(meId: number) {
+    const res = await this.db.query<{ id: number; name: string }>(
+      `SELECT id, name FROM users WHERE is_active = TRUE AND id <> $1 ORDER BY name ASC`,
+      [meId],
+    );
+    return res.rows.map((r) => ({ id: Number(r.id), name: r.name }));
+  }
+
+  /** Lista para el botón: no leídos del chat del taller y de cada privado. */
+  async summary(me: ChatUser) {
+    const people = await this.people(me.id);
+    const unread = await this.db.query<{
+      channel: string;
+      unread: string;
+      last_id: string | null;
+      last_body: string | null;
+      last_at: string | null;
+    }>(
+      `WITH mine AS (
+         SELECT 'taller' AS channel
+         UNION SELECT DISTINCT channel FROM chat_messages
+          WHERE channel LIKE 'dm:%' AND (channel LIKE $2 OR channel LIKE $3)
+       )
+       SELECT c.channel,
+              (SELECT COUNT(*) FROM chat_messages m
+                 WHERE m.channel = c.channel AND m.deleted_at IS NULL AND m.sender_id <> $1
+                   AND m.id > COALESCE((SELECT last_read_id FROM chat_reads r WHERE r.user_id = $1 AND r.channel = c.channel), 0)) AS unread,
+              l.id AS last_id, l.body AS last_body, l.created_at AS last_at
+         FROM mine c
+         LEFT JOIN LATERAL (SELECT id, body, created_at FROM chat_messages m WHERE m.channel = c.channel AND m.deleted_at IS NULL ORDER BY id DESC LIMIT 1) l ON TRUE`,
+      [me.id, `dm:${me.id}-%`, `dm:%-${me.id}`],
+    );
+    const byChannel = new Map<string, (typeof unread.rows)[number]>(
+      unread.rows.map((r) => [r.channel, r] as const),
+    );
+    const taller = byChannel.get('taller');
+    const prefs = await this.db.query<{ notify_all_taller: boolean }>(
+      `SELECT notify_all_taller FROM chat_prefs WHERE user_id = $1`,
+      [me.id],
+    );
+    return {
+      me: { id: me.id, name: me.name },
+      notifyAllTaller: prefs.rows[0]?.notify_all_taller ?? false,
+      taller: {
+        unread: Number(taller?.unread ?? 0),
+        lastBody: taller?.last_body ?? null,
+        lastAt: taller?.last_at ?? null,
+      },
+      people: people
+        .map((p) => {
+          const r = byChannel.get(this.dmChannel(me.id, p.id));
+          return {
+            id: p.id,
+            name: p.name,
+            unread: Number(r?.unread ?? 0),
+            lastBody: r?.last_body ?? null,
+            lastAt: r?.last_at ?? null,
+          };
+        })
+        .sort(
+          (a, b) =>
+            (b.lastAt ?? '').localeCompare(a.lastAt ?? '') ||
+            a.name.localeCompare(b.name),
+        ),
+    };
+  }
+
+  async messages(me: ChatUser, channelIn: string, afterId?: number) {
+    const { channel } = this.resolveChannel(me, channelIn);
+    const res = afterId
+      ? await this.db.query<MessageRow>(
+          `SELECT m.*, u.name AS sender_name FROM chat_messages m JOIN users u ON u.id = m.sender_id
+            WHERE m.channel = $1 AND m.id > $2 ORDER BY m.id ASC LIMIT 200`,
+          [channel, afterId],
+        )
+      : await this.db.query<MessageRow>(
+          `SELECT * FROM (SELECT m.*, u.name AS sender_name FROM chat_messages m JOIN users u ON u.id = m.sender_id
+             WHERE m.channel = $1 ORDER BY m.id DESC LIMIT 150) t ORDER BY id ASC`,
+          [channel],
+        );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      senderId: Number(r.sender_id),
+      senderName: r.sender_name,
+      body: r.deleted_at ? '' : r.body,
+      photo: r.deleted_at ? null : r.photo_data_url,
+      deleted: !!r.deleted_at,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async send(
+    me: ChatUser,
+    input: { channel?: string; body?: string; photo?: string | null },
+  ) {
+    const { channel, otherId } = this.resolveChannel(
+      me,
+      String(input.channel ?? ''),
+    );
+    const body = String(input.body ?? '')
+      .trim()
+      .slice(0, MAX_BODY);
+    const photo = input.photo ? String(input.photo) : null;
+    if (!body && !photo)
+      throw new BadRequestException('Escribe algo o añade una foto');
+    if (photo && (!photo.startsWith('data:image/') || photo.length > MAX_PHOTO))
+      throw new BadRequestException('Foto no válida o demasiado grande');
+    if (otherId) {
+      const ok = await this.db.query(
+        `SELECT 1 FROM users WHERE id = $1 AND is_active = TRUE`,
+        [otherId],
+      );
+      if (!ok.rowCount)
+        throw new NotFoundException('Esa persona no existe o está desactivada');
+    }
+    const res = await this.db.query<{ id: string }>(
+      `INSERT INTO chat_messages (channel, sender_id, body, photo_data_url) VALUES ($1, $2, $3, $4) RETURNING id`,
+      [channel, me.id, body, photo],
+    );
+    const id = Number(res.rows[0].id);
+    await this.markRead(me, input.channel ?? channel, id);
+    void this.notify(me, channel, otherId, body || '📷 Foto').catch(
+      () => undefined,
+    );
+    return { id: String(id) };
+  }
+
+  async markRead(me: ChatUser, channelIn: string, lastId: number) {
+    const { channel } = this.resolveChannel(me, channelIn);
+    await this.db.query(
+      `INSERT INTO chat_reads (user_id, channel, last_read_id) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, channel) DO UPDATE SET last_read_id = GREATEST(chat_reads.last_read_id, EXCLUDED.last_read_id)`,
+      [me.id, channel, Math.max(0, Math.floor(lastId) || 0)],
+    );
+    return { ok: true };
+  }
+
+  async remove(me: ChatUser, id: string) {
+    const res = await this.db.query<{ sender_id: number; channel: string }>(
+      `SELECT sender_id, channel FROM chat_messages WHERE id = $1`,
+      [id],
+    );
+    const row = res.rows[0];
+    if (!row) throw new NotFoundException('Mensaje no encontrado');
+    const isAdmin = me.roles.includes('Administración');
+    if (Number(row.sender_id) !== me.id && !isAdmin)
+      throw new ForbiddenException('Solo puedes borrar tus mensajes');
+    await this.db.query(
+      `UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1`,
+      [id],
+    );
+    return { ok: true };
+  }
+
+  async setPrefs(me: ChatUser, notifyAllTaller: boolean) {
+    await this.db.query(
+      `INSERT INTO chat_prefs (user_id, notify_all_taller) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET notify_all_taller = EXCLUDED.notify_all_taller`,
+      [me.id, !!notifyAllTaller],
+    );
+    return { ok: true };
+  }
+
+  /** Avisos al móvil: privado → siempre; «Taller» → a quien nombren con @ o a quien lo pida todo. */
+  private async notify(
+    me: ChatUser,
+    channel: string,
+    otherId: number | null,
+    text: string,
+  ) {
+    if (
+      !process.env.WEB_PUSH_VAPID_PUBLIC_KEY ||
+      !process.env.WEB_PUSH_VAPID_PRIVATE_KEY
+    )
+      return;
+    let targets: number[] = [];
+    if (otherId) {
+      targets = [otherId];
+    } else {
+      const users = await this.db.query<{
+        id: number;
+        name: string;
+        notify_all_taller: boolean | null;
+      }>(
+        `SELECT u.id, u.name, p.notify_all_taller FROM users u LEFT JOIN chat_prefs p ON p.user_id = u.id WHERE u.is_active = TRUE AND u.id <> $1`,
+        [me.id],
+      );
+      const lower = text.toLowerCase();
+      targets = users.rows
+        .filter(
+          (u) =>
+            u.notify_all_taller ||
+            lower.includes(`@${String(u.name).toLowerCase().split(' ')[0]}`) ||
+            lower.includes('@todos'),
+        )
+        .map((u) => Number(u.id));
+    }
+    if (!targets.length) return;
+    const subs = await this.db.query<{
+      id: number;
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+    }>(
+      `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ANY($1::bigint[])`,
+      [targets],
+    );
+    const payload = JSON.stringify({
+      title: otherId ? `💬 ${me.name}` : `💬 Taller · ${me.name}`,
+      body: text.slice(0, 140),
+      url: `/inicio?chat=${otherId ? `dm:${me.id}` : 'taller'}`,
+    });
+    for (const sub of subs.rows) {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: { p256dh: sub.p256dh, auth: sub.auth },
+          },
+          payload,
+        );
+      } catch (e) {
+        const code = (e as { statusCode?: number })?.statusCode;
+        if (code === 404 || code === 410)
+          await this.db.query(`DELETE FROM push_subscriptions WHERE id = $1`, [
+            sub.id,
+          ]);
+      }
+    }
+  }
+}

@@ -1,0 +1,286 @@
+'use client';
+
+// Chat del taller: botón redondo abajo a la izquierda (como el chat de ayuda de las webs).
+// Pestañas «Taller» (todos) y «Privados» (entre dos personas). En el móvil ocupa toda la pantalla.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { getAccessToken } from "../core/authApi";
+import {
+  deleteChatMessage, getChatMessages, getChatSummary, markChatRead, sendChatMessage, setChatPrefs,
+  type ChatMessage, type ChatSummary,
+} from "../core/chatApi";
+import { useSession } from "./useSession";
+
+const QUICK = ["Voy", "Listo ✅", "Necesito ayuda", "Falta pieza"];
+const NAME_COLORS = ["#2563eb", "#059669", "#ea580c", "#9333ea", "#db2777", "#0891b2", "#ca8a04", "#16a34a"];
+const nameColor = (name: string) => NAME_COLORS[[...name].reduce((n, c) => n + c.charCodeAt(0), 0) % NAME_COLORS.length];
+
+function when(iso: string) {
+  const d = new Date(iso);
+  const hm = d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString("es-ES", { day: "numeric", month: "short" })} ${hm}`;
+}
+
+async function compress(file: File, maxW = 1280, q = 0.72): Promise<string> {
+  const url = await new Promise<string>((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ko(new Error("No se pudo leer la foto")); r.readAsDataURL(file); });
+  const img = await new Promise<HTMLImageElement>((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error("No se pudo abrir la foto")); i.src = url; });
+  const scale = Math.min(1, maxW / img.width);
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", q);
+}
+
+const Icon = ({ d, className = "h-6 w-6" }: { d: string; className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
+);
+const P = {
+  chat: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.3A8 8 0 1 1 21 12z",
+  close: "M6 6l12 12M18 6L6 18",
+  back: "M15 18l-6-6 6-6",
+  send: "M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z",
+  camera: "M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6",
+};
+
+export default function ChatWidget() {
+  const pathname = usePathname();
+  const { hasRole } = useSession();
+  const isAdmin = hasRole("Administración");
+  const [logged, setLogged] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<"taller" | "privados">("taller");
+  const [channel, setChannel] = useState<string | null>("taller");
+  const [summary, setSummary] = useState<ChatSummary | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [bigPhoto, setBigPhoto] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const lastId = messages.length ? messages[messages.length - 1].id : "";
+
+  // Solo con sesión iniciada y fuera de la pantalla de entrar.
+  useEffect(() => { setLogged(!!getAccessToken() && !pathname?.startsWith("/login")); }, [pathname]);
+
+  // Si se abre desde un aviso del móvil (…?chat=dm:5 o ?chat=taller).
+  useEffect(() => {
+    if (!logged) return;
+    const want = new URLSearchParams(window.location.search).get("chat");
+    if (want) { setOpen(true); setTab(want === "taller" ? "taller" : "privados"); setChannel(want); }
+  }, [logged]);
+
+  const loadSummary = useCallback(async () => {
+    try { setSummary(await getChatSummary()); } catch { /* sin conexión: se reintenta */ }
+  }, []);
+
+  useEffect(() => {
+    if (!logged) return;
+    void loadSummary();
+    const t = setInterval(() => { if (document.visibilityState === "visible") void loadSummary(); }, open ? 5000 : 10000);
+    return () => clearInterval(t);
+  }, [logged, open, loadSummary]);
+
+  // Mensajes de la conversación abierta (cada 3 s solo los nuevos).
+  useEffect(() => {
+    if (!logged || !open || !channel) return;
+    let stop = false;
+    setMessages([]);
+    void getChatMessages(channel).then((m) => { if (!stop) setMessages(m); }).catch((e) => setError(e instanceof Error ? e.message : "No se pudo cargar el chat"));
+    return () => { stop = true; };
+  }, [logged, open, channel]);
+
+  useEffect(() => {
+    if (!logged || !open || !channel) return;
+    const t = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const fresh = await getChatMessages(channel, lastId || undefined);
+        if (fresh.length) setMessages((cur) => [...cur, ...fresh.filter((f) => !cur.some((c) => c.id === f.id))]);
+      } catch { /* reintenta */ }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [logged, open, channel, lastId]);
+
+  // Al ver mensajes nuevos: bajar al final y marcarlos como leídos.
+  useEffect(() => {
+    if (!open || !channel || !lastId) return;
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
+    void markChatRead(channel, lastId).then(loadSummary).catch(() => undefined);
+  }, [open, channel, lastId, loadSummary]);
+
+  const unreadPrivados = useMemo(() => (summary?.people ?? []).reduce((n, p) => n + p.unread, 0), [summary]);
+  const totalUnread = (summary?.taller.unread ?? 0) + unreadPrivados;
+  const other = channel?.startsWith("dm:") ? summary?.people.find((p) => `dm:${p.id}` === channel) : null;
+
+  async function send(body: string, photo?: string | null) {
+    if (!channel || (!body.trim() && !photo)) return;
+    setBusy(true); setError("");
+    try {
+      await sendChatMessage(channel, body.trim(), photo);
+      setText("");
+      const fresh = await getChatMessages(channel, lastId || undefined);
+      setMessages((cur) => [...cur, ...fresh.filter((f) => !cur.some((c) => c.id === f.id))]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo enviar");
+    } finally { setBusy(false); }
+  }
+
+  async function remove(m: ChatMessage) {
+    if (!window.confirm("¿Borrar este mensaje?")) return;
+    try {
+      await deleteChatMessage(m.id);
+      setMessages((cur) => cur.map((c) => (c.id === m.id ? { ...c, deleted: true, body: "", photo: null } : c)));
+    } catch (e) { setError(e instanceof Error ? e.message : "No se pudo borrar"); }
+  }
+
+  if (!logged) return null;
+
+  const button = (
+    <button type="button" onClick={() => setOpen((v) => !v)} aria-label={open ? "Cerrar chat" : "Abrir chat del taller"}
+      className={`fixed left-4 z-[65] h-14 w-14 print:hidden items-center justify-center rounded-full bg-[#0f2a44] text-white shadow-xl transition hover:scale-105 active:scale-95 lg:bottom-6 lg:left-6 ${open ? "hidden lg:flex" : "flex"}`}
+      style={{ bottom: "calc(84px + env(safe-area-inset-bottom))" }}>
+      <Icon d={open ? P.close : P.chat} className="h-7 w-7" />
+      {!open && totalUnread > 0 && (
+        <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-[12px] font-bold">
+          {totalUnread > 99 ? "99+" : totalUnread}
+        </span>
+      )}
+    </button>
+  );
+
+  const header = (
+    <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
+      {channel && tab === "privados" ? (
+        <button type="button" onClick={() => setChannel(null)} aria-label="Volver" className="-ml-1 rounded-lg p-1 text-[#0f2a44] hover:bg-slate-100"><Icon d={P.back} /></button>
+      ) : null}
+      <p className="min-w-0 flex-1 truncate text-[18px] font-extrabold text-[#0f2a44]">
+        {channel === "taller" || (tab === "taller") ? "Chat del taller" : other ? other.name : "Mensajes privados"}
+      </p>
+      <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar" className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-[#0f2a44]"><Icon d={P.close} /></button>
+    </div>
+  );
+
+  const tabs = (
+    <div className="flex border-b border-slate-200 px-2">
+      {([["taller", "Taller", summary?.taller.unread ?? 0], ["privados", "Privados", unreadPrivados]] as const).map(([key, label, n]) => (
+        <button key={key} type="button"
+          onClick={() => { setTab(key); setChannel(key === "taller" ? "taller" : null); }}
+          className={`relative flex flex-1 items-center justify-center gap-2 py-2.5 text-[16px] ${tab === key ? "font-extrabold text-[#0f2a44]" : "text-slate-500"}`}>
+          {label}
+          {n > 0 && <span className="rounded-full bg-red-600 px-1.5 text-[12px] font-bold text-white">{n}</span>}
+          {tab === key && <span className="absolute inset-x-6 -bottom-px h-[3px] rounded-full bg-[#0f2a44]" />}
+        </button>
+      ))}
+    </div>
+  );
+
+  const peopleList = (
+    <div className="flex-1 overflow-y-auto">
+      {(summary?.people ?? []).map((p) => (
+        <button key={p.id} type="button" onClick={() => setChannel(`dm:${p.id}`)} className="flex w-full items-center gap-3 border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-white" style={{ backgroundColor: nameColor(p.name) }}>
+            {p.name.slice(0, 1).toUpperCase()}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={`block truncate text-[16px] text-[#0f2a44] ${p.unread ? "font-extrabold" : "font-semibold"}`}>{p.name}</span>
+            <span className="block truncate text-[14px] text-slate-500">{p.lastBody ?? "Sin mensajes"}</span>
+          </span>
+          {p.lastAt && <span className="shrink-0 text-[12px] text-slate-400">{when(p.lastAt)}</span>}
+          {p.unread > 0 && <span className="shrink-0 rounded-full bg-red-600 px-2 text-[12px] font-bold text-white">{p.unread}</span>}
+        </button>
+      ))}
+      {summary && summary.people.length === 0 && <p className="p-6 text-center text-slate-500">No hay más personas activas.</p>}
+    </div>
+  );
+
+  const meId = summary?.me.id;
+  const conversation = (
+    <>
+      {channel === "taller" && summary && (
+        <label className="flex items-center justify-end gap-2 px-4 pt-2 text-[13px] text-slate-500">
+          <input type="checkbox" className="h-4 w-4 accent-[#0f2a44]" checked={summary.notifyAllTaller}
+            onChange={(e) => { const v = e.target.checked; setSummary({ ...summary, notifyAllTaller: v }); void setChatPrefs(v); }} />
+          Avisarme de todo (si no, solo cuando me nombren con @)
+        </label>
+      )}
+      <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-3 py-3">
+        {messages.length === 0 && <p className="py-10 text-center text-[15px] text-slate-400">Todavía no hay mensajes. ¡Escribe el primero!</p>}
+        {messages.map((m, i) => {
+          const mine = m.senderId === meId;
+          const showName = !mine && channel === "taller" && messages[i - 1]?.senderId !== m.senderId;
+          return (
+            <div key={m.id} className={`group flex ${mine ? "justify-end" : "justify-start"}`}>
+              <div className={`relative max-w-[82%] rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-[#0f2a44] text-white" : "rounded-bl-md bg-slate-100 text-[#0f2a44]"}`}>
+                {showName && <p className="mb-0.5 text-[13px] font-bold" style={{ color: nameColor(m.senderName) }}>{m.senderName}</p>}
+                {m.deleted ? (
+                  <p className="text-[14px] italic opacity-60">Mensaje borrado</p>
+                ) : (
+                  <>
+                    {m.photo && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={m.photo} alt="Foto" onClick={() => setBigPhoto(m.photo)} className="mb-1 max-h-56 cursor-zoom-in rounded-lg object-cover" />
+                    )}
+                    {m.body && <p className="whitespace-pre-wrap break-words text-[15px] leading-snug">{m.body}</p>}
+                  </>
+                )}
+                <p className={`mt-0.5 text-right text-[11px] ${mine ? "text-white/60" : "text-slate-400"}`}>{when(m.createdAt)}</p>
+                {!m.deleted && (mine || isAdmin) && (
+                  <button type="button" onClick={() => void remove(m)} aria-label="Borrar mensaje"
+                    className={`absolute top-1 hidden rounded-full bg-white p-1 text-red-600 shadow group-hover:block ${mine ? "-left-8" : "-right-8"}`}>
+                    <Icon d={P.trash} className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {error && <p className="mx-3 mb-1 rounded-lg bg-red-50 px-3 py-2 text-[14px] font-semibold text-red-600">{error}</p>}
+      <div className="flex gap-1.5 overflow-x-auto px-3 pb-2">
+        {QUICK.map((q) => (
+          <button key={q} type="button" disabled={busy} onClick={() => void send(q)}
+            className="shrink-0 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-[14px] font-semibold text-[#0f2a44] hover:bg-slate-50 disabled:opacity-50">
+            {q}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-end gap-2 border-t border-slate-200 p-3" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
+        <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label="Enviar una foto" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100">
+          <Icon d={P.camera} />
+        </button>
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden"
+          onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { try { await send(text, await compress(f)); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo enviar la foto"); } } }} />
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} placeholder={channel === "taller" ? "Escribe al taller… (@nombre para avisar)" : "Escribe un mensaje…"}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(text); } }}
+          className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-slate-300 px-3.5 py-2.5 text-[16px] text-[#0f2a44] outline-none focus:border-[#0f2a44]" />
+        <button type="button" onClick={() => void send(text)} disabled={busy || !text.trim()} aria-label="Enviar"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0f2a44] text-white transition disabled:opacity-40 active:scale-95">
+          <Icon d={P.send} className="h-5 w-5" />
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <>
+      {button}
+      {open && (
+        <div className="ds-sheet fixed inset-0 z-[66] flex flex-col bg-white print:hidden lg:inset-auto lg:bottom-24 lg:left-6 lg:h-[min(600px,calc(100vh-140px))] lg:w-[390px] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-2xl"
+          style={{ paddingTop: "env(safe-area-inset-top)" }} role="dialog" aria-label="Chat del taller">
+          {header}
+          {!(tab === "privados" && channel) && tabs}
+          {tab === "privados" && !channel ? peopleList : conversation}
+        </div>
+      )}
+      {bigPhoto && (
+        <button type="button" onClick={() => setBigPhoto(null)} className="ds-fade fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4" aria-label="Cerrar foto">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={bigPhoto} alt="Foto" className="max-h-full max-w-full rounded-lg" />
+        </button>
+      )}
+    </>
+  );
+}
