@@ -95,7 +95,7 @@ type NavItem = { href: string; label: string; icon: IconName };
 
 const OFFICE_ROLES = ["Administración", "Oficina", "Contabilidad", "Jefe de Taller"];
 
-function navFor(roles: string[]): { mobile: NavItem[]; desktop: NavItem[] } {
+function navFor(roles: string[]): { home: string; mobile: NavItem[]; desktop: NavItem[] } {
   const isOffice = roles.some((r) => OFFICE_ROLES.includes(r));
   const isAdmin = roles.includes("Administración");
   const canExport = isAdmin || roles.includes("Oficina");
@@ -111,12 +111,14 @@ function navFor(roles: string[]): { mobile: NavItem[]; desktop: NavItem[] } {
   const fichaje: NavItem = { href: "/fichaje", label: "Fichaje", icon: "clock" };
   const usuarios: NavItem = { href: "/ajustes/usuarios", label: "Usuarios", icon: "settings" };
   if (!isOffice) {
-    const m = isWorkshop ? [mis, fichaje, inventario, perfil] : [fichaje, inventario, perfil];
-    return { mobile: m, desktop: m.filter((x) => x !== perfil) };
+    // Fichaje siempre el primero del menú; la página de inicio sigue siendo «Mis trabajos».
+    const m = isWorkshop ? [fichaje, mis, inventario, perfil] : [fichaje, inventario, perfil];
+    return { home: isWorkshop ? mis.href : fichaje.href, mobile: m, desktop: m.filter((x) => x !== perfil) };
   }
   return {
-    mobile: [hoy, calendario, fichaje, inventario, perfil],
-    desktop: [hoy, calendario, ...(isWorkshop ? [mis] : []), historial, inventario, clientes, ...(canExport ? [exportar] : []), fichaje, ...(isAdmin ? [usuarios] : [])],
+    home: hoy.href,
+    mobile: [fichaje, hoy, calendario, inventario, perfil],
+    desktop: [fichaje, hoy, calendario, ...(isWorkshop ? [mis] : []), historial, inventario, clientes, ...(canExport ? [exportar] : []), ...(isAdmin ? [usuarios] : [])],
   };
 }
 
@@ -193,7 +195,7 @@ export function Shell({ children, back, title, right, wide = false, full = false
               <I name="back" className="h-7 w-7" />
             </Link>
           )}
-          <Link href={nav.mobile[0]?.href ?? "/inicio"} className="shrink-0"><Wordmark className={title ? "text-[18px] min-[400px]:text-[19px] sm:text-[22px]" : undefined} /></Link>
+          <Link href={nav.home} className="shrink-0"><Wordmark className={title ? "text-[18px] min-[400px]:text-[19px] sm:text-[22px]" : undefined} /></Link>
           {title && (
             // En una sola línea: si el móvil es muy estrecho se corta con «…» en vez de partirse.
             <span className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[17px] min-[400px]:text-[18px] font-extrabold tracking-tight text-[#0f2a44] sm:gap-3 sm:text-[22px] lg:hidden">
