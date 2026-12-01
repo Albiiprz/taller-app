@@ -233,7 +233,7 @@ export default function ClientesPage() {
           {results.map((c) => (
             <ChevronRow key={c.id} onClick={() => void openClient(c.id)}
               title={c.company && c.company !== c.name ? `${c.name} · ${c.company}` : c.name}
-              sub={[c.code ? `Cód. ${c.code}` : null, c.plates.join(", "), c.phone, c.city].filter(Boolean).join(" · ") || undefined} />
+              sub={[c.code ? `nº ${c.code}` : null, c.plates.join(", "), c.phone, c.city].filter(Boolean).join(" · ") || undefined} />
           ))}
         </>
       ) : (
@@ -252,7 +252,7 @@ export default function ClientesPage() {
           {todos.map((c) => (
             <ChevronRow key={c.id} onClick={() => void openClient(c.id)}
               title={c.company && c.company !== c.name ? `${c.name} · ${c.company}` : c.name}
-              sub={[c.code ? `Cód. ${c.code}` : null, c.plates.join(", "), c.city, c.phone].filter(Boolean).join(" · ") || undefined} />
+              sub={[c.code ? `nº ${c.code}` : null, c.plates.join(", "), c.city, c.phone].filter(Boolean).join(" · ") || undefined} />
           ))}
           {total != null && todos.length < total && (
             <div className="mt-4">
