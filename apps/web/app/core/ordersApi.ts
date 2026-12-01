@@ -1221,6 +1221,9 @@ export type ClientSummary = {
   phone: string | null;
   email: string | null;
   company: string | null;
+  code?: string | null;
+  tax_id?: string | null;
+  city?: string | null;
   created_at: string;
   plates: string[];
   models: string[];
@@ -1228,6 +1231,9 @@ export type ClientSummary = {
 };
 
 export type ClientDetail = ClientSummary & {
+  address?: string | null;
+  postal_code?: string | null;
+  province?: string | null;
   vehicles: Array<{ id: number; plate: string; model: string | null; vin: string | null; vehicle_type: string | null; created_at: string }>;
   appointments: Array<{ id: number; work_type: string | null; start_at: string | null; status: string; plate: string | null }>;
 };
@@ -1243,7 +1249,8 @@ export async function getClient(id: number): Promise<ClientDetail | null> {
   return res.data ?? null;
 }
 
-export async function updateClient(id: number, data: { name?: string; phone?: string; email?: string; company?: string }): Promise<ClientDetail | null> {
+export type ClientEdit = { name?: string; phone?: string; email?: string; company?: string; tax_id?: string; address?: string; city?: string; postal_code?: string; province?: string };
+export async function updateClient(id: number, data: ClientEdit): Promise<ClientDetail | null> {
   const res = await apiFetch<{ data: ClientDetail | null }>(`/clients/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },

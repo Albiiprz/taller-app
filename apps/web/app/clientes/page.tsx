@@ -35,7 +35,8 @@ export default function ClientesPage() {
   const [selected, setSelected] = useState<ClientDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [editForm, setEditForm] = useState({ name: "", phone: "", email: "", company: "" });
+  const VACIO = { name: "", phone: "", email: "", company: "", tax_id: "", address: "", postal_code: "", city: "", province: "" };
+  const [editForm, setEditForm] = useState(VACIO);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -97,7 +98,11 @@ export default function ClientesPage() {
 
   function startEdit() {
     if (!selected) return;
-    setEditForm({ name: selected.name, phone: selected.phone ?? "", email: selected.email ?? "", company: selected.company ?? "" });
+    setEditForm({
+      name: selected.name, phone: selected.phone ?? "", email: selected.email ?? "", company: selected.company ?? "",
+      tax_id: selected.tax_id ?? "", address: selected.address ?? "", postal_code: selected.postal_code ?? "",
+      city: selected.city ?? "", province: selected.province ?? "",
+    });
     setEditing(true);
   }
 
@@ -120,6 +125,9 @@ export default function ClientesPage() {
       { label: "Teléfono", value: selected.phone },
       { label: "Email", value: selected.email },
       { label: "Empresa", value: selected.company },
+      { label: "CIF / NIF", value: selected.tax_id },
+      { label: "Dirección", value: [selected.address, [selected.postal_code, selected.city].filter(Boolean).join(" "), selected.province && selected.province.toLowerCase() !== (selected.city ?? "").toLowerCase() ? selected.province : ""].filter(Boolean).join(", ") },
+      { label: "Código de cliente", value: selected.code },
       { label: "Cliente desde", value: fmtDate(selected.created_at) },
     ];
     return (
@@ -134,7 +142,7 @@ export default function ClientesPage() {
           {datos.map((d) => (
             <div key={d.label} className="flex items-center justify-between gap-4 border-b border-slate-200 py-3.5 text-[17px]">
               <span className="text-slate-600">{d.label}</span>
-              <span className="truncate text-right font-semibold text-[#0f2a44]">{d.value || "—"}</span>
+              <span className="min-w-0 break-words text-right font-semibold text-[#0f2a44]">{d.value || "—"}</span>
             </div>
           ))}
         </div>
@@ -173,6 +181,11 @@ export default function ClientesPage() {
               { label: "Teléfono", key: "phone" as const },
               { label: "Email", key: "email" as const },
               { label: "Empresa", key: "company" as const },
+              { label: "CIF / NIF", key: "tax_id" as const },
+              { label: "Dirección", key: "address" as const },
+              { label: "Código postal", key: "postal_code" as const },
+              { label: "Población", key: "city" as const },
+              { label: "Provincia", key: "province" as const },
             ]).map(({ label, key }) => (
               <Field key={key} label={label}>
                 <input className={inputCls} value={editForm[key]} onChange={(e) => setEditForm((f) => ({ ...f, [key]: e.target.value }))} />
@@ -190,7 +203,7 @@ export default function ClientesPage() {
   return (
     <Shell>
       <PageHeader title="Clientes" />
-      <SearchBox value={q} onChange={setQ} placeholder="Buscar cliente, teléfono o matrícula" />
+      <SearchBox value={q} onChange={setQ} placeholder="Buscar cliente, teléfono, CIF o matrícula" />
 
       {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
       {loadingDetail && <Empty>Abriendo…</Empty>}
@@ -202,7 +215,7 @@ export default function ClientesPage() {
           {results.map((c) => (
             <ChevronRow key={c.id} onClick={() => void openClient(c.id)}
               title={c.company && c.company !== c.name ? `${c.name} · ${c.company}` : c.name}
-              sub={[c.plates.join(", "), c.phone].filter(Boolean).join(" · ") || undefined} />
+              sub={[c.plates.join(", "), c.phone, c.city].filter(Boolean).join(" · ") || undefined} />
           ))}
         </>
       ) : (
@@ -213,7 +226,7 @@ export default function ClientesPage() {
             <ChevronRow key={o.id} onClick={() => void openRecent(o)} title={o.clientName}
               sub={`${o.plate} · ${o.appointmentWorkType || o.title}`} />
           ))}
-          <p className="mt-6 text-[15px] text-slate-500">Los clientes se crean solos al dar una cita.</p>
+          <p className="mt-6 text-[15px] text-slate-500">Están los clientes del programa de facturación y los que se crean al dar una cita.</p>
         </>
       )}
     </Shell>

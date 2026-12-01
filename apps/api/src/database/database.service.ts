@@ -117,6 +117,15 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       ALTER TABLE clients ADD COLUMN IF NOT EXISTS company TEXT;
+      -- Datos de facturación (importados del programa de facturación del taller).
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS code TEXT;
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_id TEXT;
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS address TEXT;
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS city TEXT;
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS postal_code TEXT;
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS province TEXT;
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_group TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_code ON clients(code) WHERE code IS NOT NULL;
 
       CREATE TABLE IF NOT EXISTS vehicles (
         id BIGSERIAL PRIMARY KEY,

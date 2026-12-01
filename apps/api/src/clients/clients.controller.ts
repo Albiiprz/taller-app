@@ -30,7 +30,10 @@ export class ClientsController {
 
   @Patch(':id')
   @Roles('ADMIN', 'OFICINA')
-  async update(@Param('id') id: string, @Body() body: { name?: string; phone?: string; email?: string; company?: string }) {
+  async update(
+    @Param('id') id: string,
+    @Body() body: { name?: string; phone?: string; email?: string; company?: string; tax_id?: string; address?: string; city?: string; postal_code?: string; province?: string },
+  ) {
     const data = await this.clients.update(Number(id), body);
     return ok(data);
   }
