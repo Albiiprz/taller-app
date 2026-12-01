@@ -8,7 +8,7 @@ export type TramoHorario = { inicio: string; fin: string };
 export type MiFichaje = { activo: boolean; enlazado: boolean; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado: boolean; horario: TramoHorario[]; zonaRadio?: number | null; ausencia?: string | null; jornadaHoy?: { entrada: string | null; salida: string | null; salidaProvisional?: boolean } | null };
 export type Ubicacion = { lat: number; lon: number; precision: number };
 export type AccionFichaje = "entrada" | "pausa" | "vuelta" | "salida";
-export type PersonaFichaje = { id: string; nombre: string; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado?: boolean };
+export type PersonaFichaje = { id: string; nombre: string; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado?: boolean; foto?: string | null };
 
 export async function getMiFichaje(): Promise<MiFichaje> {
   return unwrap(await apiFetch<MiFichaje | ApiWrapped<MiFichaje>>("/fichaje/yo"));

@@ -353,7 +353,26 @@ export function estadoPersona(p: PersonaFichaje) {
   return { texto: "Fuera", sub: p.hoyFichado ? "Jornada terminada" : "Sin fichar hoy", punto: "bg-slate-300", pill: "bg-slate-100 text-slate-600" };
 }
 
-/** Quién está dentro, en pausa o fuera (resumen para oficina; el detalle en /fichaje/equipo). */
+/** Foto de la persona (o su inicial) con un punto del color de su estado. */
+export function FotoPersona({ p, size = "h-11 w-11" }: { p: PersonaFichaje; size?: string }) {
+  const e = estadoPersona(p);
+  const ini = (p.nombre.trim()[0] ?? "?").toUpperCase();
+  return (
+    <span className={`relative inline-flex shrink-0 ${size}`}>
+      {p.foto ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={p.foto} alt="" className={`${size} rounded-full object-cover`} />
+      ) : (
+        <span className={`flex ${size} items-center justify-center rounded-full bg-slate-100 text-[17px] font-bold text-[#0f2a44]`}>{ini}</span>
+      )}
+      <span className={`absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white ${e.punto}`} />
+    </span>
+  );
+}
+
+const ORDEN_ESTADO: Record<PersonaFichaje["estado"], number> = { working: 0, break: 1, out: 2 };
+
+/** Quién está: todas las personas hacia abajo, con su foto; primero las que están dentro. */
 export function QuienEsta() {
   const [personas, setPersonas] = useState<PersonaFichaje[] | null>(null);
   useEffect(() => {
@@ -368,25 +387,26 @@ export function QuienEsta() {
   const trabajando = dentro.filter((p) => p.estado === "working").length;
   const pausa = dentro.length - trabajando;
   const resumen = [`${trabajando} trabajando`, pausa ? `${pausa} en pausa` : "", `${personas.length - dentro.length} fuera`].filter(Boolean).join(" · ");
+  const lista = [...personas].sort((a, b) => ORDEN_ESTADO[a.estado] - ORDEN_ESTADO[b.estado] || a.nombre.localeCompare(b.nombre));
   return (
-    <Link href="/fichaje/equipo" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-slate-200 px-5 py-4 transition hover:bg-slate-50">
-      <div className="shrink-0 sm:border-r sm:border-slate-200 sm:pr-4">
-        <p className="text-[18px] font-bold leading-tight text-[#0f2a44]">Quién está</p>
-        <p className="text-[14px] text-slate-500">{resumen}</p>
-      </div>
-      <span className="order-last flex w-full flex-wrap gap-2 sm:order-none sm:w-auto sm:flex-1">
-        {dentro.length === 0 && <span className="text-[15px] text-slate-500">Nadie dentro ahora</span>}
-        {dentro.map((p) => {
+    <Link href="/fichaje/equipo" className="mt-4 block rounded-2xl border border-slate-200 px-5 py-4 transition hover:bg-slate-50">
+      <p className="text-[18px] font-bold leading-tight text-[#0f2a44]">Quién está</p>
+      <p className="text-[14px] text-slate-500">{resumen}</p>
+      <ul className="mt-3 space-y-2.5">
+        {lista.map((p) => {
           const e = estadoPersona(p);
           return (
-            <span key={p.id} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[15px] font-semibold ${e.pill}`}>
-              <span className={`h-2.5 w-2.5 rounded-full ${e.punto}`} />
-              {p.nombre}{p.estado === "break" ? " · pausa" : ""}
-            </span>
+            <li key={p.id} className={`flex items-center gap-3 ${p.estado === "out" ? "opacity-55" : ""}`}>
+              <FotoPersona p={p} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[16px] font-bold text-[#0f2a44]">{p.nombre}</span>
+                <span className="block truncate text-[13px] text-slate-500">{p.estado === "out" ? e.sub : `${e.texto} · ${e.sub.toLowerCase()}`}</span>
+              </span>
+            </li>
           );
         })}
-      </span>
-      <span className="ml-auto flex items-center text-[15px] font-bold text-[#0f2a44]">Ver todos<I name="chevron" className="h-4 w-4" strokeWidth={2.4} /></span>
+      </ul>
+      <span className="mt-3 flex items-center justify-end text-[15px] font-bold text-[#0f2a44]">Ver todos<I name="chevron" className="h-4 w-4" strokeWidth={2.4} /></span>
     </Link>
   );
 }

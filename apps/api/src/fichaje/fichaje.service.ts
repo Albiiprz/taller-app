@@ -551,8 +551,12 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
       id: number;
       name: string;
       tolday_employee_id: string;
+      foto: string | null;
     }>(
-      `SELECT id, name, tolday_employee_id FROM users WHERE is_active = TRUE AND tolday_employee_id IS NOT NULL ORDER BY name`,
+      // La foto de perfil (ya comprimida al subirla); las enormes no se mandan.
+      `SELECT id, name, tolday_employee_id,
+              CASE WHEN length(coalesce(avatar_data_url, '')) BETWEEN 1 AND 300000 THEN avatar_data_url END AS foto
+       FROM users WHERE is_active = TRUE AND tolday_employee_id IS NOT NULL ORDER BY name`,
     );
     if (!users.rows.length) return { activo: true, personas: [] };
     const { states } = await this.tolday<{ states: ToldayState[] }>(
@@ -563,6 +567,7 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
       personas: users.rows.map((u) => ({
         id: String(u.id),
         nombre: u.name,
+        foto: u.foto ?? null,
         ...this.view(states.find((s) => s.employeeId === u.tolday_employee_id)),
       })),
     };

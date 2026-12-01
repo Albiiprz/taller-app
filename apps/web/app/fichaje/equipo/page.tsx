@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Empty, PageHeader, Shell } from "../../components/ds";
-import { estadoPersona } from "../../components/Fichaje";
+import { estadoPersona, FotoPersona } from "../../components/Fichaje";
 import { getEquipoFichaje, type EstadoFichaje, type PersonaFichaje } from "../../core/fichajeApi";
 
 type Filtro = "todos" | EstadoFichaje;
@@ -59,7 +59,7 @@ export default function QuienEstaPage() {
           const e = estadoPersona(p);
           return (
             <div key={p.id} className="flex items-center gap-3 border-b border-slate-200 py-3.5">
-              <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${e.punto}`} />
+              <FotoPersona p={p} size="h-12 w-12" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[19px] font-bold text-[#0f2a44]">{p.nombre}</p>
                 <p className="text-[15px] text-slate-500">{e.sub}</p>
