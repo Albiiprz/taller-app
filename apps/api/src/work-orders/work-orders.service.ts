@@ -52,7 +52,11 @@ type WorkOrderDetailRow = WorkOrderRow & {
   appointment_notes: string | null;
   appointment_id: number | null;
   technician_name: string | null;
+  assigned_login: string | null;
 };
+
+// Cuenta interna a la que llegan las citas de Google («Sin asignar»): lo suyo es de todos.
+const INTEGRATION_LOGIN = (process.env.GOOGLE_IMPORT_TECHNICIAN_LOGIN ?? 'tecnico').trim();
 
 @Injectable()
 export class WorkOrdersService {
@@ -69,7 +73,8 @@ export class WorkOrdersService {
            ap.work_type AS appointment_work_type,
            ap.notes AS appointment_notes,
            ap.id AS appointment_id,
-           tech.name AS technician_name
+           tech.name AS technician_name,
+           asg.login_name AS assigned_login
     FROM work_orders wo
     LEFT JOIN clients c ON c.id = wo.client_id
     LEFT JOIN vehicles v ON v.id = wo.vehicle_id
@@ -81,6 +86,7 @@ export class WorkOrdersService {
       LIMIT 1
     ) ap ON TRUE
     LEFT JOIN users tech ON tech.id = ap.technician_id
+    LEFT JOIN users asg ON asg.id = wo.assigned_to_user_id
   `;
 
   async list(status?: string): Promise<WorkOrderResponse[]> {
@@ -985,7 +991,8 @@ export class WorkOrdersService {
       technicianName: row.technician_name ?? null,
       clientId: row.client_id,
       vehicleId: row.vehicle_id,
-      assignedToUserId: row.assigned_to_user_id,
+      // Si está en «Sin asignar», se manda sin dueño: así sale en «Mis trabajos» de todos.
+      assignedToUserId: (row as Partial<WorkOrderDetailRow>).assigned_login === INTEGRATION_LOGIN ? null : row.assigned_to_user_id,
       scheduledStart: row.scheduled_start,
       scheduledEnd: row.scheduled_end,
       archivedAt: row.archived_at ? new Date(row.archived_at).toISOString() : null,

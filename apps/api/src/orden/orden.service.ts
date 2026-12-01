@@ -162,11 +162,13 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
         [wo.id, actor.roles[0] ?? null, actor.name],
       );
     }
-    if (!wo.assigned_to_user_id && actor.name) {
+    // Quien empieza un trabajo sin dueño (o de «Sin asignar», la cuenta de Google) se lo queda.
+    if (actor.name) {
       await this.db.query(
         `UPDATE work_orders SET assigned_to_user_id = (SELECT id FROM users WHERE name = $2 AND is_active LIMIT 1)
-         WHERE id = $1 AND assigned_to_user_id IS NULL`,
-        [wo.id, actor.name],
+         WHERE id = $1 AND (assigned_to_user_id IS NULL
+           OR assigned_to_user_id IN (SELECT id FROM users WHERE login_name = $3))`,
+        [wo.id, actor.name, (process.env.GOOGLE_IMPORT_TECHNICIAN_LOGIN ?? 'tecnico').trim()],
       );
     }
     return this.summary(id);
