@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 :root {
+  /* Siempre en claro, aunque el móvil tenga el modo oscuro. */
+  color-scheme: only light;
   --background: #f4f7fb;
   --foreground: #0f172a;
   --surface: #ffffff;

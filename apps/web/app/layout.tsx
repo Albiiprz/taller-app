@@ -37,6 +37,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: "#ffffff",
+  // Siempre en claro, aunque el móvil tenga el modo oscuro (el navegador no la oscurece).
+  colorScheme: "only light",
 };
 
 export default function RootLayout({
