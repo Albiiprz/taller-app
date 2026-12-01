@@ -308,15 +308,19 @@ export function QuienEsta() {
     return () => { alive = false; clearInterval(t); };
   }, []);
   if (!personas || personas.length === 0) return null;
-  const dentro = personas.filter((p) => p.estado !== "out").length;
+  const dentro = personas.filter((p) => p.estado !== "out");
+  const trabajando = dentro.filter((p) => p.estado === "working").length;
+  const pausa = dentro.length - trabajando;
+  const resumen = [`${trabajando} trabajando`, pausa ? `${pausa} en pausa` : "", `${personas.length - dentro.length} fuera`].filter(Boolean).join(" · ");
   return (
-    <Link href="/fichaje/equipo" className="mt-4 block rounded-xl border border-slate-200 px-4 py-3 transition hover:bg-slate-50">
-      <p className="flex items-center text-[15px] font-bold text-slate-600">
-        <span className="flex-1">Quién está · <span className="text-[#0f2a44]">{dentro} de {personas.length} dentro</span></span>
-        <span className="flex items-center text-[#0f2a44]">Ver todos<I name="chevron" className="h-4 w-4" strokeWidth={2.4} /></span>
-      </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {personas.map((p) => {
+    <Link href="/fichaje/equipo" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-slate-200 px-5 py-4 transition hover:bg-slate-50">
+      <div className="shrink-0 sm:border-r sm:border-slate-200 sm:pr-4">
+        <p className="text-[18px] font-bold leading-tight text-[#0f2a44]">Quién está</p>
+        <p className="text-[14px] text-slate-500">{resumen}</p>
+      </div>
+      <span className="order-last flex w-full flex-wrap gap-2 sm:order-none sm:w-auto sm:flex-1">
+        {dentro.length === 0 && <span className="text-[15px] text-slate-500">Nadie dentro ahora</span>}
+        {dentro.map((p) => {
           const e = estadoPersona(p);
           return (
             <span key={p.id} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[15px] font-semibold ${e.pill}`}>
@@ -325,7 +329,8 @@ export function QuienEsta() {
             </span>
           );
         })}
-      </div>
+      </span>
+      <span className="ml-auto flex items-center text-[15px] font-bold text-[#0f2a44]">Ver todos<I name="chevron" className="h-4 w-4" strokeWidth={2.4} /></span>
     </Link>
   );
 }
