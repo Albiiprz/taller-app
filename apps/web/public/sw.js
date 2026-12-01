@@ -68,6 +68,8 @@ self.addEventListener("push", (event) => {
       badge: "/icon-192.png",
       data: { url: data.url ?? "/avisos" },
       ...(data.tag ? { tag: data.tag, renotify: true } : {}),
+      // Vibración propia para el chat (en los Android que dejan elegirla; si no, la del móvil).
+      vibrate: data.chat ? [250, 120, 250, 120, 400] : [200, 100, 200],
       // Mensajes del chat: en el ordenador se queda en pantalla hasta que lo cierren.
       ...(data.requireInteraction ? { requireInteraction: true } : {}),
     }).then(() => {

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { getAccessToken } from "../core/authApi";
+import { activarAvisos, estadoAvisos, type EstadoAvisos } from "../core/pushApi";
 import {
   getChatMessages, getChatSummary, markChatRead, sendChatMessage, setChatPrefs,
   type ChatMessage, type ChatSummary,
@@ -154,6 +155,23 @@ export default function ChatWidget() {
 
   const unreadPrivados = useMemo(() => (summary?.people ?? []).reduce((n, p) => n + p.unread, 0), [summary]);
   const totalUnread = (summary?.taller.unread ?? 0) + unreadPrivados;
+
+  // ¿Este móvil/ordenador tiene los avisos activados? Si no, el chat lo pide.
+  const [avisos, setAvisos] = useState<EstadoAvisos | null>(null);
+  const [activando, setActivando] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    void estadoAvisos().then(setAvisos).catch(() => setAvisos("no-soportado"));
+  }, [open]);
+
+  // Con la app abierta en el móvil (Android): vibra al llegar un mensaje nuevo.
+  const prevUnread = useRef<number | null>(null);
+  useEffect(() => {
+    if (prevUnread.current !== null && totalUnread > prevUnread.current && document.visibilityState === "visible") {
+      try { navigator.vibrate?.([200, 100, 200]); } catch { /* el navegador no deja */ }
+    }
+    prevUnread.current = totalUnread;
+  }, [totalUnread]);
   useEffect(() => {
     try { sessionStorage.setItem("ds_chat_unread", String(totalUnread)); } catch { /* ignore */ }
     window.dispatchEvent(new CustomEvent("ds-chat-unread", { detail: totalUnread }));
@@ -312,6 +330,23 @@ export default function ChatWidget() {
         <div className="ds-sheet fixed inset-0 z-[90] flex flex-col bg-white print:hidden lg:inset-auto lg:right-6 lg:top-[84px] lg:h-[min(620px,calc(100vh-110px))] lg:w-[390px] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-2xl"
           style={{ paddingTop: "env(safe-area-inset-top)" }} role="dialog" aria-label="Chat del taller">
           {header}
+          {avisos && avisos !== "activos" && avisos !== "no-soportado" && (
+            <div className="flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-4 py-3">
+              <span aria-hidden className="text-[20px] leading-none">🔔</span>
+              <div className="min-w-0 flex-1 text-[14px] text-amber-900">
+                {avisos === "pendiente" && <p><b>Activa los avisos</b> para que te suene el móvil cuando te escriban. El móvil te preguntará: pulsa <b>Permitir</b>.</p>}
+                {avisos === "bloqueados" && <p><b>Los avisos están bloqueados.</b> Ve a los ajustes del móvil → Notificaciones → esta app (o el navegador) y permítelas.</p>}
+                {avisos === "iphone-sin-instalar" && <p><b>En iPhone</b>, para recibir avisos: pulsa Compartir → «Añadir a pantalla de inicio» y abre la app desde ese icono.</p>}
+              </div>
+              {avisos === "pendiente" && (
+                <button type="button" disabled={activando}
+                  onClick={async () => { setActivando(true); setAvisos(await activarAvisos().catch(() => "no-soportado" as const)); setActivando(false); }}
+                  className="shrink-0 rounded-lg bg-[#0f2a44] px-3 py-2 text-[14px] font-bold text-white disabled:opacity-50">
+                  {activando ? "…" : "Activar"}
+                </button>
+              )}
+            </div>
+          )}
           {!(tab === "privados" && channel) && tabs}
           {tab === "privados" && !channel ? peopleList : conversation}
         </div>
