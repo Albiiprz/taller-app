@@ -158,7 +158,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
       </footer>
 
       <style jsx global>{`
-        .oi { max-width: 210mm; margin: 0 auto; background: #fff; color: #0f172a; padding: 12mm 13mm; font-family: Inter, Arial, sans-serif; font-size: 11.5px; line-height: 1.42; box-shadow: 0 1px 3px rgba(15, 42, 68, .12); }
+        .oi { width: 210mm; max-width: 100%; min-height: 297mm; box-sizing: border-box; display: flex; flex-direction: column; margin: 0 auto; background: #fff; color: #0f172a; padding: 12mm 13mm; font-family: Inter, Arial, sans-serif; font-size: 11.5px; line-height: 1.42; box-shadow: 0 1px 3px rgba(15, 42, 68, .12); }
         .oi p { margin: 0; }
         .oi i { font-style: normal; }
         .oi-head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #003172; padding-bottom: 10px; }
@@ -199,7 +199,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         .oi-sign-line { height: 46px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; }
         .oi-sign-img { height: 46px; max-width: 100%; object-fit: contain; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; display: block; }
         .oi-lugar { grid-column: 1 / -1; font-size: 10.5px; color: #334155; }
-        .oi-legal { font-size: 8.5px; color: #64748b; margin-top: 10px !important; }
+        .oi-legal { font-size: 8.5px; color: #64748b; margin-top: auto !important; padding-top: 12px; }
         .oi-foot { border-top: 2px solid #003172; margin-top: 10px; padding-top: 6px; text-align: center; color: #003172; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; }
         .oi-logos { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 7px; }
         .oi-logos img { height: 20px; width: auto; display: block; }
@@ -209,7 +209,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         .oi-l-vdo small { font-size: 7px; line-height: 1.1; color: #475569; font-weight: 600; text-align: right; letter-spacing: 0; border-right: 1.5px solid #94a3b8; padding-right: 6px; }
         .oi-l-vdo img { height: 15px; }
         @media (max-width: 640px) {
-          .oi { padding: 16px; }
+          .oi { padding: 16px; width: auto; min-height: 0; }
           .oi-head, .oi-grid2, .oi-bottom, .oi-signs { display: block; }
           .oi-ref { text-align: left; margin-top: 8px; }
           .oi-tk { margin-left: 0; }
@@ -220,7 +220,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
           .oi-table th:nth-child(1), .oi-table th:nth-child(5), .oi-table td.oi-code, .oi-table td:nth-child(5) { display: none; }
         }
         @media print {
-          .oi { padding: 0; max-width: none; box-shadow: none; }
+          .oi { padding: 0; width: auto; max-width: none; min-height: 272mm; box-shadow: none; }
           .oi-table th, .oi-sec td, .oi-total, .oi-meta { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         }
       `}</style>
