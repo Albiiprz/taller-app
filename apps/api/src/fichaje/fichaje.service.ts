@@ -366,7 +366,7 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     const z = await this.zona();
     if (z) {
       if (typeof ubicacion.lat !== 'number' || typeof ubicacion.lon !== 'number') {
-        throw new BadRequestException('Para fichar hace falta tu ubicación. Activa el permiso de ubicación del navegador e inténtalo otra vez.');
+        throw new BadRequestException('No llega la ubicación del móvil. Activa la ubicación del teléfono y vuelve a pulsar.');
       }
       const R = 6371000;
       const rad = (d: number) => (d * Math.PI) / 180;

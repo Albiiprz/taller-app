@@ -20,11 +20,30 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const [pregunta, setPregunta] = useState(false);
+  const [ubicacionBloqueada, setUbicacionBloqueada] = useState(false);
 
   const load = useCallback(async () => {
     try { setMe(await getMiFichaje()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "No pude ver tu fichaje."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  // La ubicación se pide sola al abrir la app (el móvil pregunta una única vez); después
+  // cada fichaje la manda sin que la persona tenga que hacer nada.
+  useEffect(() => {
+    if (!me?.enlazado || typeof navigator === "undefined" || !navigator.geolocation) return;
+    let cancel = false;
+    const revisar = async () => {
+      try {
+        const perm = await navigator.permissions?.query({ name: "geolocation" as PermissionName });
+        if (cancel) return;
+        if (perm?.state === "denied") { setUbicacionBloqueada(true); return; }
+        if (perm?.state === "prompt" || !perm) await pedirUbicacion();
+        if (perm) perm.onchange = () => setUbicacionBloqueada(perm.state === "denied");
+      } catch { /* navegadores sin Permissions API: se pedirá al fichar */ }
+    };
+    void revisar();
+    return () => { cancel = true; };
+  }, [me?.enlazado]);
 
   // Al abrir la app: si es su horario y todavía no ha fichado hoy, se le pregunta (una vez al día).
   useEffect(() => {
@@ -45,7 +64,7 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
       const ubicacion = await pedirUbicacion();
       // Con zona del taller marcada, sin ubicación no se puede fichar.
       if (!ubicacion && me?.zonaRadio) {
-        setError("Para fichar hace falta tu ubicación. Activa el permiso de ubicación del navegador e inténtalo otra vez.");
+        setError("No llega la ubicación del móvil. Activa la ubicación del teléfono y vuelve a pulsar.");
         return;
       }
       if (!ubicacion && !window.confirm("No se ha podido obtener tu ubicación (revisa el permiso de ubicación del navegador). ¿Fichar igualmente sin ubicación?")) return;
@@ -94,6 +113,11 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
         <p className="mt-2 text-[15px] text-slate-600">
           Tu horario hoy: <b className="font-semibold text-[#0f2a44]">{textoHorario(me.horario)}</b>
           {estado !== "out" && <> · salida automática a las {me.horario[me.horario.length - 1]!.fin}</>}
+        </p>
+      )}
+      {ubicacionBloqueada && (
+        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[14px] text-amber-800">
+          La ubicación está bloqueada para esta app. Se arregla una sola vez: en el navegador, toca el candado junto a la dirección → Permisos → Ubicación → Permitir.
         </p>
       )}
       {aviso && <p className="mt-2 text-[15px] font-semibold text-green-700">{aviso}</p>}
