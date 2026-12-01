@@ -24,8 +24,8 @@ export class FichajeController {
 
   /** Fichar: { accion: "entrada" | "pausa" | "vuelta" | "salida" }. Siempre por uno mismo. */
   @Post('yo')
-  async clock(@Req() req: { user?: { sub?: string } }, @Body() body: { accion?: Accion }) {
-    return ok(await this.fichaje.clock(userIdOf(req), body?.accion as Accion));
+  async clock(@Req() req: { user?: { sub?: string } }, @Body() body: { accion?: Accion; lat?: number; lon?: number; precision?: number }) {
+    return ok(await this.fichaje.clock(userIdOf(req), body?.accion as Accion, { lat: body?.lat, lon: body?.lon, precision: body?.precision }));
   }
 
   /** Quién está dentro ahora (oficina). */

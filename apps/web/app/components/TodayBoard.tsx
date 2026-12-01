@@ -280,7 +280,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     return (
       <Shell title="Mis trabajos">
         <p className="border-b border-slate-200 pb-4 text-[18px] text-slate-600">{firstName ? `${firstName} · ` : ""}Hoy, {todayLong().split(", ")[1] ?? todayLong()}</p>
-        <FichajeCard />
+        <FichajeCard preguntarAlEntrar />
         {errorBox}
         {loading ? <Empty>Cargando…</Empty> : (
           <>
@@ -396,6 +396,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           {search}
           <p className="mt-2 text-right"><TextLink href="/ordenes">Ver todo el historial</TextLink></p>
           <div className="mt-5">{kpis}</div>
+          <FichajeCard preguntarAlEntrar />
           <QuienEsta />
           {avisosText && <AlertBar onClick={() => setShowAvisos((v) => !v)}>{avisosText}</AlertBar>}
           {isOffice && manana.length > 0 && (
