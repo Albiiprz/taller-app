@@ -99,6 +99,20 @@ export default function ChatWidget() {
     return () => window.removeEventListener("ds-chat-toggle", toggle);
   }, []);
 
+  // Abrir una conversación concreta (desde la alerta de mensaje nuevo del ordenador).
+  useEffect(() => {
+    const openCh = (e: Event) => {
+      const ch = String((e as CustomEvent<string>).detail || "taller");
+      setOpen(true); setTab(ch === "taller" ? "taller" : "privados"); setChannel(ch);
+    };
+    window.addEventListener("ds-chat-open", openCh);
+    return () => window.removeEventListener("ds-chat-open", openCh);
+  }, []);
+  // Para que la alerta no salte con la conversación ya abierta delante.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("ds-chat-state", { detail: open ? channel : null }));
+  }, [open, channel]);
+
   const loadSummary = useCallback(async () => {
     try { setSummary(await getChatSummary()); } catch { /* sin conexión: se reintenta */ }
   }, []);

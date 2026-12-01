@@ -8,7 +8,7 @@ import { activarAvisos, estadoAvisos, type EstadoAvisos } from "../core/pushApi"
 const LATER_KEY = "avisos_activar_luego_hasta";
 
 const TEXTOS: Record<Exclude<EstadoAvisos, "activos">, string> = {
-  pendiente: "Activa los avisos para enterarte al momento de tus citas y de lo que necesita cada trabajo.",
+  pendiente: "Activa los avisos para enterarte al momento de los mensajes del chat, tus citas y lo que necesita cada trabajo.",
   bloqueados: "Los avisos están bloqueados en este navegador. Ve a los ajustes del navegador o del móvil, busca «Notificaciones» y permite las de esta app.",
   "iphone-sin-instalar": "En iPhone los avisos solo llegan con la app instalada: pulsa Compartir (el cuadrado con la flecha), luego «Añadir a pantalla de inicio», y abre la app desde ese icono.",
   "no-soportado": "Este navegador no puede recibir avisos. Usa Chrome o instala la app en el móvil.",

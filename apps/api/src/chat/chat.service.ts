@@ -109,6 +109,7 @@ export class ChatService implements OnModuleInit {
       last_id: string | null;
       last_body: string | null;
       last_at: string | null;
+      last_sender: string | null;
     }>(
       `WITH mine AS (
          SELECT 'taller' AS channel
@@ -119,9 +120,9 @@ export class ChatService implements OnModuleInit {
               (SELECT COUNT(*) FROM chat_messages m
                  WHERE m.channel = c.channel AND m.deleted_at IS NULL AND m.sender_id <> $1
                    AND m.id > COALESCE((SELECT last_read_id FROM chat_reads r WHERE r.user_id = $1 AND r.channel = c.channel), 0)) AS unread,
-              l.id AS last_id, l.body AS last_body, l.created_at AS last_at
+              l.id AS last_id, l.body AS last_body, l.created_at AS last_at, l.sender AS last_sender
          FROM mine c
-         LEFT JOIN LATERAL (SELECT id, body, created_at FROM chat_messages m WHERE m.channel = c.channel AND m.deleted_at IS NULL ORDER BY id DESC LIMIT 1) l ON TRUE`,
+         LEFT JOIN LATERAL (SELECT m.id, m.body, m.created_at, u.name AS sender FROM chat_messages m JOIN users u ON u.id = m.sender_id WHERE m.channel = c.channel AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) l ON TRUE`,
       [me.id, `dm:${me.id}-%`, `dm:%-${me.id}`],
     );
     const byChannel = new Map<string, (typeof unread.rows)[number]>(
@@ -151,6 +152,7 @@ export class ChatService implements OnModuleInit {
         unread: Number(taller?.unread ?? 0),
         lastBody: taller?.last_body ?? null,
         lastAt: iso(taller?.last_at),
+        lastSender: taller?.last_sender ?? null,
       },
       people: people
         .map((p) => {
@@ -252,7 +254,10 @@ export class ChatService implements OnModuleInit {
     return { ok: true };
   }
 
-  /** Avisos al móvil: privado → siempre; «Taller» → a quien nombren con @ o a quien lo pida todo. */
+  /**
+   * Avisos: privado → siempre. «Taller» → en el móvil, a quien nombren con @ o a quien lo pida todo;
+   * en el ordenador, a todos (allí tienen que verse siempre).
+   */
   private async notify(
     me: ChatUser,
     channel: string,
@@ -265,6 +270,7 @@ export class ChatService implements OnModuleInit {
     )
       return;
     let targets: number[] = [];
+    let desktopTargets: number[] = [];
     if (otherId) {
       targets = [otherId];
     } else {
@@ -285,23 +291,38 @@ export class ChatService implements OnModuleInit {
             lower.includes('@todos'),
         )
         .map((u) => Number(u.id));
+      desktopTargets = users.rows.map((u) => Number(u.id));
     }
-    if (!targets.length) return;
+    if (!targets.length && !desktopTargets.length) return;
     const subs = await this.db.query<{
       id: number;
+      user_id: number;
       endpoint: string;
       p256dh: string;
       auth: string;
+      user_agent: string | null;
     }>(
-      `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ANY($1::bigint[])`,
-      [targets],
+      `SELECT id, user_id, endpoint, p256dh, auth, user_agent FROM push_subscriptions WHERE user_id = ANY($1::bigint[])`,
+      [[...new Set([...targets, ...desktopTargets])]],
     );
+    const chat = otherId ? `dm:${me.id}` : 'taller';
     const payload = JSON.stringify({
       title: otherId ? `${me.name} (Privado)` : `Taller · ${me.name}`,
       body: text.slice(0, 140),
-      url: `/inicio?chat=${otherId ? `dm:${me.id}` : 'taller'}`,
+      url: `/inicio?chat=${chat}`,
+      tag: `chat-${chat}`,
+      chat,
+      // En el ordenador el aviso se queda en pantalla hasta que lo cierren.
+      requireInteraction: true,
     });
+    const isDesktop = (ua: string | null) =>
+      !!ua && !/android|iphone|ipad|ipod|mobile/i.test(ua);
     for (const sub of subs.rows) {
+      if (
+        !targets.includes(Number(sub.user_id)) &&
+        !isDesktop(sub.user_agent)
+      )
+        continue;
       try {
         await webpush.sendNotification(
           {

@@ -4,6 +4,7 @@ import { PwaInstallPrompt } from "./components/PwaInstallPrompt";
 import { PwaSwRegister } from "./components/PwaSwRegister";
 import ChatWidget from "./components/ChatWidget";
 import AvisosActivar from "./components/AvisosActivar";
+import ChatAlertas from "./components/ChatAlertas";
 
 export const metadata: Metadata = {
   title: "Talleres MALU",
@@ -51,6 +52,7 @@ export default function RootLayout({
         <PwaInstallPrompt />
         <ChatWidget />
         <AvisosActivar />
+        <ChatAlertas />
       </body>
     </html>
   );

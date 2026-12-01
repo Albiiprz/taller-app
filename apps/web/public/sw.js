@@ -67,10 +67,13 @@ self.addEventListener("push", (event) => {
       icon: "/icon-192.png",
       badge: "/icon-192.png",
       data: { url: data.url ?? "/avisos" },
-      ...(data.tag ? { tag: data.tag } : {}),
+      ...(data.tag ? { tag: data.tag, renotify: true } : {}),
+      // Mensajes del chat: en el ordenador se queda en pantalla hasta que lo cierren.
+      ...(data.requireInteraction ? { requireInteraction: true } : {}),
     }).then(() => {
-      // Avisa a la app abierta para que la campana sume el aviso nuevo.
-      return clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => ws.forEach((w) => w.postMessage({ type: "aviso-nuevo" })));
+      // Avisa a la app abierta (campana de avisos o alerta del chat).
+      const msg = data.chat ? { type: "chat-nuevo", chat: data.chat } : { type: "aviso-nuevo" };
+      return clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => ws.forEach((w) => w.postMessage(msg)));
     }),
   );
 });

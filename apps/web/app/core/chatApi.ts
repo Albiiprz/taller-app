@@ -6,7 +6,7 @@ type ApiWrapped<T> = { statusCode: number; data: T; error?: string | null };
 export type ChatSummary = {
   me: { id: number; name: string };
   notifyAllTaller: boolean;
-  taller: { unread: number; lastBody: string | null; lastAt: string | null };
+  taller: { unread: number; lastBody: string | null; lastAt: string | null; lastSender?: string | null };
   people: Array<{ id: number; name: string; unread: number; lastBody: string | null; lastAt: string | null; otherReadUpTo?: string }>;
 };
 
