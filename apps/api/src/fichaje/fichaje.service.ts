@@ -16,7 +16,8 @@ import { AvisosService } from '../avisos/avisos.service';
  * conexión privada de Tolday con su clave (TOLDAY_INTEGRATION_KEY). Cada
  * usuario del taller se enlaza con su ficha de Tolday (users.tolday_employee_id);
  * si aún no lo está, se enlaza solo cuando el correo de Tolday es
- * «<usuario>@talleres-malu.local» o coincide el nombre.
+ * «<usuario>@talleres-malu.local» (nunca por el nombre). Las cuentas compartidas
+ * (Admin, Técnico…) no fichan: cada persona ficha con su propio usuario.
  */
 type LiveState = 'out' | 'working' | 'break';
 type ToldayState = {
@@ -52,6 +53,16 @@ const TEXTO_ACCION: Record<Accion, string> = {
 
 const norm = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+
+/** Cuentas que usa más de una persona: nunca se enlazan con Tolday ni pueden fichar. */
+const CUENTAS_COMPARTIDAS = () =>
+  [
+    'admin',
+    process.env.GOOGLE_IMPORT_TECHNICIAN_LOGIN ?? 'tecnico',
+    ...(process.env.FICHAJE_CUENTAS_COMPARTIDAS ?? '').split(','),
+  ]
+    .map(norm)
+    .filter(Boolean);
 
 const hm = (t: string) => String(t).slice(0, 5);
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -123,15 +134,15 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
       setTimeout(sync, 20_000);
       this.syncTimer = setInterval(sync, 120_000);
     }
-    // Salida automática al acabar el horario (cada 2 minutos).
+    // Recordar la salida al acabar el horario y, como último recurso, cierre provisional (cada 2 minutos).
     if (
       this.configured &&
       (process.env.FICHAJE_SALIDA_AUTOMATICA ?? 'true') !== 'false'
     ) {
       this.timer = setInterval(
         () =>
-          void this.salidaAutomatica().catch((e) =>
-            this.logger.warn(`Salida automática: ${String(e?.message ?? e)}`),
+          void this.revisarSalidas().catch((e) =>
+            this.logger.warn(`Salidas: ${String(e?.message ?? e)}`),
           ),
         120_000,
       );
@@ -164,13 +175,30 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
+  /** Ya se hizo esto hoy con esta persona (recordatorio o cierre), según el registro. */
+  private async yaHecho(userId: number, action: string, clave: string) {
+    const r = await this.db.query(
+      `SELECT 1 FROM audit_logs WHERE entity_type = 'FICHAJE' AND entity_id = $1 AND action = $2 AND payload_json->>'clave' = $3 LIMIT 1`,
+      [String(userId), action, clave],
+    );
+    return r.rows.length > 0;
+  }
+
   /**
-   * Quien sigue dentro (o en pausa) cuando ya ha pasado el final de su horario de hoy
-   * queda fichado de salida, marcado como automático. No toca a quien no tiene horario
-   * hoy ni a quien entró después de su hora de salida (horas extra).
+   * La hora del horario nunca se apunta como hora real. Al acabar cada tramo del horario
+   * (también el de la mañana en jornada partida, semana A/B incluida) se le recuerda
+   * fichar a quien sigue dentro. Si pasado el margen (FICHAJE_CIERRE_MARGEN_MIN, 120 min)
+   * del último tramo sigue dentro, la jornada se cierra sola como «provisional, pendiente
+   * de revisión»: queda marcada como automática en Tolday y en el registro del taller, y se
+   * avisa a la persona y a Administración para que anoten la hora real con una corrección.
+   * No toca a quien no tiene horario hoy ni a quien entró después de su hora (horas extra).
    */
-  async salidaAutomatica() {
+  async revisarSalidas() {
     const ahora = madridAhora();
+    const margen = Math.max(
+      30,
+      Number(process.env.FICHAJE_CIERRE_MARGEN_MIN ?? 120) || 120,
+    );
     const users = await this.db.query<{
       id: number;
       name: string;
@@ -187,14 +215,47 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
       if (!st || st.state === 'out') continue;
       const tramos = await this.horarioHoy(u.id, ahora);
       if (!tramos.length) continue;
-      const fin = toMin(tramos[tramos.length - 1]!.fin);
-      if (ahora.minutos < fin) continue;
       const entrada = st.shiftStartedAt
         ? madridAhora(new Date(st.shiftStartedAt))
         : null;
-      if (entrada && entrada.ymd === ahora.ymd && entrada.minutos >= fin)
-        continue;
-      const nota = `Salida automática al acabar su horario (${tramos[tramos.length - 1]!.fin})`;
+      const entroAntesDe = (min: number) =>
+        !entrada || entrada.ymd !== ahora.ymd || entrada.minutos < min;
+      const ultimo = tramos[tramos.length - 1]!;
+      const finUltimo = toMin(ultimo.fin);
+
+      // 1) Recordatorio al acabar cada tramo (durante la hora siguiente, una sola vez).
+      for (const t of tramos) {
+        const fin = toMin(t.fin);
+        if (ahora.minutos < fin || ahora.minutos >= fin + 60) continue;
+        if (!entroAntesDe(fin)) continue;
+        const esUltimo = t === ultimo;
+        if (!esUltimo && st.state === 'break') continue; // en pausa al mediodía: correcto
+        const clave = `${ahora.ymd} ${t.fin}`;
+        if (await this.yaHecho(u.id, 'RECORDATORIO_SALIDA', clave)) continue;
+        await this.db.query(
+          `INSERT INTO audit_logs (entity_type, entity_id, action, actor_role, actor_name, payload_json) VALUES ('FICHAJE', $1, 'RECORDATORIO_SALIDA', 'Sistema', 'Fichaje', $2)`,
+          [String(u.id), JSON.stringify({ clave, persona: u.name, fin: t.fin })],
+        );
+        await this.avisos.notify({
+          tipo: 'FICHAJE_SALIDA',
+          userIds: [u.id],
+          title: esUltimo
+            ? `Tu horario de hoy acabó a las ${t.fin}`
+            : `Tu horario de mañana acabó a las ${t.fin}`,
+          body: esUltimo
+            ? 'Sigues fichado dentro. Si ya has terminado, ficha la salida ahora.'
+            : 'Sigues fichado dentro. Si paras para comer, ficha la pausa o la salida.',
+          url: '/fichaje',
+          urgente: true,
+        });
+      }
+
+      // 2) Último recurso: cierre provisional, pendiente de revisión.
+      if (ahora.minutos < finUltimo + margen) continue;
+      if (!entroAntesDe(finUltimo)) continue;
+      const clave = `${ahora.ymd} ${ultimo.fin}`;
+      if (await this.yaHecho(u.id, 'SALIDA_PROVISIONAL', clave)) continue;
+      const nota = `Salida no fichada: cierre automático PROVISIONAL, pendiente de revisión (su horario acababa a las ${ultimo.fin}). La hora real se anota con una corrección.`;
       try {
         if (st.state === 'break') {
           await this.tolday('/clock', {
@@ -216,24 +277,45 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
             notes: nota,
           }),
         });
-        await this.db.query(
-          `INSERT INTO audit_logs (entity_type, entity_id, action, actor_role, actor_name, payload_json) VALUES ('FICHAJE', $1, 'SALIDA_AUTOMATICA', 'Sistema', 'Fichaje', $2)`,
-          [
-            u.id,
-            JSON.stringify({
-              persona: u.name,
-              fin: tramos[tramos.length - 1]!.fin,
-            }),
-          ],
-        );
-        this.logger.log(
-          `Salida automática de ${u.name} (horario hasta ${tramos[tramos.length - 1]!.fin})`,
-        );
       } catch (e) {
         this.logger.warn(
-          `No se pudo fichar la salida automática de ${u.name}: ${String((e as Error)?.message ?? e)}`,
+          `No se pudo cerrar la jornada de ${u.name}: ${String((e as Error)?.message ?? e)}`,
         );
+        continue;
       }
+      const hora = `${String(Math.floor(ahora.minutos / 60)).padStart(2, '0')}:${String(ahora.minutos % 60).padStart(2, '0')}`;
+      await this.db.query(
+        `INSERT INTO audit_logs (entity_type, entity_id, action, actor_role, actor_name, payload_json) VALUES ('FICHAJE', $1, 'SALIDA_PROVISIONAL', 'Sistema', 'Fichaje', $2)`,
+        [
+          String(u.id),
+          JSON.stringify({
+            clave,
+            persona: u.name,
+            finHorario: ultimo.fin,
+            cerradaA: hora,
+            estadoAntes: st.state,
+          }),
+        ],
+      );
+      await this.avisos.notify({
+        tipo: 'FICHAJE_SALIDA',
+        userIds: [u.id],
+        title: 'Tu jornada se ha cerrado sola (provisional)',
+        body: `No fichaste la salida. Se ha cerrado a las ${hora}, pendiente de revisión. Indica tu hora real en «Mis horas» → corregir.`,
+        url: '/fichaje/horas',
+        urgente: true,
+      });
+      await this.avisos.notify({
+        tipo: 'FICHAJE_PROVISIONAL',
+        roles: ['Administración'],
+        exceptName: u.name,
+        title: `Jornada de ${u.name} cerrada sola, pendiente de revisión`,
+        body: `No fichó la salida (horario hasta las ${ultimo.fin}). Se cerró a las ${hora} como provisional. Revisa la hora real con una corrección.`,
+        url: '/fichaje/equipo',
+      });
+      this.logger.log(
+        `Cierre provisional de ${u.name} a las ${hora} (horario hasta ${ultimo.fin})`,
+      );
     }
   }
 
@@ -290,13 +372,12 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     );
     const active = employees.filter((e) => e.status === 'active');
     for (const u of pending.rows) {
-      const byEmail = u.login_name
-        ? active.find(
-            (e) => norm(e.email.split('@')[0] ?? '') === norm(u.login_name!),
-          )
-        : undefined;
-      const byName = active.filter((e) => norm(e.fullName) === norm(u.name));
-      const match = byEmail ?? (byName.length === 1 ? byName[0] : undefined);
+      // Solo por usuario («<usuario>@talleres-malu.local»), nunca por el nombre, y nunca
+      // las cuentas compartidas.
+      if (!u.login_name || CUENTAS_COMPARTIDAS().includes(norm(u.login_name))) continue;
+      const match = active.find(
+        (e) => norm(e.email) === `${norm(u.login_name!)}@talleres-malu.local`,
+      );
       if (match)
         await this.db.query(
           'UPDATE users SET tolday_employee_id = $2 WHERE id = $1 AND tolday_employee_id IS NULL',
@@ -306,10 +387,11 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async employeeIdOf(userId: number): Promise<string | null> {
-    const res = await this.db.query<{ tolday_employee_id: string | null }>(
-      'SELECT tolday_employee_id FROM users WHERE id = $1',
+    const res = await this.db.query<{ tolday_employee_id: string | null; login_name: string | null }>(
+      'SELECT tolday_employee_id, login_name FROM users WHERE id = $1',
       [userId],
     );
+    if (CUENTAS_COMPARTIDAS().includes(norm(res.rows[0]?.login_name ?? ''))) return null;
     if (res.rows[0]?.tolday_employee_id) return res.rows[0].tolday_employee_id;
     await this.autoLink();
     const again = await this.db.query<{ tolday_employee_id: string | null }>(
@@ -377,14 +459,16 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     const z = await this.zona();
     const v = this.view(states[0]);
     // Jornada ya cerrada hoy: su entrada y su salida, para «Jornada finalizada».
-    let jornadaHoy: { entrada: string | null; salida: string | null } | null = null;
+    let jornadaHoy: { entrada: string | null; salida: string | null; salidaProvisional: boolean } | null = null;
     if (v.estado === 'out' && v.hoyFichado) {
       const hoy = madridAhora().ymd;
-      const { sessions } = await this.tolday<{ sessions: Array<{ date: string; startedAt: string | null; endedAt: string | null }> }>(
+      type Ses = { date: string; startedAt: string | null; endedAt: string | null; automaticExit?: boolean };
+      const { sessions } = await this.tolday<{ sessions: Ses[] }>(
         `/sessions?employeeId=${employeeId}&from=${hoy}&to=${hoy}`,
-      ).catch(() => ({ sessions: [] as Array<{ date: string; startedAt: string | null; endedAt: string | null }> }));
+      ).catch(() => ({ sessions: [] as Ses[] }));
       const s = sessions.find((x) => x.date === hoy);
-      if (s) jornadaHoy = { entrada: s.startedAt, salida: s.endedAt };
+      // salidaProvisional: la cerró la app sola; pendiente de revisión hasta que se corrija.
+      if (s) jornadaHoy = { entrada: s.startedAt, salida: s.endedAt, salidaProvisional: Boolean(s.automaticExit) };
     }
     return { activo: true, enlazado: true, ...v, horario, zonaRadio: z?.radio ?? null, ausencia: await this.ausenciaHoy(userId), jornadaHoy };
   }
@@ -408,10 +492,14 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     if (!(accion in ACCIONES))
       throw new BadRequestException('Acción no válida.');
     const employeeId = await this.employeeIdOf(userId);
-    if (!employeeId)
+    if (!employeeId) {
+      const login = (await this.db.query<{ login_name: string | null }>('SELECT login_name FROM users WHERE id = $1', [userId])).rows[0]?.login_name ?? '';
       throw new BadRequestException(
-        'Tu usuario no está enlazado con Tolday. Avisa a Administración.',
+        CUENTAS_COMPARTIDAS().includes(norm(login))
+          ? 'Con la cuenta compartida no se puede fichar. Entra con tu propio usuario y ficha tú.'
+          : 'Tu usuario no está enlazado con Tolday. Avisa a Administración.',
       );
+    }
     // Solo se puede fichar dentro del radio del taller (si Administración lo ha marcado).
     const z = await this.zona();
     if (z) {
