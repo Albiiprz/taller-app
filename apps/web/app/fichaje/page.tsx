@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Empty, I, PageHeader, Shell } from "../components/ds";
 import { AvisoUbicacionBloqueada, hora, QuienEsta, SalidaProvisional, textoHorario, useJornada } from "../components/Fichaje";
+import { QuienEstaLista } from "../components/QuienEstaLista";
 import { useSession } from "../components/useSession";
 import type { TramoHorario } from "../core/fichajeApi";
 
@@ -72,16 +73,35 @@ export default function FichajePage() {
     fin: "bg-sky-50",
   }[fase];
 
+  // Botones de oficina (encima de «Quién está»).
+  const accesos = admin && (
+    <div className="space-y-3">
+      {[
+        { href: "/fichaje/correcciones", icon: "clipboard" as const, texto: "Correcciones pendientes" },
+        { href: "/ajustes/fichaje", icon: "settings" as const, texto: "Dónde se puede fichar" },
+      ].map((l) => (
+        <Link key={l.href} href={l.href} className="flex items-center gap-3 rounded-2xl border border-slate-300 bg-white px-5 py-4 text-[17px] font-semibold text-[#0f2a44] transition hover:bg-slate-50">
+          <I name={l.icon} className="h-6 w-6 shrink-0" strokeWidth={1.9} />
+          <span className="flex-1">{l.texto}</span>
+          <I name="chevron" className="h-5 w-5" strokeWidth={2.2} />
+        </Link>
+      ))}
+    </div>
+  );
+
   return (
-    <Shell>
+    <Shell wide={oficina}>
       <PageHeader title="Fichaje" />
       {!me && !j.error && <Empty>Cargando…</Empty>}
       {j.error && !me && <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{j.error}</p>}
       {me && !me.activo && <Empty>El fichaje no está activado.</Empty>}
-      {me?.activo && !me.enlazado && <Empty>Tu usuario no está enlazado con Tolday. Avisa a Administración.</Empty>}
+      {/* La cuenta compartida de oficina no ficha: solo ve el equipo. */}
+      {me?.activo && !me.enlazado && !oficina && <Empty>Tu usuario no está enlazado con Tolday. Avisa a Administración.</Empty>}
 
+      <div className={oficina ? "lg:grid lg:grid-cols-[400px_minmax(0,1fr)] lg:items-start lg:gap-12" : ""}>
+      <div className="space-y-6">
       {me?.enlazado && (
-        <div className="mx-auto max-w-md">
+        <div className="mx-auto max-w-md lg:mx-0">
           <div key={fase} className={`ds-fade rounded-3xl px-6 py-8 text-center transition-colors duration-300 ${tarjeta}`}>
             {fase === "sin" && (
               <>
@@ -201,20 +221,20 @@ export default function FichajePage() {
         </div>
       )}
       {oficina && (
-        <div className="mx-auto mt-10 max-w-md border-t border-slate-200 pt-2">
-          <QuienEsta />
-          {admin && [
-            { href: "/fichaje/correcciones", icon: "clipboard" as const, texto: "Correcciones pendientes" },
-            { href: "/ajustes/fichaje", icon: "settings" as const, texto: "Dónde se puede fichar" },
-          ].map((l) => (
-            <Link key={l.href} href={l.href} className="mt-3 flex items-center gap-3 rounded-2xl border border-slate-300 px-5 py-4 text-[17px] font-semibold text-[#0f2a44] transition hover:bg-slate-50">
-              <I name={l.icon} className="h-6 w-6 shrink-0" strokeWidth={1.9} />
-              <span className="flex-1">{l.texto}</span>
-              <I name="chevron" className="h-5 w-5" strokeWidth={2.2} />
-            </Link>
-          ))}
+        <div className={`mx-auto max-w-md lg:mx-0 lg:border-0 lg:pt-0 ${me?.enlazado ? "border-t border-slate-200 pt-6" : ""}`}>
+          {accesos}
+          {/* Móvil: resumen de quién está; en el ordenador va la lista completa a la derecha. */}
+          <div className="lg:hidden"><QuienEsta /></div>
         </div>
       )}
+      </div>
+      {oficina && (
+        <div className="hidden lg:block">
+          <h2 className="mb-4 text-[28px] font-extrabold tracking-tight text-[#0f2a44]">Quién está</h2>
+          <QuienEstaLista />
+        </div>
+      )}
+      </div>
       {j.dialogos}
     </Shell>
   );
