@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { isPlaceholderClient, isPlaceholderPlate, PLACEHOLDER_PLATE_SQL } from '../datos/datos.helpers';
+import { AvisosService, OFICINA_AVISOS } from '../avisos/avisos.service';
 
 // Orden de reparación sencilla: 3 momentos (entrada, trabajo, salida) y 4 estados que avanzan solos.
 //  · Citado     (PROGRAMADA)       → llega solo desde Google Calendar.
@@ -64,7 +65,10 @@ function normWork(v: string | null | undefined) {
 export class OrdenService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
 
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly avisos: AvisosService,
+  ) {}
 
   onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
@@ -191,7 +195,18 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
       [wo.id],
     );
     await this.discountStock(wo.id, actor);
+    const yaEstaba = LISTO.includes(wo.status);
     await this.setStatus(wo, 'LISTO_ENTREGA', actor, 'Trabajo terminado');
+    if (!yaEstaba) {
+      void this.avisos.notify({
+        tipo: 'TRABAJO_TERMINADO',
+        roles: OFICINA_AVISOS,
+        exceptName: actor.name,
+        title: `Terminado · ${this.matricula(wo)}`,
+        body: `${wo.title || wo.work_type || 'Trabajo'}${actor.name ? ` (${actor.name})` : ''}. Avisa al cliente para que pase a recogerlo.`,
+        url: `/ordenes/${wo.id}`,
+      });
+    }
     return this.summary(id);
   }
 
@@ -355,6 +370,15 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
       [wo.id, description.slice(0, 300), amount, productId, qty, actor.name],
     );
     await this.audit(wo.id, 'presupuesto', `Trabajo adicional pendiente de que el cliente lo acepte: ${description}`, actor);
+    void this.avisos.notify({
+      tipo: 'EXTRA_PEDIDO',
+      roles: OFICINA_AVISOS,
+      exceptName: actor.name,
+      urgente: true,
+      title: `Llamar al cliente · ${this.matricula(wo)}`,
+      body: `${actor.name ?? 'El taller'} pide un extra: ${description}${amount !== null ? ` (${amount} €)` : ''}. Pregunta al cliente y apunta si lo acepta.`,
+      url: `/ordenes/${wo.id}`,
+    });
     return this.getBudget(id);
   }
 
@@ -388,6 +412,18 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
       `Trabajo adicional ${status === 'AUTORIZADO' ? 'aceptado' : 'no aceptado'} por ${by} (${via}): ${extra.description}`,
       actor,
     );
+    if (extra.status !== status) {
+      void this.avisos.notify({
+        tipo: 'EXTRA_RESPUESTA',
+        userNames: extra.created_by ? [extra.created_by] : [],
+        userIds: extra.created_by ? [] : [wo.assigned_to_user_id],
+        exceptName: actor.name,
+        urgente: true,
+        title: `${status === 'AUTORIZADO' ? 'Extra aceptado' : 'Extra NO aceptado'} · ${this.matricula(wo)}`,
+        body: `${extra.description}. ${status === 'AUTORIZADO' ? 'Puedes hacerlo.' : 'No lo hagas.'}`,
+        url: `/ordenes/${wo.id}`,
+      });
+    }
     return this.getBudget(id);
   }
 
@@ -680,17 +716,13 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     );
     const pending = await this.tachoReminders(31);
     if (pending.length === 0) return;
-    await this.db.query(
-      `INSERT INTO notification_jobs (type, channel, status, run_at, payload_json)
-       VALUES ('TACHO_REMINDER', 'WEB_PUSH', 'PENDING', NOW(), $1::jsonb)`,
-      [
-        JSON.stringify({
-          title: 'Revisión de tacógrafo',
-          body: `${pending.length} vehículo${pending.length > 1 ? 's' : ''} con revisión en el próximo mes. Avisa al cliente.`,
-          url: '/inicio',
-        }),
-      ],
-    );
+    await this.avisos.notify({
+      tipo: 'TACOGRAFO',
+      roles: OFICINA_AVISOS,
+      title: 'Revisión de tacógrafo',
+      body: `${pending.length} vehículo${pending.length > 1 ? 's' : ''} con revisión en el próximo mes. Avisa al cliente.`,
+      url: '/inicio',
+    });
   }
 
   // Al terminar: baja el stock de las piezas del catálogo usadas (presupuesto + extras aceptados). Solo una vez.
@@ -762,6 +794,12 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     );
     if (!res.rows[0]) throw new NotFoundException(`OT #${n} no encontrada`);
     return { ...res.rows[0], id: n };
+  }
+
+  private matricula(wo: { plate?: string | null; client_name?: string | null; title?: string | null }) {
+    if (wo.plate && !isPlaceholderPlate(wo.plate)) return wo.plate;
+    if (wo.client_name && !isPlaceholderClient(wo.client_name)) return wo.client_name;
+    return 'sin matrícula';
   }
 
   private num(value: string): number {

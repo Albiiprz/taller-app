@@ -9,6 +9,10 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSession } from "./useSession";
 import { ChatHeaderButton } from "./ChatWidget";
+import { avisosSinLeer } from "../core/avisosApi";
+import { getAccessToken } from "../core/authApi";
+
+let unreadCache = 0;
 
 export const C = {
   navy: "#0f2a44",
@@ -140,11 +144,35 @@ export function Shell({ children, back, title, right, wide = false, full = false
     return () => window.removeEventListener("ds-alerts", on);
   }, []);
 
+  // Avisos sin leer (bandeja de /avisos): al abrir, cada minuto y cuando llega uno nuevo al móvil.
+  const [unread, setUnread] = useState(unreadCache);
+  useEffect(() => {
+    const load = () => {
+      if (!getAccessToken() || document.visibilityState === "hidden") return;
+      void avisosSinLeer().then((r) => { unreadCache = r.unread; setUnread(r.unread); }).catch(() => undefined);
+    };
+    const set = (e: Event) => { unreadCache = Number((e as CustomEvent<number>).detail) || 0; setUnread(unreadCache); };
+    const fromSw = (e: MessageEvent) => { if (e.data?.type === "aviso-nuevo") load(); };
+    load();
+    const t = window.setInterval(load, 60_000);
+    window.addEventListener("avisos-sin-leer", set);
+    document.addEventListener("visibilitychange", load);
+    navigator.serviceWorker?.addEventListener("message", fromSw);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener("avisos-sin-leer", set);
+      document.removeEventListener("visibilitychange", load);
+      navigator.serviceWorker?.removeEventListener("message", fromSw);
+    };
+  }, []);
+
   const bell = (
-    <Link href="/inicio#avisos" aria-label="Avisos" className="inline-flex p-1 text-[#0f2a44]">
+    <Link href="/avisos" aria-label={unread ? `Avisos: ${unread} sin leer` : "Avisos"} className="inline-flex p-1 text-[#0f2a44]">
       <span className="relative inline-flex">
         <I name="bell" className="h-7 w-7" />
-        {alerts && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-white bg-red-600" />}
+        {unread > 0 ? (
+          <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-[11px] font-bold leading-none text-white">{unread > 9 ? "9+" : unread}</span>
+        ) : alerts && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-white bg-red-600" />}
       </span>
     </Link>
   );

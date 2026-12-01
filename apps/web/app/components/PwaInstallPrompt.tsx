@@ -55,7 +55,7 @@ export function PwaInstallPrompt() {
           <p className="text-sm font-extrabold text-slate-900">Instalar app</p>
           {isIos ? (
             <p className="mt-1 text-xs font-semibold text-slate-600">
-              En iPhone: comparte y luego pulsa &quot;Anadir a pantalla de inicio&quot;.
+              En iPhone: pulsa Compartir y luego «Añadir a pantalla de inicio». Así también te llegan los avisos.
             </p>
           ) : (
             <p className="mt-1 text-xs font-semibold text-slate-600">

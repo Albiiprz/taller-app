@@ -79,11 +79,6 @@ const IVA = 0.21;
 function eur(n: number) {
   return `${n.toFixed(2).replace(".", ",")} €`;
 }
-function waLink(phone: string | null | undefined, text: string) {
-  const digits = (phone ?? "").replace(/\D+/g, "");
-  if (!digits) return null;
-  return `https://wa.me/${digits.length === 9 ? `34${digits}` : digits}?text=${encodeURIComponent(text)}`;
-}
 function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -117,8 +112,6 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
   const [toast, setToast] = useState("");
   const [arrival, setArrival] = useState<OtItem | null>(null);
   const [arrivalBudget, setArrivalBudget] = useState<OrdenBudget | null>(null);
-  const [remindOpen, setRemindOpen] = useState(false);
-  const [sent, setSent] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -223,30 +216,14 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     }
   }
 
-  // Recordatorios de mañana: se marca en este aparato a quién ya se le ha escrito.
+  // Recordatorios de mañana: la lista con WhatsApp está en Avisos › Citas de mañana (compartida por toda la oficina).
   const tomorrow = useMemo(() => {
     if (!today) return "";
     const d = new Date(`${today}T12:00:00`);
     d.setDate(d.getDate() + 1);
     return localYmd(d.toISOString());
   }, [today]);
-  const manana = useMemo(() => orders
-    .filter((o) => stepOf(o.stage) === "citado" && localYmd(startOf(o)) === tomorrow)
-    .sort((a, b) => String(startOf(a) ?? "").localeCompare(String(startOf(b) ?? ""))), [orders, tomorrow]);
-  useEffect(() => {
-    if (!tomorrow) return;
-    try { setSent(JSON.parse(localStorage.getItem(`recordatorios_${tomorrow}`) || "[]")); } catch { setSent([]); }
-  }, [tomorrow]);
-  function markSent(id: string) {
-    const next = [...new Set([...sent, id])];
-    setSent(next);
-    try { localStorage.setItem(`recordatorios_${tomorrow}`, JSON.stringify(next)); } catch { /* ignore */ }
-  }
-  function reminderText(o: OtItem) {
-    const d = new Date(startOf(o) ?? "");
-    const dia = d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
-    return `Hola${o.clientName ? ` ${o.clientName}` : ""}, le recordamos su cita en Talleres MALU mañana, ${dia}, a las ${hour(startOf(o))}, para ${work(o).toLowerCase()}${hasNoPlate(o.plate) ? "" : ` del vehículo ${o.plate}`}. Estamos en el Polígono Torrehierro, C/ Marconi 393B (Talavera). Si no puede venir, avísenos por aquí. ¡Gracias!`;
-  }
+  const manana = useMemo(() => orders.filter((o) => stepOf(o.stage) === "citado" && localYmd(startOf(o)) === tomorrow), [orders, tomorrow]);
 
   function say(m: string) {
     setToast(m);
@@ -419,12 +396,12 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           <div className="mt-5">{kpis}</div>
           {avisosText && <AlertBar onClick={() => setShowAvisos((v) => !v)}>{avisosText}</AlertBar>}
           {isOffice && manana.length > 0 && (
-            <button type="button" onClick={() => setRemindOpen(true)} className="mt-3 flex w-full items-center gap-3 rounded-xl border border-slate-300 px-4 py-3 text-left text-[17px] font-semibold text-[#0f2a44]">
+            <Link href="/avisos/manana" className="mt-3 flex w-full items-center gap-3 rounded-xl border border-slate-300 px-4 py-3 text-left text-[17px] font-semibold text-[#0f2a44]">
               <I name="whatsapp" className="h-6 w-6 shrink-0 text-green-700" />
               <span className="flex-1">Recordar citas de mañana</span>
-              <span className="text-[15px] font-normal text-slate-500">{manana.length - manana.filter((o) => sent.includes(o.id)).length} por avisar</span>
+              <span className="text-[15px] font-normal text-slate-500">{plural(manana.length, "cita", "citas")}</span>
               <I name="chevron" className="h-5 w-5 text-slate-400" />
-            </button>
+            </Link>
           )}
           {avisos}
 
@@ -536,23 +513,6 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
             </div>
           );
         })()}
-      </Sheet>
-
-      <Sheet open={remindOpen} title="Recordar citas de mañana" onClose={() => setRemindOpen(false)}>
-        <p className="mb-2 text-[16px] text-slate-600">Toca «Enviar» y se abre WhatsApp con el mensaje ya escrito. Solo tienes que darle a enviar.</p>
-        {manana.map((o) => {
-          const link = waLink(o.clientPhone, reminderText(o));
-          const done = sent.includes(o.id);
-          return (
-            <Row key={o.id} lead={hour(startOf(o))} title={carName(o)} sub={carSub(o)}
-              right={link ? (
-                <a href={link} target="_blank" rel="noreferrer" onClick={() => markSent(o.id)}
-                  className={`shrink-0 rounded-lg px-4 py-2 text-[16px] font-bold ${done ? "border border-slate-300 text-slate-500" : "bg-green-600 text-white"}`}>
-                  {done ? "Enviado ✓" : "Enviar"}
-                </a>
-              ) : <span className="shrink-0 text-[14px] text-slate-500">Sin teléfono</span>} />
-          );
-        })}
       </Sheet>
 
       <Toast message={toast} />

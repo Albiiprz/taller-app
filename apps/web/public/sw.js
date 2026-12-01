@@ -67,6 +67,10 @@ self.addEventListener("push", (event) => {
       icon: "/icon-192.png",
       badge: "/icon-192.png",
       data: { url: data.url ?? "/avisos" },
+      ...(data.tag ? { tag: data.tag } : {}),
+    }).then(() => {
+      // Avisa a la app abierta para que la campana sume el aviso nuevo.
+      return clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => ws.forEach((w) => w.postMessage({ type: "aviso-nuevo" })));
     }),
   );
 });

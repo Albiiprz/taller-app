@@ -17,6 +17,7 @@ import { ExportModule } from './export/export.module';
 import { OrdenModule } from './orden/orden.module';
 import { DatosModule } from './datos/datos.module';
 import { ChatModule } from './chat/chat.module';
+import { AvisosModule } from './avisos/avisos.module';
 
 const featureModules =
   process.env.NODE_ENV === 'test'
@@ -37,6 +38,7 @@ const featureModules =
         OrdenModule,
         DatosModule,
         ChatModule,
+        AvisosModule,
       ];
 
 @Module({

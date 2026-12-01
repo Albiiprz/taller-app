@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { hashPin } from '../auth/pin';
+import { AvisosService, cuando, OFICINA_AVISOS } from '../avisos/avisos.service';
 import { GoogleCalendarEvent, GoogleCalendarService } from './google-calendar.service';
 import {
   findOrCreateClient,
@@ -87,6 +88,7 @@ export class SchedulingService {
   constructor(
     private readonly db: DatabaseService,
     private readonly googleCalendar: GoogleCalendarService,
+    private readonly avisos: AvisosService,
   ) {}
 
   async createScheduleRule(technicianId: string, input: {
@@ -360,21 +362,31 @@ export class SchedulingService {
       [appointment.id, workOrderId],
     );
 
-    const runAt = new Date(startAt.getTime() - 24 * 60 * 60 * 1000);
-    await this.db.query(
-      `INSERT INTO notification_jobs (appointment_id, type, channel, status, run_at, payload_json)
-       VALUES ($1, 'APPOINTMENT_REMINDER_24H', 'WHATSAPP_PREFILL', 'PENDING', $2, $3::jsonb)`,
-      [
-        appointment.id,
-        runAt.toISOString(),
-        JSON.stringify({
-          appointmentId: appointment.id,
-          clientName: input.client.name,
-          phone: input.client.phone,
-          startAt: startAt.toISOString(),
-        }),
-      ],
-    );
+    // Sin proveedor de WhatsApp el recordatorio lo manda la oficina desde «Citas de mañana».
+    if (this.whatsappProvider()) {
+      const runAt = new Date(startAt.getTime() - 24 * 60 * 60 * 1000);
+      await this.db.query(
+        `INSERT INTO notification_jobs (appointment_id, type, channel, status, run_at, payload_json)
+         VALUES ($1, 'APPOINTMENT_REMINDER_24H', 'WHATSAPP_PREFILL', 'PENDING', $2, $3::jsonb)`,
+        [
+          appointment.id,
+          runAt.toISOString(),
+          JSON.stringify({
+            appointmentId: appointment.id,
+            clientName: input.client.name,
+            phone: input.client.phone,
+            startAt: startAt.toISOString(),
+          }),
+        ],
+      );
+    }
+    void this.avisarCita('nueva', techId, {
+      startAt,
+      workType: input.workType,
+      plate,
+      workOrderId,
+      actorName: input.actorName,
+    });
 
     await this.pushAudit('APPOINTMENT', String(appointment.id), 'CREATE', input.actorRole ?? null, input.actorName ?? null, {});
     await this.pushAudit('TIME_BLOCK', String(timeBlock.rows[0].id), 'CREATE', input.actorRole ?? null, input.actorName ?? null, {});
@@ -463,6 +475,7 @@ export class SchedulingService {
 
     const genericTech = await this.getGenericTechnician();
     await this.ensureTechnicianProfile(genericTech.id);
+    const sinDatos: Array<{ title: string; startAt: Date; workOrderId: number }> = [];
 
     const events = await this.googleCalendar.listEvents({
       timeMinIso: since.toISOString(),
@@ -571,58 +584,9 @@ export class SchedulingService {
       ]);
 
       const workOrderId = workOrder.rows[0].id;
-      const titleBase = fromTitle ? `${fromTitle.title} (${fromTitle.client})` : eventTitle;
-      const bodyBase = plate
-        ? `${titleBase} · ${plate}`
-        : titleBase;
-      const now = new Date();
-      const reminderBefore = new Date(startAt.getTime() - 5 * 60 * 1000);
-      const reminderAfter = new Date(startAt.getTime() + 5 * 60 * 1000);
-
-      await this.db.query(
-        `INSERT INTO notification_jobs (appointment_id, type, channel, status, run_at, payload_json)
-         VALUES ($1, 'GCAL_APPOINTMENT_CREATED', 'WEB_PUSH', 'PENDING', $2, $3::jsonb)`,
-        [
-          appointment.id,
-          now.toISOString(),
-          JSON.stringify({
-            title: 'Nueva cita en calendario',
-            body: bodyBase,
-            url: `/ordenes/${workOrderId}`,
-          }),
-        ],
-      );
-
-      if (reminderBefore > now) {
-        await this.db.query(
-          `INSERT INTO notification_jobs (appointment_id, type, channel, status, run_at, payload_json)
-           VALUES ($1, 'GCAL_APPOINTMENT_REMINDER_MINUS_5', 'WEB_PUSH', 'PENDING', $2, $3::jsonb)`,
-          [
-            appointment.id,
-            reminderBefore.toISOString(),
-            JSON.stringify({
-              title: 'Cita en 5 minutos',
-              body: bodyBase,
-              url: `/ordenes/${workOrderId}`,
-            }),
-          ],
-        );
-      }
-
-      if (reminderAfter > now) {
-        await this.db.query(
-          `INSERT INTO notification_jobs (appointment_id, type, channel, status, run_at, payload_json)
-           VALUES ($1, 'GCAL_APPOINTMENT_REMINDER_PLUS_5', 'WEB_PUSH', 'PENDING', $2, $3::jsonb)`,
-          [
-            appointment.id,
-            reminderAfter.toISOString(),
-            JSON.stringify({
-              title: 'Abre la orden de trabajo',
-              body: `Han pasado 5 minutos de la cita: ${bodyBase}`,
-              url: `/ordenes/${workOrderId}`,
-            }),
-          ],
-        );
+      // Llega sin matrícula o sin cliente: la oficina tiene que completarla.
+      if (startAt > new Date() && (!plate || !fromTitle)) {
+        sinDatos.push({ title: fromTitle ? `${fromTitle.title} (${fromTitle.client})` : eventTitle, startAt, workOrderId });
       }
 
       await this.pushAudit(
@@ -634,6 +598,17 @@ export class SchedulingService {
         { eventId: event.id },
       );
       imported += 1;
+    }
+
+    if (!dryRun && sinDatos.length) {
+      const first = sinDatos[0];
+      void this.avisos.notify({
+        tipo: 'GOOGLE_SIN_DATOS',
+        roles: OFICINA_AVISOS,
+        title: sinDatos.length === 1 ? 'Cita de Google sin datos' : `${sinDatos.length} citas de Google sin datos`,
+        body: `${sinDatos.slice(0, 3).map((x) => `${x.title} (${cuando(x.startAt)})`).join(' · ')}${sinDatos.length > 3 ? ' · …' : ''}. Falta matrícula o cliente: complétala.`,
+        url: sinDatos.length === 1 ? `/ordenes/${first.workOrderId}` : '/calendario',
+      });
     }
 
     return {
@@ -861,6 +836,7 @@ export class SchedulingService {
       }
 
       const runAt = new Date(nextStart.getTime() - 24 * 60 * 60 * 1000);
+      if (this.whatsappProvider()) {
       const payload = JSON.stringify({
         appointmentId: apptId,
         clientName: input.client?.name ?? currentDetail.client_name ?? 'Cliente',
@@ -889,11 +865,29 @@ export class SchedulingService {
           [apptId, runAt.toISOString(), payload],
         );
       }
+      }
     }
 
     const after = await this.findAppointmentDetail(apptId);
     if (!after) throw new NotFoundException('Cita no encontrada tras edición');
     await this.pushAudit('APPOINTMENT', String(apptId), 'UPDATE', input.actorRole ?? null, input.actorName ?? null, {});
+    if (after.status === 'ACTIVE' && after.start_at) {
+      const info = {
+        startAt: new Date(after.start_at),
+        workType: after.work_type,
+        plate: after.vehicle_plate,
+        workOrderId: after.work_order_id,
+        actorName: input.actorName,
+      };
+      const prevTech = currentDetail.status === 'ACTIVE' ? currentDetail.technician_id : null;
+      const prevStart = currentDetail.start_at ? new Date(currentDetail.start_at).getTime() : null;
+      if (String(prevTech ?? '') !== String(after.technician_id ?? '')) {
+        if (prevTech) void this.avisarCita('quitada', prevTech, { ...info, startAt: new Date(currentDetail.start_at ?? after.start_at) });
+        if (after.technician_id) void this.avisarCita('nueva', after.technician_id, info);
+      } else if (after.technician_id && prevStart !== new Date(after.start_at).getTime()) {
+        void this.avisarCita('cambiada', after.technician_id, { ...info, antes: currentDetail.start_at ? new Date(currentDetail.start_at) : null });
+      }
+    }
     const googleCalendar = await this.syncGoogleCalendarForAppointment(apptId, input.actorRole ?? null, input.actorName ?? null);
 
     let whatsappUrl: string | null = null;
@@ -958,6 +952,18 @@ export class SchedulingService {
     );
     await this.db.query(`UPDATE appointments SET google_event_id = NULL WHERE id = $1`, [apptId]);
 
+    if (current.status === 'ACTIVE' && current.technician_id && current.start_at) {
+      const wo = current.work_order_id
+        ? await this.db.query<{ plate: string | null; title: string | null }>('SELECT plate, title FROM work_orders WHERE id = $1', [current.work_order_id])
+        : null;
+      void this.avisarCita('cancelada', current.technician_id, {
+        startAt: new Date(current.start_at),
+        workType: current.work_type ?? wo?.rows[0]?.title ?? null,
+        plate: wo?.rows[0]?.plate ?? null,
+        workOrderId: null,
+        actorName: input.actorName,
+      });
+    }
     await this.pushAudit('APPOINTMENT', String(apptId), 'CANCEL', input.actorRole ?? null, input.actorName ?? null, {
       reason: input.reason ?? null,
     });
@@ -1877,6 +1883,36 @@ export class SchedulingService {
       guess = new Date(guess.getTime() - deltaMs);
     }
     return guess;
+  }
+
+  private whatsappProvider() {
+    return Boolean((process.env.WHATSAPP_PROVIDER_URL ?? '').trim());
+  }
+
+  /** Aviso al técnico de una cita suya. Solo citas que aún no han pasado. */
+  private async avisarCita(
+    que: 'nueva' | 'cambiada' | 'quitada' | 'cancelada',
+    techId: number | string,
+    c: { startAt: Date; workType?: string | null; plate?: string | null; workOrderId?: number | string | null; actorName?: string | null; antes?: Date | null },
+  ) {
+    if (c.startAt.getTime() < Date.now() - 30 * 60_000) return;
+    const tech = Number(techId);
+    if (await this.isSharedTechnician(tech)) return;
+    const plate = c.plate && !/^(GCAL-|SIN[ -]*MATR)/i.test(c.plate) ? ` · ${c.plate}` : '';
+    const what = `${c.workType?.trim() || 'Cita'}${plate}`;
+    const titles = { nueva: 'Nueva cita para ti', cambiada: 'Te han cambiado una cita', quitada: 'Ya no llevas esta cita', cancelada: 'Cita cancelada' };
+    const body =
+      que === 'cambiada'
+        ? `${what}: ahora ${cuando(c.startAt)}${c.antes ? ` (antes ${cuando(c.antes)})` : ''}.`
+        : `${what} · ${cuando(c.startAt)}.`;
+    await this.avisos.notify({
+      tipo: 'CITA_TUYA',
+      userIds: [tech],
+      exceptName: c.actorName,
+      title: titles[que],
+      body,
+      url: c.workOrderId && (que === 'nueva' || que === 'cambiada') ? `/ordenes/${c.workOrderId}` : '/calendario',
+    });
   }
 
   private formatHumanDate(date: Date) {
