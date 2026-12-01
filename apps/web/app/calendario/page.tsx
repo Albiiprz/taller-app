@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertBar, Button, Empty, Field, I, inputCls, PageHeader, SectionHeader, Segmented, Sheet, Shell, Toast } from "../components/ds";
 import { useSession } from "../components/useSession";
-import { timeBlockFormLabel } from "../core/labels";
+import { ABSENCE_KINDS, timeBlockFormLabel, timeBlockLabel, type AbsenceKind, type TimeBlockKind } from "../core/labels";
 import { useUndoAction } from "../components/useUndoAction";
 import VoiceAppointment from "../components/VoiceAppointment";
 import { EventPanel, HoverInfo, MiniMonth, PeopleFilter, RangeSummary } from "./desktop";
@@ -28,7 +28,7 @@ import {
 
 type CalendarPane = "summary" | "blocks" | "schedule";
 type SummaryView = "day" | "week" | "month";
-type BlockType = "APPOINTMENT" | "VACATION" | "INTERNAL";
+type BlockType = TimeBlockKind;
 
 type EmployeeColor = { soft: string; solid: string; text: string };
 type UiSummaryEvent = CalendarSummaryItem["blocks"][number] & {
@@ -183,13 +183,14 @@ function getEmployeeColor(index: number) {
 }
 
 function getBlockTypeLabel(type: BlockType) {
-  if (type === "APPOINTMENT") return "Cita";
-  if (type === "VACATION") return "Vacaciones";
-  return "Bloqueo";
+  return type === "INTERNAL" ? "Bloqueo" : timeBlockLabel(type);
 }
 
 function getBlockTypeBadgeClass(type: BlockType) {
   if (type === "VACATION") return "bg-red-50 text-red-700";
+  if (type === "MEDICAL") return "bg-sky-50 text-sky-700";
+  if (type === "SICK_LEAVE") return "bg-rose-50 text-rose-700";
+  if (type === "TRAINING") return "bg-indigo-50 text-indigo-700";
   if (type === "INTERNAL") return "bg-amber-50 text-amber-700";
   return "bg-slate-100 text-[#0f2a44]";
 }
@@ -206,6 +207,9 @@ function getBlockSurfaceStyle(
     color: "#0f2a44",
   };
   if (type === "VACATION") return { ...base, backgroundColor: "#fef2f2" };
+  if (type === "MEDICAL") return { ...base, backgroundColor: "#f0f9ff" };
+  if (type === "SICK_LEAVE") return { ...base, backgroundColor: "#fff1f2" };
+  if (type === "TRAINING") return { ...base, backgroundColor: "#eef2ff" };
   if (type === "INTERNAL") {
     return {
       ...base,
@@ -294,7 +298,7 @@ export default function CalendarioPage() {
   useEffect(() => { setHover(null); }, [summaryView, selectedDay, selectedMonth, hiddenPeople, pane]);
 
   const [blockTech, setBlockTech] = useState("");
-  const [blockType, setBlockType] = useState<"VACATION" | "INTERNAL">("VACATION");
+  const [blockType, setBlockType] = useState<AbsenceKind>("VACATION");
   const [blockStart, setBlockStart] = useState("");
   const [blockEnd, setBlockEnd] = useState("");
   const [blockNote, setBlockNote] = useState("");
@@ -594,7 +598,7 @@ export default function CalendarioPage() {
     return {
       appointments: blocks.filter((b) => b.type === "APPOINTMENT").length,
       vacations: blocks.filter((b) => b.type === "VACATION").length,
-      internal: blocks.filter((b) => b.type === "INTERNAL").length,
+      internal: blocks.filter((b) => b.type !== "APPOINTMENT" && b.type !== "VACATION").length,
     };
   }, [items]);
 
@@ -638,12 +642,13 @@ export default function CalendarioPage() {
   const rangeSummary = useMemo(() => {
     const blocks = items.flatMap((t) => t.blocks).filter((b) => b.isActive);
     const internal = blocks.filter((b) => b.type === "INTERNAL");
-    const curso = internal.filter((b) => /curso|formaci/i.test(b.note || "")).length;
+    const cursoAntiguo = internal.filter((b) => /curso|formaci/i.test(b.note || "")).length;
     return [
       { icon: "calendar" as const, value: blocks.filter((b) => b.type === "APPOINTMENT").length, label: "citas" },
       { icon: "umbrella" as const, value: blocks.filter((b) => b.type === "VACATION").length, label: "vacaciones" },
-      { icon: "cap" as const, value: curso, label: "formación / curso" },
-      { icon: "layers" as const, value: internal.length - curso, label: "bloqueos" },
+      { icon: "medical" as const, value: blocks.filter((b) => b.type === "MEDICAL" || b.type === "SICK_LEAVE").length, label: "médico / baja" },
+      { icon: "cap" as const, value: blocks.filter((b) => b.type === "TRAINING").length + cursoAntiguo, label: "formación / curso" },
+      { icon: "layers" as const, value: internal.length - cursoAntiguo, label: "bloqueos" },
     ];
   }, [items]);
 
@@ -857,7 +862,7 @@ export default function CalendarioPage() {
       techName: string;
       technicianId: string;
       note?: string;
-      type: "VACATION" | "INTERNAL";
+      type: AbsenceKind;
       timeLabel: string;
       color: ReturnType<typeof getEmployeeColor>;
     }>>();
@@ -867,7 +872,7 @@ export default function CalendarioPage() {
       tech.blocks
         .filter((block) => block.isActive && block.type !== "APPOINTMENT")
         .forEach((block) => {
-          const monthBlock = block as typeof block & { type: "VACATION" | "INTERNAL" };
+          const monthBlock = block as typeof block & { type: AbsenceKind };
           const start = new Date(monthBlock.startAt);
           const end = new Date(monthBlock.endAt);
           const cursor = new Date(start);
@@ -1345,9 +1350,8 @@ export default function CalendarioPage() {
               </select>
             </Field>
             <Field label="Tipo">
-              <select className={inputCls} value={blockType} onChange={(e) => setBlockType(e.target.value as "VACATION" | "INTERNAL")}>
-                <option value="VACATION">{timeBlockFormLabel("VACATION")}</option>
-                <option value="INTERNAL">{timeBlockFormLabel("INTERNAL")}</option>
+              <select className={inputCls} value={blockType} onChange={(e) => setBlockType(e.target.value as AbsenceKind)}>
+                {ABSENCE_KINDS.map((k) => <option key={k} value={k}>{timeBlockFormLabel(k)}</option>)}
               </select>
             </Field>
             <Field label="Desde">

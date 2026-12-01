@@ -12,7 +12,9 @@ import {
   isPlaceholderPlate,
 } from '../datos/datos.helpers';
 
-type TimeBlockType = 'APPOINTMENT' | 'VACATION' | 'INTERNAL';
+// Ausencias: vacaciones, bloqueo, médico, baja médica y formación. Todas quitan horas libres.
+const ABSENCE_TYPES = ['VACATION', 'INTERNAL', 'MEDICAL', 'SICK_LEAVE', 'TRAINING'] as const;
+type TimeBlockType = 'APPOINTMENT' | (typeof ABSENCE_TYPES)[number];
 type DayStatus = 'GREEN' | 'YELLOW' | 'RED';
 type WeekPattern = 'ALL' | 'A' | 'B';
 
@@ -198,8 +200,8 @@ export class SchedulingService {
   }) {
     const techId = this.parseId(technicianId, 'technicianId');
     await this.assertUserExists(techId);
-    if (input.type !== 'VACATION' && input.type !== 'INTERNAL') {
-      throw new BadRequestException('Solo se permite VACATION o INTERNAL en este endpoint');
+    if (!(ABSENCE_TYPES as readonly string[]).includes(input.type)) {
+      throw new BadRequestException(`Tipo no válido. Usa: ${ABSENCE_TYPES.join(', ')}`);
     }
     const startAt = this.parseIsoDate(input.startAt, 'startAt');
     const endAt = this.parseIsoDate(input.endAt, 'endAt');

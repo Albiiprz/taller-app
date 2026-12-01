@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { I, type IconName } from "../components/ds";
+import { timeBlockLabel, type TimeBlockKind } from "../core/labels";
 
 const WEEKDAYS = ["L", "M", "X", "J", "V", "S", "D"];
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -109,7 +110,7 @@ export function RangeSummary({ title, rows }: { title: string; rows: Array<{ ico
 
 export type PanelEvent = {
   id: string;
-  type: "APPOINTMENT" | "VACATION" | "INTERNAL";
+  type: TimeBlockKind;
   sourceId: string | null;
   startAt: string;
   endAt: string;
@@ -152,7 +153,7 @@ export function EventPanel({ event, onClose, onDelete, onRemoveBlock }: {
   return (
     <div className="flex h-full flex-col">
       <div className="mb-3 flex items-center justify-between">
-        <p className="text-[19px] font-extrabold text-[#0f2a44]">{isAppt ? "Ficha de cita" : event.type === "VACATION" ? "Vacaciones" : "Bloqueo"}</p>
+        <p className="text-[19px] font-extrabold text-[#0f2a44]">{isAppt ? "Ficha de cita" : event.type === "INTERNAL" ? "Bloqueo" : timeBlockLabel(event.type)}</p>
         <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#0f2a44]"><I name="close" className="h-6 w-6" /></button>
       </div>
       <div className="rounded-xl bg-slate-50 p-4" style={{ borderLeft: `5px solid ${event.color.solid}` }}>

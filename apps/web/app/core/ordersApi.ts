@@ -810,7 +810,7 @@ export type CalendarSummaryItem = {
   blocks: Array<{
     id: string;
     technicianId: string;
-    type: "APPOINTMENT" | "VACATION" | "INTERNAL";
+    type: "APPOINTMENT" | "VACATION" | "INTERNAL" | "MEDICAL" | "SICK_LEAVE" | "TRAINING";
     startAt: string;
     endAt: string;
     sourceId: string | null;
@@ -1012,7 +1012,7 @@ export async function getCalendarSummary(input: { from: string; to: string }): P
 
 export async function createTechnicianTimeBlock(input: {
   technicianId: string;
-  type: "VACATION" | "INTERNAL";
+  type: "VACATION" | "INTERNAL" | "MEDICAL" | "SICK_LEAVE" | "TRAINING";
   startAt: string;
   endAt: string;
   note?: string;
