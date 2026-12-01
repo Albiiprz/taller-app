@@ -108,14 +108,15 @@ function navFor(roles: string[]): { mobile: NavItem[]; desktop: NavItem[] } {
   const perfil: NavItem = { href: "/perfil", label: "Perfil", icon: "user" };
   const clientes: NavItem = { href: "/clientes", label: "Clientes", icon: "user" };
   const exportar: NavItem = { href: "/exportar", label: "Exportar", icon: "download" };
+  const fichaje: NavItem = { href: "/fichaje", label: "Fichaje", icon: "clock" };
   const usuarios: NavItem = { href: "/ajustes/usuarios", label: "Usuarios", icon: "settings" };
   if (!isOffice) {
-    const m = isWorkshop ? [mis, inventario, perfil] : [inventario, perfil];
+    const m = isWorkshop ? [mis, fichaje, inventario, perfil] : [fichaje, inventario, perfil];
     return { mobile: m, desktop: m.filter((x) => x !== perfil) };
   }
   return {
-    mobile: [hoy, calendario, inventario, perfil],
-    desktop: [hoy, calendario, ...(isWorkshop ? [mis] : []), historial, inventario, clientes, ...(canExport ? [exportar] : []), ...(isAdmin ? [usuarios] : [])],
+    mobile: [hoy, calendario, fichaje, inventario, perfil],
+    desktop: [hoy, calendario, ...(isWorkshop ? [mis] : []), historial, inventario, clientes, ...(canExport ? [exportar] : []), fichaje, ...(isAdmin ? [usuarios] : [])],
   };
 }
 

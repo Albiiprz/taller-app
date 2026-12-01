@@ -2,12 +2,16 @@
 
 import Link from "next/link";
 import { Empty, I, PageHeader, Shell } from "../components/ds";
-import { AvisoUbicacionBloqueada, BotonFichar, hora, rangoHorario, SalidaProvisional, textoHorario, useJornada } from "../components/Fichaje";
+import { AvisoUbicacionBloqueada, BotonFichar, hora, QuienEsta, rangoHorario, SalidaProvisional, textoHorario, useJornada } from "../components/Fichaje";
+import { useSession } from "../components/useSession";
 
 /** Mi jornada: fichar entrada, pausa y salida en grande (queda en Tolday con la ubicación). */
 export default function MiJornadaPage() {
   const j = useJornada(false);
   const { me, fase, busy } = j;
+  const { hasRole } = useSession();
+  const oficina = hasRole("Administración") || hasRole("Oficina");
+  const admin = hasRole("Administración");
 
   const tarjeta = {
     sin: "bg-slate-100",
@@ -18,8 +22,8 @@ export default function MiJornadaPage() {
   }[fase];
 
   return (
-    <Shell back="/">
-      <PageHeader title="Mi jornada" />
+    <Shell>
+      <PageHeader title="Fichaje" subtitle="Mi jornada" />
       {!me && !j.error && <Empty>Cargando…</Empty>}
       {j.error && !me && <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{j.error}</p>}
       {me && !me.activo && <Empty>El fichaje no está activado.</Empty>}
@@ -117,6 +121,21 @@ export default function MiJornadaPage() {
               {me.zonaRadio ? ` Solo se puede fichar en el taller (a menos de ${me.zonaRadio} m).` : ""}
             </p>
           </div>
+        </div>
+      )}
+      {oficina && (
+        <div className="mx-auto mt-10 max-w-md border-t border-slate-200 pt-2">
+          <QuienEsta />
+          {admin && [
+            { href: "/fichaje/correcciones", icon: "clipboard" as const, texto: "Correcciones pendientes" },
+            { href: "/ajustes/fichaje", icon: "settings" as const, texto: "Dónde se puede fichar" },
+          ].map((l) => (
+            <Link key={l.href} href={l.href} className="mt-3 flex items-center gap-3 rounded-2xl border border-slate-300 px-5 py-4 text-[17px] font-semibold text-[#0f2a44] transition hover:bg-slate-50">
+              <I name={l.icon} className="h-6 w-6 shrink-0" strokeWidth={1.9} />
+              <span className="flex-1">{l.texto}</span>
+              <I name="chevron" className="h-5 w-5" strokeWidth={2.2} />
+            </Link>
+          ))}
         </div>
       )}
       {j.dialogos}
