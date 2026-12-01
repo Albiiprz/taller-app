@@ -563,13 +563,15 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     const { states } = await this.tolday<{ states: ToldayState[] }>(
       `/status?employeeIds=${users.rows.map((u) => u.tolday_employee_id).join(',')}`,
     );
+    const ausencias = await Promise.all(users.rows.map((u) => this.ausenciaHoy(u.id).catch(() => null)));
     return {
       activo: true,
-      personas: users.rows.map((u) => ({
+      personas: users.rows.map((u, i) => ({
         id: String(u.id),
         nombre: u.name,
         foto: u.foto ?? null,
         ...this.view(states.find((s) => s.employeeId === u.tolday_employee_id)),
+        ausencia: ausencias[i] ?? null,
       })),
     };
   }
@@ -848,6 +850,57 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     return { ok: true };
   }
 
+  /**
+   * Oficina anota un fichaje de otra persona (se olvidó, no tenía móvil…). Queda en Tolday
+   * como una corrección hecha y aprobada por quien la anota, con su nombre y el motivo:
+   * el registro original nunca se borra. Nadie puede anotarse fichajes a sí mismo.
+   */
+  async anadirFichaje(
+    adminId: number,
+    userId: number,
+    input: { tipo?: string; fecha?: string; hora?: string; observaciones?: string },
+  ) {
+    if (adminId === userId) throw new BadRequestException('Tus propios fichajes los corriges desde «Mis registros».');
+    const tipo = String(input.tipo ?? '');
+    const fecha = String(input.fecha ?? '');
+    const hora = String(input.hora ?? '');
+    if (!(tipo in ACCIONES)) throw new BadRequestException('Elige el tipo de fichaje.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > madridAhora().ymd) throw new BadRequestException('Elige un día que ya haya pasado o el de hoy.');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) throw new BadRequestException('Pon una hora válida (por ejemplo 08:00).');
+    const persona = (await this.db.query<{ name: string }>('SELECT name FROM users WHERE id = $1 AND is_active = TRUE', [userId])).rows[0]?.name;
+    if (!persona) throw new BadRequestException('Esa persona no existe.');
+    const employeeId = await this.employeeIdOf(userId);
+    if (!employeeId) throw new BadRequestException(`${persona} no está enlazado con Tolday.`);
+    const admin = (await this.db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [adminId])).rows[0]?.name ?? 'Oficina';
+    const obs = String(input.observaciones ?? '').trim().slice(0, 200);
+    const { id } = await this.tolday<{ id: string }>('/corrections', {
+      method: 'POST',
+      body: JSON.stringify({
+        employeeId,
+        sessionDate: fecha,
+        changes: [{ eventType: ACCIONES[tipo as Accion], proposedTime: hora }],
+        reason: `Anotado por ${admin} desde la app del taller${obs ? `: ${obs}` : '.'}`,
+      }),
+    });
+    await this.tolday('/corrections', {
+      method: 'POST',
+      body: JSON.stringify({ id, decision: 'approved', reviewerName: admin, comment: obs || undefined }),
+    });
+    await this.db.query(
+      `INSERT INTO audit_logs (entity_type, entity_id, action, actor_role, actor_name, payload_json) VALUES ('FICHAJE', $1, 'FICHAJE_ANOTADO', 'Oficina', $2, $3)`,
+      [String(userId), admin, JSON.stringify({ persona, tipo, fecha, hora, observaciones: obs, correccion: id })],
+    );
+    const [yy, mm, dd] = fecha.split('-');
+    void this.avisos.notify({
+      tipo: 'CORRECCION_RESPUESTA',
+      userIds: [userId],
+      title: `${admin} ha anotado un fichaje tuyo`,
+      body: `${TEXTO_ACCION[tipo as Accion]} el ${dd}/${mm}/${yy} a las ${hora}${obs ? `. ${obs}` : '.'}`,
+      url: '/fichaje/horas',
+    });
+    return { ok: true };
+  }
+
   async correcciones(estado?: string) {
     if (!this.configured) return { activo: false, correcciones: [] };
     const q = estado === 'todas' ? '' : '?status=pending';
@@ -866,6 +919,9 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     const admin = (await this.db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [adminId])).rows[0]?.name ?? 'Administración';
     const { corrections } = await this.tolday<{ corrections: Array<Record<string, unknown>> }>('/corrections?status=pending');
     const c = corrections.find((x) => x.id === id);
+    const propio = (await this.db.query<{ tolday_employee_id: string | null }>('SELECT tolday_employee_id FROM users WHERE id = $1', [adminId])).rows[0]?.tolday_employee_id;
+    if (propio && c?.employeeId === propio)
+      throw new BadRequestException('No puedes revisar tu propia corrección. Que la revise otra persona de oficina.');
     await this.tolday('/corrections', {
       method: 'POST',
       body: JSON.stringify({

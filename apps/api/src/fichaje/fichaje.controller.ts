@@ -48,6 +48,13 @@ export class FichajeController {
     return ok(await this.fichaje.guardarZona(body?.quitar ? null : body));
   }
 
+  /** Oficina anota un fichaje de otra persona: { tipo, fecha, hora, observaciones }. */
+  @Post('equipo/:userId/fichaje')
+  @Roles('ADMIN', 'OFICINA')
+  async anadir(@Req() req: { user?: { sub?: string } }, @Param('userId') userId: string, @Body() body: { tipo?: string; fecha?: string; hora?: string; observaciones?: string }) {
+    return ok(await this.fichaje.anadirFichaje(userIdOf(req), Number(userId), body ?? {}));
+  }
+
   /** Quién está dentro ahora (oficina). */
   @Get('equipo')
   @Roles('ADMIN', 'OFICINA')
@@ -67,16 +74,16 @@ export class FichajeController {
     return ok(await this.fichaje.pedirCorreccion(userIdOf(req), body ?? {}));
   }
 
-  /** Correcciones pendientes (o ?estado=todas) para Administración. */
+  /** Correcciones pendientes (o ?estado=todas) para oficina y Administración. */
   @Get('correcciones')
-  @Roles('ADMIN')
+  @Roles('ADMIN', 'OFICINA')
   async correcciones(@Query('estado') estado?: string) {
     return ok(await this.fichaje.correcciones(estado));
   }
 
   /** Aprobar o rechazar: { decision: "aprobar" | "rechazar", comentario? }. */
   @Post('correcciones/:id')
-  @Roles('ADMIN')
+  @Roles('ADMIN', 'OFICINA')
   async decidir(@Req() req: { user?: { sub?: string } }, @Param('id') id: string, @Body() body: { decision?: string; comentario?: string }) {
     return ok(await this.fichaje.decidirCorreccion(userIdOf(req), id, body ?? {}));
   }

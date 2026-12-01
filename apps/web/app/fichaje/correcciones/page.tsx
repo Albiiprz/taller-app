@@ -17,10 +17,10 @@ const ESTADO: Record<Correccion["estado"], { t: string; c: string }> = {
   cancelled: { t: "Anulada", c: "bg-slate-100 text-slate-500" },
 };
 
-/** Correcciones de fichaje que pide el personal (solo Administración). Quedan registradas en Tolday. */
+/** Solicitudes de corrección de fichaje del personal (oficina y Administración). Quedan registradas en Tolday. */
 export default function CorreccionesPage() {
   const { hasRole } = useSession();
-  const isAdmin = hasRole("Administración");
+  const isAdmin = hasRole("Administración") || hasRole("Oficina");
   const [todas, setTodas] = useState(false);
   const [lista, setLista] = useState<Correccion[] | null>(null);
   const [error, setError] = useState("");
@@ -54,16 +54,16 @@ export default function CorreccionesPage() {
 
   if (!isAdmin) {
     return (
-      <Shell back="/administracion">
-        <PageHeader title="Correcciones de fichaje" />
-        <Empty>Solo Administración puede entrar aquí.</Empty>
+      <Shell back="/fichaje">
+        <PageHeader title="Solicitudes de fichaje" />
+        <Empty>Solo oficina y Administración pueden entrar aquí.</Empty>
       </Shell>
     );
   }
 
   return (
-    <Shell back="/administracion">
-      <PageHeader title="Correcciones de fichaje" subtitle="Lo que pide el personal cuando un fichaje está mal" />
+    <Shell back="/fichaje">
+      <PageHeader title="Solicitudes de fichaje" subtitle="Lo que pide el personal cuando un fichaje está mal" />
       <div className="mb-3 flex gap-2">
         <Button kind={todas ? "outline" : "primary"} size="sm" onClick={() => setTodas(false)}>Pendientes</Button>
         <Button kind={todas ? "primary" : "outline"} size="sm" onClick={() => setTodas(true)}>Todas</Button>

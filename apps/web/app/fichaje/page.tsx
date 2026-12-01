@@ -6,7 +6,7 @@ import { Empty, I, PageHeader, Shell } from "../components/ds";
 import { AvisoUbicacionBloqueada, hora, QuienEsta, SalidaProvisional, textoHorario, useJornada } from "../components/Fichaje";
 import { QuienEstaLista } from "../components/QuienEstaLista";
 import { useSession } from "../components/useSession";
-import type { TramoHorario } from "../core/fichajeApi";
+import { getCorrecciones, type TramoHorario } from "../core/fichajeApi";
 
 /** «08:00 – 16:00» (o «08:00 – 13:00 · 15:00 – 18:00» en jornada partida). */
 const horarioTexto = (h: TramoHorario[]) => h.map((t) => `${t.inicio.slice(0, 5)} – ${t.fin.slice(0, 5)}`).join(" · ");
@@ -73,19 +73,36 @@ export default function FichajePage() {
     fin: "bg-sky-50",
   }[fase];
 
-  // Botones de oficina (encima de «Quién está»).
-  const accesos = admin && (
-    <div className="space-y-3">
-      {[
-        { href: "/fichaje/correcciones", icon: "clipboard" as const, texto: "Correcciones pendientes" },
-        { href: "/ajustes/fichaje", icon: "settings" as const, texto: "Dónde se puede fichar" },
-      ].map((l) => (
-        <Link key={l.href} href={l.href} className="flex items-center gap-3 rounded-2xl border border-slate-300 bg-white px-5 py-4 text-[17px] font-semibold text-[#0f2a44] transition hover:bg-slate-50">
-          <I name={l.icon} className="h-6 w-6 shrink-0" strokeWidth={1.9} />
-          <span className="flex-1">{l.texto}</span>
-          <I name="chevron" className="h-5 w-5" strokeWidth={2.2} />
+  // Gestión del equipo (oficina y Administración): solicitudes pendientes y accesos.
+  const [pendientes, setPendientes] = useState(0);
+  useEffect(() => {
+    if (!oficina) return;
+    getCorrecciones(false).then((r) => setPendientes(r.correcciones.length)).catch(() => setPendientes(0));
+  }, [oficina]);
+  const accesos = oficina && (
+    <div>
+      <p className="mb-3 text-[18px] font-bold text-[#0f2a44]">Gestión del equipo</p>
+      {pendientes > 0 && (
+        <Link href="/fichaje/correcciones" className="mb-3 flex items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-[17px] font-bold text-amber-900 transition hover:bg-amber-100">
+          <I name="alert" className="h-6 w-6 shrink-0" strokeWidth={2.2} />
+          <span className="flex-1">{pendientes === 1 ? "1 solicitud pendiente" : `${pendientes} solicitudes pendientes`}</span>
+          <I name="chevron" className="h-5 w-5" strokeWidth={2.4} />
         </Link>
-      ))}
+      )}
+      <div className="grid grid-cols-2 gap-3">
+        {[
+          { href: "/fichaje/equipo", icon: "user" as const, texto: "Equipo", sub: "Quién está", solo: "lg:hidden" },
+          { href: "/fichaje/correcciones", icon: "clipboard" as const, texto: "Solicitudes", sub: "Aprobar o rechazar", solo: "" },
+          { href: "/fichaje/anadir", icon: "plus" as const, texto: "Añadir fichaje", sub: "A otra persona", solo: "" },
+          ...(admin ? [{ href: "/ajustes/fichaje", icon: "settings" as const, texto: "Zona", sub: "Dónde se puede fichar", solo: "" }] : []),
+        ].map((l) => (
+          <Link key={l.href} href={l.href} className={`flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm transition hover:bg-slate-50 ${l.solo}`}>
+            <I name={l.icon} className="h-7 w-7 text-[#0f2a44]" strokeWidth={1.9} />
+            <span className="flex items-center justify-between gap-1 text-[17px] font-bold text-[#0f2a44]">{l.texto}<I name="chevron" className="h-4 w-4 shrink-0" strokeWidth={2.4} /></span>
+            <span className="-mt-1.5 text-[13px] text-slate-500">{l.sub}</span>
+          </Link>
+        ))}
+      </div>
     </div>
   );
 
