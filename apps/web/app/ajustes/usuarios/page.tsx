@@ -283,7 +283,7 @@ export default function UsuariosAdminPage() {
   // Datos que casi no se usan: plegados para que la ficha sea corta.
   const otherFields = (withExtras: boolean) => (
     <details className="rounded-xl border border-slate-200 px-4 py-3">
-      <summary className="cursor-pointer text-[17px] font-extrabold text-[#0f2a44]">Otros datos <span className="text-[15px] font-normal text-slate-500">· teléfono, email{withExtras ? ", foto y más" : ""}</span></summary>
+      <summary className="cursor-pointer text-[17px] font-extrabold text-[#0f2a44]">Otros datos{" "}<span className="text-[15px] font-normal text-slate-500">· teléfono, email{withExtras ? ", foto y más" : ""}</span></summary>
       <div className="mt-4 space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Teléfono">
