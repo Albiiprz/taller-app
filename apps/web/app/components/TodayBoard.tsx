@@ -441,7 +441,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           <div {...dropZone("llegan")}>
           <SectionHeader id="llegan" title={tituloDia} right={plural(llegan.length, "vehículo", "vehículos")} />
           {/* Hoy, mañana, pasado mañana u otro día */}
-          <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:gap-2">
+          <div className="mt-3 flex flex-wrap gap-1.5 sm:gap-2">
             {today && [today, tomorrow, sumarDias(today, 2)].map((d, i) => (
               <button key={d} type="button" onClick={() => setDia(d)}
                 className={`shrink-0 rounded-xl border px-3 py-2 text-[15px] font-bold transition sm:px-4 sm:text-[16px] ${dia === d ? "border-[#0f2a44] bg-[#0f2a44] text-white" : "border-slate-200 bg-slate-50 text-[#0f2a44] hover:bg-slate-100"}`}>
