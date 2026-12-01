@@ -14,6 +14,7 @@ export default function AdministracionPage() {
         <div>
           <LinkRow icon="user" label="Usuarios" href="/ajustes/usuarios" />
           <LinkRow icon="download" label="Exportar datos" href="/exportar" />
+          <LinkRow icon="clock" label="Fichaje · dónde se puede fichar" href="/ajustes/fichaje" />
         </div>
       ) : (
         <Empty>Solo Administración puede entrar aquí.</Empty>

@@ -304,6 +304,36 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** Zona donde se puede fichar: centro (lat/lon) y radio en metros. null = sin límite. */
+  async zona(): Promise<{ lat: number; lon: number; radio: number } | null> {
+    const res = await this.db.query<{ key: string; value: string }>(
+      `SELECT key, value FROM app_settings WHERE key IN ('fichaje_lat', 'fichaje_lon', 'fichaje_radio_m')`,
+    );
+    const v = Object.fromEntries(res.rows.map((r) => [r.key, Number(r.value)]));
+    if (!Number.isFinite(v.fichaje_lat) || !Number.isFinite(v.fichaje_lon)) return null;
+    return { lat: v.fichaje_lat, lon: v.fichaje_lon, radio: Number.isFinite(v.fichaje_radio_m) && v.fichaje_radio_m > 0 ? v.fichaje_radio_m : 200 };
+  }
+
+  async guardarZona(input: { lat?: number; lon?: number; radio?: number } | null) {
+    if (!input) {
+      await this.db.query(`DELETE FROM app_settings WHERE key IN ('fichaje_lat', 'fichaje_lon', 'fichaje_radio_m')`);
+      return { zona: null };
+    }
+    const { lat, lon } = input;
+    const radio = Math.round(Number(input.radio ?? 200));
+    if (typeof lat !== 'number' || typeof lon !== 'number' || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      throw new BadRequestException('Ubicación no válida.');
+    }
+    if (!(radio >= 50 && radio <= 5000)) throw new BadRequestException('El radio debe estar entre 50 y 5000 metros.');
+    for (const [key, value] of [['fichaje_lat', lat], ['fichaje_lon', lon], ['fichaje_radio_m', radio]] as const) {
+      await this.db.query(
+        `INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [key, String(value)],
+      );
+    }
+    return { zona: await this.zona() };
+  }
+
   async mine(userId: number) {
     const vacio = {
       estado: 'out' as LiveState,
@@ -320,7 +350,8 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     const { states } = await this.tolday<{ states: ToldayState[] }>(
       `/status?employeeIds=${employeeId}`,
     );
-    return { activo: true, enlazado: true, ...this.view(states[0]), horario };
+    const z = await this.zona();
+    return { activo: true, enlazado: true, ...this.view(states[0]), horario, zonaRadio: z?.radio ?? null };
   }
 
   async clock(userId: number, accion: Accion, ubicacion: Ubicacion = {}) {
@@ -331,6 +362,25 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException(
         'Tu usuario no está enlazado con Tolday. Avisa a Administración.',
       );
+    // Solo se puede fichar dentro del radio del taller (si Administración lo ha marcado).
+    const z = await this.zona();
+    if (z) {
+      if (typeof ubicacion.lat !== 'number' || typeof ubicacion.lon !== 'number') {
+        throw new BadRequestException('Para fichar hace falta tu ubicación. Activa el permiso de ubicación del navegador e inténtalo otra vez.');
+      }
+      const R = 6371000;
+      const rad = (d: number) => (d * Math.PI) / 180;
+      const dLat = rad(ubicacion.lat - z.lat);
+      const dLon = rad(ubicacion.lon - z.lon);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(z.lat)) * Math.cos(rad(ubicacion.lat)) * Math.sin(dLon / 2) ** 2;
+      const distancia = 2 * R * Math.asin(Math.sqrt(a));
+      // Margen por la precisión del GPS, como mucho 100 m.
+      const margen = Math.min(Math.max(Number(ubicacion.precision) || 0, 0), 100);
+      if (distancia - margen > z.radio) {
+        const texto = distancia >= 1000 ? `${(distancia / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(distancia)} m`;
+        throw new BadRequestException(`Estás a ${texto} del taller. Solo se puede fichar en el taller (a menos de ${z.radio} m).`);
+      }
+    }
     const { state } = await this.tolday<{ state: ToldayState }>('/clock', {
       method: 'POST',
       body: JSON.stringify({

@@ -43,6 +43,11 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
     try {
       // La ubicación se guarda en cada fichaje. Si el móvil no la da, se avisa y se pregunta.
       const ubicacion = await pedirUbicacion();
+      // Con zona del taller marcada, sin ubicación no se puede fichar.
+      if (!ubicacion && me?.zonaRadio) {
+        setError("Para fichar hace falta tu ubicación. Activa el permiso de ubicación del navegador e inténtalo otra vez.");
+        return;
+      }
       if (!ubicacion && !window.confirm("No se ha podido obtener tu ubicación (revisa el permiso de ubicación del navegador). ¿Fichar igualmente sin ubicación?")) return;
       setMe(await fichar(accion, ubicacion));
       setAviso(ubicacion ? "Fichaje guardado con tu ubicación." : "Fichaje guardado sin ubicación.");
@@ -93,7 +98,10 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
       )}
       {aviso && <p className="mt-2 text-[15px] font-semibold text-green-700">{aviso}</p>}
       {error && <p className="mt-2 text-[15px] font-semibold text-red-600">{error}</p>}
-      <p className="mt-2 text-[13px] text-slate-400">Se guarda en Tolday (registro oficial de jornada) con tu ubicación en el momento de fichar.</p>
+      <p className="mt-2 text-[13px] text-slate-400">
+        Se guarda en Tolday (registro oficial de jornada) con tu ubicación en el momento de fichar.
+        {me?.zonaRadio ? ` Solo se puede fichar en el taller (a menos de ${me.zonaRadio} m).` : ""}
+      </p>
 
       <Sheet open={pregunta} title="¿Fichas la entrada?" onClose={() => setPregunta(false)}>
         <p className="text-[18px] text-slate-700">

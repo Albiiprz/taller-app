@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Put, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -26,6 +26,20 @@ export class FichajeController {
   @Post('yo')
   async clock(@Req() req: { user?: { sub?: string } }, @Body() body: { accion?: Accion; lat?: number; lon?: number; precision?: number }) {
     return ok(await this.fichaje.clock(userIdOf(req), body?.accion as Accion, { lat: body?.lat, lon: body?.lon, precision: body?.precision }));
+  }
+
+  /** Zona donde se puede fichar (Administración). */
+  @Get('zona')
+  @Roles('ADMIN')
+  async zona() {
+    return ok({ zona: await this.fichaje.zona() });
+  }
+
+  /** Marcar o quitar la zona: { lat, lon, radio } o { quitar: true }. */
+  @Put('zona')
+  @Roles('ADMIN')
+  async guardarZona(@Body() body: { lat?: number; lon?: number; radio?: number; quitar?: boolean }) {
+    return ok(await this.fichaje.guardarZona(body?.quitar ? null : body));
   }
 
   /** Quién está dentro ahora (oficina). */
