@@ -1,9 +1,7 @@
 import {
   Body,
   Controller,
-  Delete,
   Get,
-  Param,
   Post,
   Query,
   Req,
@@ -75,11 +73,6 @@ export class ChatController {
       String(body?.canal ?? ''),
       Number(body?.hasta ?? 0),
     );
-  }
-
-  @Delete('mensajes/:id')
-  remove(@Req() req: Request, @Param('id') id: string) {
-    return this.chat.remove(me(req), id);
   }
 
   @Post('preferencias')

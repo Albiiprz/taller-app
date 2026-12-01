@@ -43,10 +43,6 @@ export async function markChatRead(canal: string, hasta: string) {
   await apiFetch("/chat/leido", { method: "POST", body: JSON.stringify({ canal, hasta: Number(hasta) }) });
 }
 
-export async function deleteChatMessage(id: string) {
-  await apiFetch(`/chat/mensajes/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
 export async function setChatPrefs(avisarDeTodo: boolean) {
   await apiFetch("/chat/preferencias", { method: "POST", body: JSON.stringify({ avisarDeTodo }) });
 }

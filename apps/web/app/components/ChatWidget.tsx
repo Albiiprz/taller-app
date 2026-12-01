@@ -7,10 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { getAccessToken } from "../core/authApi";
 import {
-  deleteChatMessage, getChatMessages, getChatSummary, markChatRead, sendChatMessage, setChatPrefs,
+  getChatMessages, getChatSummary, markChatRead, sendChatMessage, setChatPrefs,
   type ChatMessage, type ChatSummary,
 } from "../core/chatApi";
-import { useSession } from "./useSession";
 
 const QUICK = ["Voy", "Listo ✅", "Necesito ayuda", "Falta pieza"];
 const NAME_COLORS = ["#2563eb", "#059669", "#ea580c", "#9333ea", "#db2777", "#0891b2", "#ca8a04", "#16a34a"];
@@ -70,8 +69,6 @@ export function ChatHeaderButton() {
 
 export default function ChatWidget() {
   const pathname = usePathname();
-  const { hasRole } = useSession();
-  const isAdmin = hasRole("Administración");
   const [logged, setLogged] = useState(false);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"taller" | "privados">("taller");
@@ -160,14 +157,6 @@ export default function ChatWidget() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo enviar");
     } finally { setBusy(false); }
-  }
-
-  async function remove(m: ChatMessage) {
-    if (!window.confirm("¿Borrar este mensaje?")) return;
-    try {
-      await deleteChatMessage(m.id);
-      setMessages((cur) => cur.map((c) => (c.id === m.id ? { ...c, deleted: true, body: "", photo: null } : c)));
-    } catch (e) { setError(e instanceof Error ? e.message : "No se pudo borrar"); }
   }
 
   if (!logged) return null;
@@ -259,12 +248,6 @@ export default function ChatWidget() {
           );
           return (
             <div key={m.id} className={`group flex items-center gap-2 ${mine ? "justify-end" : "justify-start"}`}>
-              {!m.deleted && (mine || isAdmin) && mine && (
-                <button type="button" onClick={() => void remove(m)} aria-label="Borrar mensaje"
-                  className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-red-600 shadow-sm group-hover:flex">
-                  <Icon d={P.trash} className="h-4 w-4" />
-                </button>
-              )}
               <div className={`max-w-[82%] rounded-2xl ${m.photo ? "p-1.5" : "px-3 py-2"} ${mine ? "rounded-br-md bg-[#0f2a44] text-white" : "rounded-bl-md bg-slate-100 text-[#0f2a44]"}`}>
                 {showName && (
                   <span className={`mb-1 inline-block rounded-md px-1.5 py-0.5 text-[12px] font-bold ${m.photo ? "ml-1 mt-0.5" : ""}`} style={{ color, backgroundColor: `${color}1f` }}>{m.senderName}</span>
@@ -279,12 +262,6 @@ export default function ChatWidget() {
                   <p className="flex justify-end px-1.5 pt-1">{time}</p>
                 )}
               </div>
-              {!m.deleted && isAdmin && !mine && (
-                <button type="button" onClick={() => void remove(m)} aria-label="Borrar mensaje"
-                  className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-red-600 shadow-sm group-hover:flex">
-                  <Icon d={P.trash} className="h-4 w-4" />
-                </button>
-              )}
             </div>
           );
         })}

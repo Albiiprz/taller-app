@@ -243,23 +243,6 @@ export class ChatService implements OnModuleInit {
     return { ok: true };
   }
 
-  async remove(me: ChatUser, id: string) {
-    const res = await this.db.query<{ sender_id: number; channel: string }>(
-      `SELECT sender_id, channel FROM chat_messages WHERE id = $1`,
-      [id],
-    );
-    const row = res.rows[0];
-    if (!row) throw new NotFoundException('Mensaje no encontrado');
-    const isAdmin = me.roles.includes('Administración');
-    if (Number(row.sender_id) !== me.id && !isAdmin)
-      throw new ForbiddenException('Solo puedes borrar tus mensajes');
-    await this.db.query(
-      `UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1`,
-      [id],
-    );
-    return { ok: true };
-  }
-
   async setPrefs(me: ChatUser, notifyAllTaller: boolean) {
     await this.db.query(
       `INSERT INTO chat_prefs (user_id, notify_all_taller) VALUES ($1, $2)
