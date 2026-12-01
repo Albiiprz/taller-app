@@ -76,6 +76,22 @@ function carSub(o: OtItem) {
   return hasNoPlate(o.plate) ? `Sin matrícula · ${o.appointmentWorkType || o.title}` : `${o.clientName || "Sin cliente"} · ${o.appointmentWorkType || o.title}`;
 }
 
+// Cursos, vacaciones y ausencias que vienen de Google como citas: no son trabajos.
+function noEsTrabajo(o: OtItem) {
+  return hasNoPlate(o.plate)
+    && /\b(curso|cursos|formaci[oó]n|vacaciones|fiesta|festivo|baja|m[eé]dico|libre|ausencia|permiso)\b/i.test(`${carName(o)} ${work(o)} ${o.clientName ?? ""}`);
+}
+function sumarDias(ymd: string, n: number) {
+  const d = new Date(`${ymd}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+/** «Jue 3» */
+function diaCorto(ymd: string) {
+  const t = new Date(`${ymd}T12:00:00`).toLocaleDateString("es-ES", { weekday: "short", day: "numeric" }).replace(",", "").replace(".", "");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 const IVA = 0.21;
 function eur(n: number) {
   return `${n.toFixed(2).replace(".", ",")} €`;
@@ -111,6 +127,8 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [today, setToday] = useState("");
+  /** Día que se mira en «Llegan» (oficina): hoy, mañana u otro. */
+  const [dia, setDia] = useState("");
   const [loading, setLoading] = useState(true);
   const [showAvisos, setShowAvisos] = useState(false);
   const [showOthers, setShowOthers] = useState(false);
@@ -137,6 +155,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
 
   useEffect(() => {
     setToday(localYmd(new Date().toISOString()));
+    setDia(localYmd(new Date().toISOString()));
     setShowAvisos(typeof window !== "undefined" && window.location.hash === "#avisos");
     void load();
     const t = window.setInterval(() => void load(), 60_000);
@@ -230,6 +249,14 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     d.setDate(d.getDate() + 1);
     return localYmd(d.toISOString());
   }, [today]);
+  const esHoy = !dia || dia === today;
+  const delDia = useMemo(() => orders
+    .filter((o) => stepOf(o.stage) === "citado" && localYmd(startOf(o)) === (dia || today))
+    .sort((a, b) => String(startOf(a) ?? "").localeCompare(String(startOf(b) ?? ""))), [orders, dia, today]);
+  const llegan = delDia.filter((o) => !noEsTrabajo(o));
+  const ausencias = delDia.filter(noEsTrabajo);
+  const lleganHoyCount = groups.llegan.filter((o) => !noEsTrabajo(o)).length;
+  const tituloDia = esHoy ? "Llegan hoy" : dia === tomorrow ? "Llegan mañana" : `Llegan el ${diaCorto(dia).toLowerCase()}`;
   const manana = useMemo(() => orders.filter((o) => stepOf(o.stage) === "citado" && localYmd(startOf(o)) === tomorrow), [orders, tomorrow]);
 
   function say(m: string) {
@@ -274,9 +301,6 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     const me = activeUser?.id;
     const mineOrFree = (o: OtItem) => !o.assignedToUserId || o.assignedToUserId === me;
     const enCurso = groups.taller.filter((o) => mineOrFree(o) && sums[o.id]?.running);
-    // Cursos, vacaciones y ausencias que vienen de Google como citas: no son trabajos (sin «Empiezo»).
-    const noEsTrabajo = (o: OtItem) => hasNoPlate(o.plate)
-      && /\b(curso|cursos|formaci[oó]n|vacaciones|fiesta|festivo|baja|m[eé]dico|libre|ausencia|permiso)\b/i.test(`${carName(o)} ${work(o)} ${o.clientName ?? ""}`);
     const avisos = [...groups.taller, ...groups.llegan].filter((o) => mineOrFree(o) && noEsTrabajo(o));
     const yaEnTaller = groups.taller.filter((o) => mineOrFree(o) && !sums[o.id]?.running && !noEsTrabajo(o));
     const lleganHoy = groups.llegan.filter((o) => mineOrFree(o) && !noEsTrabajo(o));
@@ -382,7 +406,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
 
   const kpis = (
     <Kpis items={[
-      { value: groups.llegan.length, label: "Llegan", tone: "slate", href: "#llegan" },
+      { value: lleganHoyCount, label: "Llegan", tone: "slate", href: "#llegan" },
       { value: groups.taller.length, label: "En taller", tone: "amber", href: "#taller" },
       { value: groups.listos.length, label: groups.listos.length === 1 ? "Listo" : "Listos", tone: "green", href: "#listos" },
     ]} />
@@ -414,14 +438,42 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           )}
           {avisos}
 
-          <div {...dropZone("llegan")}>
-          <SectionHeader id="llegan" title="Llegan hoy" right={plural(groups.llegan.length, "vehículo", "vehículos")} />
-          <p className="mt-2 hidden text-[15px] text-slate-500 lg:block">Arrastra un coche a «En taller» cuando llegue, o a «Listos» cuando esté terminado.</p>
-          {loading ? <Empty>Cargando…</Empty> : groups.llegan.length === 0 ? <Empty>No hay más citas para hoy.</Empty> : (
+          <div {...(esHoy ? dropZone("llegan") : {})}>
+          <SectionHeader id="llegan" title={tituloDia} right={plural(llegan.length, "vehículo", "vehículos")} />
+          {/* Hoy, mañana, pasado mañana u otro día */}
+          <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:gap-2">
+            {today && [today, tomorrow, sumarDias(today, 2)].map((d, i) => (
+              <button key={d} type="button" onClick={() => setDia(d)}
+                className={`shrink-0 rounded-xl border px-3 py-2 text-[15px] font-bold transition sm:px-4 sm:text-[16px] ${dia === d ? "border-[#0f2a44] bg-[#0f2a44] text-white" : "border-slate-200 bg-slate-50 text-[#0f2a44] hover:bg-slate-100"}`}>
+                {i === 0 ? "Hoy" : i === 1 ? "Mañana" : diaCorto(d)}
+              </button>
+            ))}
+            {(() => {
+              const otro = Boolean(dia && today && ![today, tomorrow, sumarDias(today, 2)].includes(dia));
+              return (
+                <label className={`relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-[15px] font-bold transition sm:px-4 sm:text-[16px] ${otro ? "border-[#0f2a44] bg-[#0f2a44] text-white" : "border-slate-200 bg-slate-50 text-[#0f2a44] hover:bg-slate-100"}`}>
+                  <I name="calendar" className="h-5 w-5" strokeWidth={2} />{otro ? diaCorto(dia) : "Otro día"}
+                  <input type="date" aria-label="Elegir otro día" value={dia} onChange={(e) => e.target.value && setDia(e.target.value)}
+                    onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch { /* sin selector */ } }}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+                </label>
+              );
+            })()}
+          </div>
+          {esHoy && <p className="mt-2 hidden text-[15px] text-slate-500 lg:block">Arrastra un coche a «En taller» cuando llegue, o a «Listos» cuando esté terminado.</p>}
+          {ausencias.length > 0 && (
+            <p className="mt-3 flex flex-wrap items-center gap-2 text-[15px] text-slate-600">
+              <span className="font-semibold">Cursos y ausencias:</span>
+              {ausencias.map((o) => (
+                <span key={o.id} className="rounded-lg bg-sky-50 px-2.5 py-1 font-semibold text-sky-900">{hour(startOf(o))} · {carName(o)}</span>
+              ))}
+            </p>
+          )}
+          {loading ? <Empty>Cargando…</Empty> : llegan.length === 0 ? <Empty>{esHoy ? "No hay más citas para hoy." : "No hay citas ese día."}</Empty> : (
             <>
               <div className="lg:hidden">
-                {groups.llegan.map((o) => <Row key={o.id} lead={when(o, today)} title={carName(o)} sub={carSub(o)} href={`/ordenes/${o.id}`}
-                  right={<MoveButton label="Ha llegado" kind="outline" disabled={busy === o.id} onClick={() => void moveTo(o, "taller")} />} />)}
+                {llegan.map((o) => <Row key={o.id} lead={when(o, dia || today)} title={carName(o)} sub={carSub(o)} href={`/ordenes/${o.id}`}
+                  right={esHoy ? <MoveButton label="Ha llegado" kind="outline" disabled={busy === o.id} onClick={() => void moveTo(o, "taller")} /> : undefined} />)}
               </div>
               <table className="hidden w-full text-left lg:table">
                 <thead>
@@ -430,9 +482,9 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {groups.llegan.map((o) => (
-                    <tr key={o.id} {...dragProps(o)} className={`cursor-grab border-b border-slate-200 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`} onClick={() => { window.location.href = `/ordenes/${o.id}`; }}>
-                      <td className="whitespace-nowrap py-4 pr-6 align-top font-extrabold tabular-nums text-[#0f2a44]">{when(o, today)}</td>
+                  {llegan.map((o) => (
+                    <tr key={o.id} {...(esHoy ? dragProps(o) : {})} className={`${esHoy ? "cursor-grab" : "cursor-pointer"} border-b border-slate-200 text-[17px] hover:bg-slate-50 ${dragId === o.id ? "opacity-40" : ""}`} onClick={() => { window.location.href = `/ordenes/${o.id}`; }}>
+                      <td className="whitespace-nowrap py-4 pr-6 align-top font-extrabold tabular-nums text-[#0f2a44]">{when(o, dia || today)}</td>
                       <td className={`whitespace-nowrap py-4 pr-6 align-top ${hasNoPlate(o.plate) ? "text-slate-400" : "font-extrabold text-[#0f2a44]"}`}>{o.plate}</td>
                       <td className="py-4 pr-4 align-top">
                         <span className="block font-semibold text-[#0f2a44]">{o.clientName || "Sin cliente"}</span>
