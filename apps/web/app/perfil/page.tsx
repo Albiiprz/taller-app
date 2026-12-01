@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Field, I, inputCls, LinkRow, PageHeader, Shell, Sheet } from "../components/ds";
 import { User, useSession } from "../components/useSession";
+import { FichajeCard } from "../components/Fichaje";
 import { changePinApi, getAccessToken, logoutApi, setAuthTokens } from "../core/authApi";
 import {
   getPushPublicKey,
@@ -230,7 +231,9 @@ export default function PerfilPage() {
         </label>
       </div>
 
-      <div className="border-t border-slate-200">
+      <FichajeCard />
+
+      <div className="mt-4 border-t border-slate-200">
         <LinkRow icon="settings" label="Cambiar PIN" onClick={() => { setPinMessage(null); setSheet("pin"); }} />
         <div className="flex items-center gap-4 border-b border-slate-200 py-4 text-[18px] text-[#0f2a44]">
           <I name="bell" className="h-7 w-7 shrink-0" />

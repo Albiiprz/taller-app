@@ -55,6 +55,9 @@ services:
       WEB_PUSH_VAPID_PUBLIC_KEY: ${WEB_PUSH_VAPID_PUBLIC_KEY:-}
       WEB_PUSH_VAPID_PRIVATE_KEY: ${WEB_PUSH_VAPID_PRIVATE_KEY:-}
       WEB_PUSH_VAPID_SUBJECT: ${WEB_PUSH_VAPID_SUBJECT:-mailto:admin@taller-app.local}
+      # Fichajes con Tolday (registro oficial de jornada), por dentro del servidor.
+      TOLDAY_INTERNAL_URL: ${TOLDAY_INTERNAL_URL:-}
+      TOLDAY_INTEGRATION_KEY: ${TOLDAY_INTEGRATION_KEY:-}
     volumes:
       # El JSON de la service account se monta desde el host (no va al repo).
       # Si todavía no lo tienes, crea un fichero vacío en ./apps/api/keys/ para que el mount no falle.
@@ -65,6 +68,8 @@ services:
     restart: unless-stopped
     networks:
       - internal
+      # Para hablar con Tolday (tolday-app) por dentro del servidor.
+      - web
 
   web:
     build:

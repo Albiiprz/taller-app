@@ -1,5 +1,6 @@
 'use client';
 
+import { FichajeCard, QuienEsta } from "./Fichaje";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { hasNoPlate, listInventoryProducts, listWorkOrders, updateWorkOrderStatus, vehicleText, type AppRole, type InventoryProduct } from "../core/ordersApi";
@@ -279,6 +280,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     return (
       <Shell title="Mis trabajos">
         <p className="border-b border-slate-200 pb-4 text-[18px] text-slate-600">{firstName ? `${firstName} · ` : ""}Hoy, {todayLong().split(", ")[1] ?? todayLong()}</p>
+        <FichajeCard />
         {errorBox}
         {loading ? <Empty>Cargando…</Empty> : (
           <>
@@ -394,6 +396,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           {search}
           <p className="mt-2 text-right"><TextLink href="/ordenes">Ver todo el historial</TextLink></p>
           <div className="mt-5">{kpis}</div>
+          <QuienEsta />
           {avisosText && <AlertBar onClick={() => setShowAvisos((v) => !v)}>{avisosText}</AlertBar>}
           {isOffice && manana.length > 0 && (
             <Link href="/avisos/manana" className="mt-3 flex w-full items-center gap-3 rounded-xl border border-slate-300 px-4 py-3 text-left text-[17px] font-semibold text-[#0f2a44]">
