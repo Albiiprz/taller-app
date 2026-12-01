@@ -193,10 +193,11 @@ export function Shell({ children, back, title, right, wide = false, full = false
               <I name="back" className="h-7 w-7" />
             </Link>
           )}
-          <Link href={nav.mobile[0]?.href ?? "/inicio"} className="shrink-0"><Wordmark /></Link>
+          <Link href={nav.mobile[0]?.href ?? "/inicio"} className="shrink-0"><Wordmark className={title ? "text-[18px] min-[400px]:text-[19px] sm:text-[22px]" : undefined} /></Link>
           {title && (
-            <span className="flex items-center gap-3 text-[22px] font-extrabold tracking-tight text-[#0f2a44] lg:hidden">
-              <span className="h-7 w-px bg-slate-300" />{title}
+            // En una sola línea: si el móvil es muy estrecho se corta con «…» en vez de partirse.
+            <span className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[17px] min-[400px]:text-[18px] font-extrabold tracking-tight text-[#0f2a44] sm:gap-3 sm:text-[22px] lg:hidden">
+              <span className="h-6 w-px shrink-0 bg-slate-300 sm:h-7" /><span className="truncate">{title}</span>
             </span>
           )}
           <nav className="ml-auto hidden h-full items-stretch gap-1 lg:flex">
