@@ -290,6 +290,8 @@ export default function CalendarioPage() {
     return () => mq.removeEventListener("change", on);
   }, []);
   useEffect(() => { setMiniMonth(startOfMonthYmd(selectedDay)); }, [selectedDay]);
+  // Si cambia lo que se ve, la tarjeta del ratón no se queda colgada.
+  useEffect(() => { setHover(null); }, [summaryView, selectedDay, selectedMonth, hiddenPeople, pane]);
 
   const [blockTech, setBlockTech] = useState("");
   const [blockType, setBlockType] = useState<"VACATION" | "INTERNAL">("VACATION");
@@ -986,6 +988,185 @@ export default function CalendarioPage() {
     );
   }
 
+  // ── Ordenador, estilo Google: piezas comunes de Día y Mes ──
+  function cascade<T extends { from: number; to: number }>(list: T[]) {
+    const items = [...list].sort((x, y) => x.from - y.from || y.to - x.to).map((it) => ({ ...it, lane: 0, lanes: 1 }));
+    let group: typeof items = [];
+    let end = -1;
+    const close = () => { const n = Math.max(1, ...group.map((g) => g.lane + 1)); group.forEach((g) => { g.lanes = n; }); group = []; };
+    for (const it of items) {
+      if (it.from >= end && group.length) close();
+      const used = new Set(group.filter((g) => g.to > it.from).map((g) => g.lane));
+      let lane = 0; while (used.has(lane)) lane += 1;
+      it.lane = lane; group.push(it); end = Math.max(end, it.to);
+    }
+    if (group.length) close();
+    return items;
+  }
+
+  function gCard(event: UiSummaryEvent, key: string, top: number, height: number, lane: number, lanes: number) {
+    const plate = event.appointment?.vehiclePlate;
+    return (
+      <button key={key} type="button"
+        onClick={() => { setHover(null); setActiveEvent(event); }}
+        onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover({ event, x: r.right, y: r.top }); }}
+        onMouseLeave={() => setHover(null)}
+        className={`absolute flex flex-col justify-start overflow-hidden rounded-md px-1.5 py-0.5 text-left text-white transition-shadow hover:shadow-lg ${activeEvent?.id === event.id ? "ring-2 ring-[#0f2a44] ring-offset-1" : ""}`}
+        style={{
+          top: `${top + 1}px`, height: `${height}px`,
+          left: lanes === 1 ? "2px" : `calc(${lane * Math.min(28, 70 / (lanes - 1))}% + 2px)`,
+          right: "3px", zIndex: 1 + lane,
+          backgroundColor: event.type === "APPOINTMENT" ? event.color.solid : "#94a3b8",
+          border: "1px solid #fff",
+        }}>
+        {height < 40 ? (
+          <p className="truncate text-[12px] leading-tight"><b className="font-extrabold">{plate || event.title}</b> <span className="tabular-nums opacity-90">{formatTime(event.startAt)}</span></p>
+        ) : (
+          <>
+            <p className="truncate text-[13px] font-extrabold leading-tight">{plate || event.title}{plate && event.appointment?.clientName ? ` · ${event.appointment.clientName}` : ""}</p>
+            <p className="truncate text-[12px] tabular-nums leading-tight opacity-90">{formatTime(event.startAt)} – {formatTime(event.endAt)}</p>
+          </>
+        )}
+        {height >= 58 && <p className="truncate text-[12px] leading-tight opacity-90">{event.appointment?.workType || event.techName}</p>}
+      </button>
+    );
+  }
+
+  // Día (ordenador): una columna por persona, mismo estilo que la semana.
+  function renderDayDesktop() {
+    const H = weekHours.length * WEEK_HOUR_PX;
+    const k = WEEK_HOUR_PX / ((60 / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT);
+    const cols = summaryRows.map((tech) => {
+      const allDay: UiSummaryEvent[] = [];
+      const timed: Array<{ event: UiSummaryEvent; from: number; to: number }> = [];
+      for (const block of tech.blocks) {
+        const event: UiSummaryEvent = { ...block, technicianId: tech.technicianId, techName: tech.name, color: tech.color, dateKey: selectedDay, title: getBlockTitle(block), timeLabel: block.timeLabel };
+        const from = dateKeyFromIso(block.startAt) === selectedDay ? minutesSinceStartOfDay(block.startAt) : DAY_START_MINUTES;
+        const to = dateKeyFromIso(block.endAt) === selectedDay ? minutesSinceStartOfDay(block.endAt) : DAY_END_MINUTES;
+        if (block.type !== "APPOINTMENT" && to - from >= 6 * 60) { allDay.push(event); continue; }
+        const a = Math.max(DAY_START_MINUTES, from);
+        const b = Math.min(DAY_END_MINUTES, Math.max(to, from + 15));
+        if (b > a) timed.push({ event, from: a, to: b });
+      }
+      return { tech, allDay, timed: cascade(timed), off: offHours(tech), citas: tech.blocks.filter((x) => x.type === "APPOINTMENT").length };
+    });
+    const template = `64px repeat(${cols.length}, minmax(150px, 1fr))`;
+    return (
+      <div className="hidden overflow-x-auto rounded-xl border border-slate-200 lg:block">
+        <div style={{ minWidth: `${64 + cols.length * 150}px` }}>
+          <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: template }}>
+            <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-3 text-[13px] font-semibold text-slate-500">Hora</div>
+            {cols.map(({ tech, off, citas }) => (
+              <div key={`${tech.technicianId}-h`} className="border-r border-slate-200 px-3 py-2.5 last:border-r-0">
+                <p className="flex items-center gap-2 truncate text-[16px] font-extrabold text-[#0f2a44]"><span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: tech.color.solid }} />{tech.name}</p>
+                <p className={`truncate text-[13px] ${off.label === "No trabaja" ? "font-semibold text-slate-400" : "text-slate-500"}`}>{off.label}{citas ? ` · ${citas === 1 ? "1 cita" : `${citas} citas`}` : ""}</p>
+              </div>
+            ))}
+          </div>
+          {cols.some((c) => c.allDay.length > 0) && (
+            <div className="grid border-b border-slate-200 bg-slate-50/60" style={{ gridTemplateColumns: template }}>
+              <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-2 text-[12px] font-semibold leading-tight text-slate-500">Todo el día</div>
+              {cols.map(({ tech, allDay }) => (
+                <div key={`${tech.technicianId}-ad`} className="space-y-1 border-r border-slate-100 p-1.5 last:border-r-0">
+                  {allDay.map((event) => (
+                    <button key={`${event.id}-ad`} type="button" onClick={() => setActiveEvent(event)}
+                      className="block w-full truncate rounded-md px-2 py-1 text-left text-[13px] font-bold"
+                      style={getBlockSurfaceStyle(event.type, event.color)}>
+                      {event.title || getBlockTypeLabel(event.type)}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="grid" style={{ gridTemplateColumns: template }}>
+            <div className="sticky left-0 z-20 border-r border-slate-200 bg-white" style={{ height: `${H}px` }}>
+              {weekHours.map((hour) => <div key={hour} className="px-2 pt-1 text-[14px] font-bold tabular-nums text-[#0f2a44]" style={{ height: `${WEEK_HOUR_PX}px` }}>{hour}</div>)}
+            </div>
+            {cols.map(({ tech, timed, off }) => (
+              <div key={`${tech.technicianId}-c`} className="relative border-r border-slate-100 last:border-r-0" style={{ height: `${H}px` }}>
+                {weekHours.map((hour, i) => <div key={hour} className="absolute inset-x-0 border-t border-slate-100" style={{ top: `${i * WEEK_HOUR_PX}px` }} />)}
+                {off.bands.map((band, i) => (
+                  <div key={`off-${i}`} aria-hidden title="Fuera de horario" className="pointer-events-none absolute inset-x-0 bg-slate-200/70"
+                    style={{ top: `${band.top * k}px`, height: `${band.height * k}px`, backgroundImage: "repeating-linear-gradient(135deg, transparent 0 7px, rgba(71,85,105,0.16) 7px 9px)" }} />
+                ))}
+                {renderNewSlots(selectedDay, WEEK_HOUR_PX, tech.technicianId, (m) => {
+                  const t = ((m - DAY_START_MINUTES) / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT;
+                  return off.bands.some((b) => t >= b.top - 0.5 && t < b.top + b.height - 0.5);
+                })}
+                {timed.map(({ event, from, to, lane, lanes }) =>
+                  gCard(event, `${event.id}-d`, ((from - DAY_START_MINUTES) / 60) * WEEK_HOUR_PX, Math.max(22, ((to - from) / 60) * WEEK_HOUR_PX - 2), lane, lanes))}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Mes (ordenador): como el mes de Google; el número del día abre ese día.
+  function renderMonthDesktop() {
+    const wk = (ymd: string) => { const d = new Date(`${ymd}T12:00:00`).getDay(); return d === 0 || d === 6; };
+    const showWeekend = summaryMonthGrid.some((c) => c.inMonth && wk(c.ymd) && c.events.length > 0);
+    const rows: Array<typeof summaryMonthGrid> = [];
+    for (let i = 0; i < summaryMonthGrid.length; i += 7) {
+      const row = summaryMonthGrid.slice(i, i + 7);
+      if (row.some((c) => c.inMonth)) rows.push(showWeekend ? row : row.filter((c) => !wk(c.ymd)));
+    }
+    const names = showWeekend ? ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"] : ["Lun", "Mar", "Mié", "Jue", "Vie"];
+    const MAX = 4;
+    return (
+      <div className="hidden overflow-hidden rounded-xl border border-slate-200 lg:block">
+        <div className="grid border-b border-slate-200 bg-slate-50" style={{ gridTemplateColumns: `repeat(${names.length}, minmax(0, 1fr))` }}>
+          {names.map((n) => <div key={n} className="px-3 py-2 text-center text-[13px] font-semibold uppercase tracking-wide text-slate-500">{n}</div>)}
+        </div>
+        {rows.map((row, r) => (
+          <div key={r} className="grid border-b border-slate-200 last:border-b-0" style={{ gridTemplateColumns: `repeat(${names.length}, minmax(0, 1fr))` }}>
+            {row.map((cell) => {
+              const evs = [...cell.events].sort((a, b) => (a.type === "APPOINTMENT" ? 1 : 0) - (b.type === "APPOINTMENT" ? 1 : 0) || a.startAt.localeCompare(b.startAt));
+              return (
+                <div key={cell.ymd} className={`min-h-[138px] border-r border-slate-100 p-1.5 last:border-r-0 ${cell.inMonth ? "bg-white" : "bg-slate-50/60"}`}>
+                  <button type="button" onClick={() => { setSelectedDay(cell.ymd); setSummaryView("day"); }} title="Ver el día"
+                    className={`mx-auto mb-1 flex h-7 w-7 items-center justify-center rounded-full text-[14px] font-bold transition-colors ${cell.isToday ? "bg-[#0f2a44] text-white" : cell.inMonth ? "text-[#0f2a44] hover:bg-slate-100" : "text-slate-400 hover:bg-slate-100"}`}>
+                    {cell.day}
+                  </button>
+                  <div className="space-y-0.5">
+                    {evs.slice(0, MAX).map((event) => {
+                      const plate = event.appointment?.vehiclePlate;
+                      const common = {
+                        onClick: () => { setHover(null); setActiveEvent(event); },
+                        onMouseEnter: (e: React.MouseEvent<HTMLButtonElement>) => { const rc = e.currentTarget.getBoundingClientRect(); setHover({ event, x: rc.right, y: rc.top }); },
+                        onMouseLeave: () => setHover(null),
+                      };
+                      return event.type !== "APPOINTMENT" ? (
+                        <button key={`${event.id}-${cell.ymd}`} type="button" {...common}
+                          className="block w-full truncate rounded px-1.5 py-0.5 text-left text-[12px] font-bold text-white" style={{ backgroundColor: "#94a3b8" }}>
+                          {event.techName} · {event.title}
+                        </button>
+                      ) : (
+                        <button key={`${event.id}-${cell.ymd}`} type="button" {...common}
+                          className={`flex w-full items-center gap-1.5 truncate rounded px-1.5 py-0.5 text-left text-[12px] text-[#0f2a44] hover:bg-slate-100 ${activeEvent?.id === event.id ? "bg-slate-100" : ""}`}>
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: event.color.solid }} />
+                          <span className="tabular-nums text-slate-500">{formatTime(event.startAt)}</span>
+                          <b className="truncate font-bold">{plate || event.title}</b>
+                        </button>
+                      );
+                    })}
+                    {evs.length > MAX && (
+                      <button type="button" onClick={() => { setSelectedDay(cell.ymd); setSummaryView("day"); }} className="w-full rounded px-1.5 py-0.5 text-left text-[12px] font-bold text-slate-600 hover:bg-slate-100">
+                        {evs.length - MAX} más
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   const heroTitle =
     pane === "blocks"
       ? formatMonthTitle(selectedMonth)
@@ -1414,97 +1595,7 @@ export default function CalendarioPage() {
           ) : summaryView === "day" ? (
             <>
             {renderDayList([{ ymd: selectedDay, isToday: selectedDay === todayYmd(), events: summaryEvents.filter((event) => event.dateKey === selectedDay) }])}
-            <div className="hidden overflow-x-auto rounded-xl border border-slate-200 lg:block">
-              <div style={{ minWidth: `${64 + summaryRows.length * 180}px` }}>
-                <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `64px repeat(${summaryRows.length}, minmax(180px, 1fr))` }}>
-                  <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-2 py-3 text-[13px] font-semibold text-slate-500">Hora</div>
-                  {summaryRows.map((tech) => (
-                    <div key={`${tech.technicianId}-header`} className="border-r border-slate-200 px-3 py-3 last:border-r-0">
-                      <div className="flex items-center gap-2">
-                        <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: tech.color.solid }} />
-                        <p className="truncate text-[17px] font-extrabold text-[#0f2a44]">{tech.name}</p>
-                      </div>
-                      <p className={`mt-0.5 truncate text-[14px] ${offHours(tech).label === "No trabaja" ? "font-semibold text-slate-400" : "text-slate-500"}`}>{offHours(tech).label}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="grid" style={{ gridTemplateColumns: `64px repeat(${summaryRows.length}, minmax(180px, 1fr))` }}>
-                  <div className="sticky left-0 z-20 border-r border-slate-200 bg-white">
-                    {dayGrid.map((slot) => (
-                      <div
-                        key={`time-${slot.index}`}
-                        className={`px-2 tabular-nums ${slot.isHour ? "text-[14px] font-bold text-[#0f2a44]" : "text-[12px] text-slate-400"}`}
-                        style={{ height: `${DAY_ROW_HEIGHT}px`, lineHeight: `${DAY_ROW_HEIGHT}px` }}
-                      >
-                        {slot.isHour || slot.label.endsWith(":30") ? slot.label : ""}
-                      </div>
-                    ))}
-                  </div>
-
-                  {summaryRows.map((tech) => (
-                    <div key={`${tech.technicianId}-column`} className="relative border-r border-slate-200 last:border-r-0" style={{ height: `${DAY_GRID_HEIGHT}px` }}>
-                      <div className="absolute inset-0">
-                        {dayGrid.map((slot) => (
-                          <div
-                            key={`${tech.technicianId}-grid-${slot.index}`}
-                            className={`border-t ${slot.isHour ? "border-slate-200" : slot.label.endsWith(":30") ? "border-dashed border-slate-100" : "border-transparent"}`}
-                            style={{ height: `${DAY_ROW_HEIGHT}px` }}
-                          />
-                        ))}
-                      </div>
-                      {renderNewSlots(selectedDay, (60 / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT, tech.technicianId, (m) => {
-                        const top = ((m - DAY_START_MINUTES) / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT;
-                        return offHours(tech).bands.some((b) => top >= b.top - 0.5 && top < b.top + b.height - 0.5);
-                      })}
-                      {offHours(tech).bands.map((band, i) => (
-                        <div key={`${tech.technicianId}-off-${i}`} aria-hidden title="Fuera de horario"
-                          className="pointer-events-none absolute inset-x-0 bg-slate-200/70"
-                          style={{ top: `${band.top}px`, height: `${band.height}px`, backgroundImage: "repeating-linear-gradient(135deg, transparent 0 7px, rgba(71,85,105,0.16) 7px 9px)" }} />
-                      ))}
-                      {tech.blocks.map((block) => {
-                        const hoverEvent: UiSummaryEvent = {
-                          ...block,
-                          technicianId: tech.technicianId,
-                          techName: tech.name,
-                          color: tech.color,
-                          dateKey: dateKeyFromIso(block.startAt),
-                          title: getBlockTitle(block),
-                          timeLabel: block.timeLabel,
-                        };
-
-                        return (
-                          <button
-                            type="button"
-                            key={block.id}
-                            className="group absolute left-1.5 right-1.5 overflow-visible rounded-lg px-2 py-1 text-left"
-                            style={{
-                              top: `${block.top}px`,
-                              height: `${block.height}px`,
-                              ...getBlockSurfaceStyle(block.type, tech.color),
-                            }}
-                            onClick={() => setActiveEvent(hoverEvent)}
-                          >
-                            <div className="flex h-full flex-col overflow-hidden">
-                              <p className="text-[13px] font-bold leading-tight tabular-nums">{block.timeLabel}</p>
-                              {block.height >= 36 ? (
-                                <p className="mt-0.5 line-clamp-1 text-[15px] font-extrabold leading-tight">{getBlockTitle(block)}</p>
-                              ) : null}
-                              {block.height >= 72 ? (
-                                <p className="mt-0.5 line-clamp-1 text-[13px] text-slate-600">
-                                  {block.appointment?.workType || getBlockTypeLabel(block.type)}
-                                </p>
-                              ) : null}
-                            </div>
-                            {renderHoverCard(hoverEvent)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+            {renderDayDesktop()}
             </>
           ) : summaryView === "week" ? (
             <>
@@ -1598,7 +1689,7 @@ export default function CalendarioPage() {
           ) : (
             <>
               {/* Móvil: solo los días con algo */}
-              <div className="md:hidden">
+              <div className="lg:hidden">
                 {monthDaysWithEvents.length === 0 ? (
                   <Empty>Sin actividad este mes.</Empty>
                 ) : (
@@ -1615,32 +1706,7 @@ export default function CalendarioPage() {
                 )}
               </div>
 
-              {/* Ordenador: mes completo */}
-              <div className="hidden rounded-xl border border-slate-200 md:block">
-                <div className="grid grid-cols-7 rounded-t-xl border-b border-slate-200 bg-slate-50">
-                  {WEEKDAYS_SHORT.map((day) => (
-                    <div key={day} className="px-3 py-2.5 text-center text-[14px] font-semibold text-slate-600">{day}</div>
-                  ))}
-                </div>
-                <div className="grid grid-cols-7">
-                  {summaryMonthGrid.map((cell) => (
-                    <div key={cell.ymd} className={`min-h-[140px] border-b border-r border-slate-200 p-2 [&:nth-child(7n)]:border-r-0 ${cell.inMonth ? "bg-white" : "bg-slate-50/70"}`}>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className={`flex h-8 w-8 items-center justify-center rounded-full text-[16px] font-bold ${cell.isToday ? "bg-[#0f2a44] text-white" : cell.inMonth ? "text-[#0f2a44]" : "text-slate-400"}`}>{cell.day}</span>
-                        {cell.events.length > 0 ? <span className="text-[13px] font-semibold text-slate-500">{cell.events.length}</span> : null}
-                      </div>
-                      <div className="mt-1.5 space-y-1.5">
-                        {cell.events.length === 0 ? (
-                          <p className="text-[13px] text-slate-400">{cell.inMonth ? "Sin actividad" : " "}</p>
-                        ) : (
-                          cell.events.slice(0, 3).map((event) => renderSummaryChip(event, true))
-                        )}
-                        {cell.events.length > 3 ? <p className="text-[13px] font-semibold text-slate-500">+{cell.events.length - 3} más</p> : null}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              {renderMonthDesktop()}
             </>
           )}
           </div>
