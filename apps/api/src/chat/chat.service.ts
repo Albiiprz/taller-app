@@ -25,6 +25,9 @@ type MessageRow = {
   deleted_at: string | null;
 };
 
+// Postgres devuelve las fechas como Date: se pasan a texto para poder ordenarlas y enviarlas.
+const iso = (v: unknown): string | null => (v ? new Date(v as string).toISOString() : null);
+
 const MAX_BODY = 2000;
 const MAX_PHOTO = 1_500_000; // ~1,1 MB en base64 (las fotos se comprimen en el móvil)
 
@@ -133,7 +136,7 @@ export class ChatService implements OnModuleInit {
       taller: {
         unread: Number(taller?.unread ?? 0),
         lastBody: taller?.last_body ?? null,
-        lastAt: taller?.last_at ?? null,
+        lastAt: iso(taller?.last_at),
       },
       people: people
         .map((p) => {
@@ -143,7 +146,7 @@ export class ChatService implements OnModuleInit {
             name: p.name,
             unread: Number(r?.unread ?? 0),
             lastBody: r?.last_body ?? null,
-            lastAt: r?.last_at ?? null,
+            lastAt: iso(r?.last_at),
           };
         })
         .sort(

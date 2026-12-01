@@ -8,6 +8,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSession } from "./useSession";
+import { ChatHeaderButton } from "./ChatWidget";
 
 export const C = {
   navy: "#0f2a44",
@@ -175,7 +176,7 @@ export function Shell({ children, back, title, right, wide = false, full = false
             })}
             <Link href="/perfil" aria-label="Perfil" className="ml-2 flex items-center px-2 text-[#0f2a44]"><I name="user" className="h-6 w-6" /></Link>
           </nav>
-          <div className="ml-auto lg:ml-2">{right ?? bell}</div>
+          <div className="ml-auto flex items-center gap-1 lg:ml-2"><ChatHeaderButton />{right ?? bell}</div>
         </div>
       </header>
 

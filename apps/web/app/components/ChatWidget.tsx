@@ -44,6 +44,29 @@ const P = {
   trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6",
 };
 
+/** Icono del chat en la cabecera, junto a la campanita: abre y cierra la ventana del chat. */
+export function ChatHeaderButton() {
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    try { setUnread(Number(sessionStorage.getItem("ds_chat_unread") || 0)); } catch { /* ignore */ }
+    const on = (e: Event) => setUnread((e as CustomEvent<number>).detail);
+    window.addEventListener("ds-chat-unread", on);
+    return () => window.removeEventListener("ds-chat-unread", on);
+  }, []);
+  return (
+    <button type="button" onClick={() => window.dispatchEvent(new Event("ds-chat-toggle"))}
+      aria-label={unread ? `Chat del taller, ${unread} sin leer` : "Chat del taller"} title="Chat del taller"
+      className="relative inline-flex p-1 text-[#0f2a44] transition hover:scale-105 active:scale-95">
+      <Icon d={P.chat} className="h-7 w-7" />
+      {unread > 0 && (
+        <span className="absolute -right-1 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-[11px] font-bold text-white">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </button>
+  );
+}
+
 export default function ChatWidget() {
   const pathname = usePathname();
   const { hasRole } = useSession();
@@ -71,6 +94,12 @@ export default function ChatWidget() {
     const want = new URLSearchParams(window.location.search).get("chat");
     if (want) { setOpen(true); setTab(want === "taller" ? "taller" : "privados"); setChannel(want); }
   }, [logged]);
+
+  useEffect(() => {
+    const toggle = () => setOpen((v) => !v);
+    window.addEventListener("ds-chat-toggle", toggle);
+    return () => window.removeEventListener("ds-chat-toggle", toggle);
+  }, []);
 
   const loadSummary = useCallback(async () => {
     try { setSummary(await getChatSummary()); } catch { /* sin conexión: se reintenta */ }
@@ -113,6 +142,10 @@ export default function ChatWidget() {
 
   const unreadPrivados = useMemo(() => (summary?.people ?? []).reduce((n, p) => n + p.unread, 0), [summary]);
   const totalUnread = (summary?.taller.unread ?? 0) + unreadPrivados;
+  useEffect(() => {
+    try { sessionStorage.setItem("ds_chat_unread", String(totalUnread)); } catch { /* ignore */ }
+    window.dispatchEvent(new CustomEvent("ds-chat-unread", { detail: totalUnread }));
+  }, [totalUnread]);
   const other = channel?.startsWith("dm:") ? summary?.people.find((p) => `dm:${p.id}` === channel) : null;
 
   async function send(body: string, photo?: string | null) {
@@ -137,19 +170,6 @@ export default function ChatWidget() {
   }
 
   if (!logged) return null;
-
-  const button = (
-    <button type="button" onClick={() => setOpen((v) => !v)} aria-label={open ? "Cerrar chat" : "Abrir chat del taller"}
-      className={`fixed left-4 z-[65] h-14 w-14 print:hidden items-center justify-center rounded-full bg-[#0f2a44] text-white shadow-xl transition hover:scale-105 active:scale-95 lg:bottom-6 lg:left-6 ${open ? "hidden lg:flex" : "flex"}`}
-      style={{ bottom: "calc(84px + env(safe-area-inset-bottom))" }}>
-      <Icon d={open ? P.close : P.chat} className="h-7 w-7" />
-      {!open && totalUnread > 0 && (
-        <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-[12px] font-bold">
-          {totalUnread > 99 ? "99+" : totalUnread}
-        </span>
-      )}
-    </button>
-  );
 
   const header = (
     <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
@@ -266,9 +286,8 @@ export default function ChatWidget() {
 
   return (
     <>
-      {button}
       {open && (
-        <div className="ds-sheet fixed inset-0 z-[66] flex flex-col bg-white print:hidden lg:inset-auto lg:bottom-24 lg:left-6 lg:h-[min(600px,calc(100vh-140px))] lg:w-[390px] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-2xl"
+        <div className="ds-sheet fixed inset-0 z-[66] flex flex-col bg-white print:hidden lg:inset-auto lg:right-6 lg:top-[84px] lg:h-[min(620px,calc(100vh-110px))] lg:w-[390px] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-2xl"
           style={{ paddingTop: "env(safe-area-inset-top)" }} role="dialog" aria-label="Chat del taller">
           {header}
           {!(tab === "privados" && channel) && tabs}
