@@ -1244,6 +1244,11 @@ export async function searchClients(q: string): Promise<ClientSummary[]> {
   return res.data ?? [];
 }
 
+export async function listClients(offset = 0, limit = 50): Promise<{ total: number; items: ClientSummary[] }> {
+  const res = await apiFetch<{ data: { total: number; items: ClientSummary[] } }>(`/clients?todos=1&offset=${offset}&limit=${limit}`);
+  return res.data ?? { total: 0, items: [] };
+}
+
 export async function getClient(id: number): Promise<ClientDetail | null> {
   const res = await apiFetch<{ data: ClientDetail | null }>(`/clients/${id}`);
   return res.data ?? null;

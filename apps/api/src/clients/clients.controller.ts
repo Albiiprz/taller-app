@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -15,9 +23,22 @@ export class ClientsController {
 
   @Get()
   @Roles('ADMIN', 'OFICINA', 'JEFE_TALLER', 'TECNICO')
-  async search(@Query('q') q = '', @Query('limit') limit?: string) {
+  async search(
+    @Query('q') q = '',
+    @Query('limit') limit?: string,
+    @Query('todos') todos?: string,
+    @Query('offset') offset?: string,
+  ) {
+    // ?todos=1 → lista completa por páginas: { total, items }.
+    if (todos === '1')
+      return ok(
+        await this.clients.list(Number(offset ?? 0), Number(limit ?? 50)),
+      );
     if (!q.trim()) return ok([]);
-    const data = await this.clients.search(q.trim(), limit ? parseInt(limit) : 20);
+    const data = await this.clients.search(
+      q.trim(),
+      limit ? parseInt(limit) : 20,
+    );
     return ok(data);
   }
 
@@ -32,7 +53,18 @@ export class ClientsController {
   @Roles('ADMIN', 'OFICINA')
   async update(
     @Param('id') id: string,
-    @Body() body: { name?: string; phone?: string; email?: string; company?: string; tax_id?: string; address?: string; city?: string; postal_code?: string; province?: string },
+    @Body()
+    body: {
+      name?: string;
+      phone?: string;
+      email?: string;
+      company?: string;
+      tax_id?: string;
+      address?: string;
+      city?: string;
+      postal_code?: string;
+      province?: string;
+    },
   ) {
     const data = await this.clients.update(Number(id), body);
     return ok(data);

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button, Empty, Eyebrow, Field, I, inputCls, PageHeader, SearchBox, Shell, Sheet } from "../components/ds";
 import { useSession } from "../components/useSession";
-import { getClient, listWorkOrders, searchClients, updateClient, type ClientDetail, type ClientSummary } from "../core/ordersApi";
+import { getClient, listClients, listWorkOrders, searchClients, updateClient, type ClientDetail, type ClientSummary } from "../core/ordersApi";
 import type { OtItem } from "../core/workflow";
 
 function fmtDate(iso: string | null) {
@@ -40,10 +40,28 @@ export default function ClientesPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  // Recientes: los últimos clientes que han traído un vehículo (la búsqueda de clientes necesita texto).
+  // Recientes: los últimos clientes que han traído un vehículo.
   useEffect(() => {
     listWorkOrders().then(setOrders).catch(() => setOrders([]));
   }, []);
+
+  // Todos los clientes de la A a la Z, de 50 en 50.
+  const [todos, setTodos] = useState<ClientSummary[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [cargandoMas, setCargandoMas] = useState(false);
+  async function cargarMas() {
+    setCargandoMas(true);
+    try {
+      const r = await listClients(todos.length, 50);
+      setTotal(r.total);
+      setTodos((prev) => [...prev, ...r.items.filter((c) => !prev.some((p) => p.id === c.id))]);
+    } catch {
+      setTotal((t) => t ?? 0);
+    } finally {
+      setCargandoMas(false);
+    }
+  }
+  useEffect(() => { void cargarMas(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recent = useMemo(() => {
     const t = (o: OtItem) => new Date(o.appointmentStart ?? o.scheduledStart ?? o.createdAt ?? 0).getTime();
@@ -220,13 +238,30 @@ export default function ClientesPage() {
         </>
       ) : (
         <>
-          <Eyebrow>Recientes</Eyebrow>
-          {recent.length === 0 && <Empty>Escribe para buscar un cliente.</Empty>}
-          {recent.map((o) => (
-            <ChevronRow key={o.id} onClick={() => void openRecent(o)} title={o.clientName}
-              sub={`${o.plate} · ${o.appointmentWorkType || o.title}`} />
+          {recent.length > 0 && (
+            <>
+              <Eyebrow>Recientes</Eyebrow>
+              {recent.map((o) => (
+                <ChevronRow key={o.id} onClick={() => void openRecent(o)} title={o.clientName}
+                  sub={`${o.plate} · ${o.appointmentWorkType || o.title}`} />
+              ))}
+            </>
+          )}
+          <Eyebrow>{total != null ? `Todos los clientes · ${total.toLocaleString("es-ES")}` : "Todos los clientes"}</Eyebrow>
+          {total === 0 && <Empty>Todavía no hay clientes.</Empty>}
+          {todos.map((c) => (
+            <ChevronRow key={c.id} onClick={() => void openClient(c.id)}
+              title={c.company && c.company !== c.name ? `${c.name} · ${c.company}` : c.name}
+              sub={[c.plates.join(", "), c.city, c.phone].filter(Boolean).join(" · ") || undefined} />
           ))}
-          <p className="mt-6 text-[15px] text-slate-500">Están los clientes del programa de facturación y los que se crean al dar una cita.</p>
+          {total != null && todos.length < total && (
+            <div className="mt-4">
+              <Button full kind="outline" disabled={cargandoMas} onClick={() => void cargarMas()}>
+                {cargandoMas ? "Cargando…" : `Ver más (${(total - todos.length).toLocaleString("es-ES")} más)`}
+              </Button>
+            </div>
+          )}
+          <p className="mt-6 text-[15px] text-slate-500">Están los clientes del programa de facturación y los que se crean al dar una cita. Para encontrar uno rápido, escribe su nombre, teléfono, CIF o matrícula arriba.</p>
         </>
       )}
     </Shell>

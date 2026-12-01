@@ -8,6 +8,7 @@ import { ChoiceRow, CloseIcon, Msg, SlotPicker, StatusText } from "./parts";
 import {
   createAppointment,
   createAppointmentDraft,
+  getClient,
   getTechnicianAvailabilityRange,
   getTechniciansAvailabilityByDate,
   searchClients,
@@ -61,6 +62,12 @@ function NuevaCitaForm() {
   const [clientSuggestions, setClientSuggestions] = useState<ClientSummary[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Vehículos del cliente elegido (puede tener varios): se ofrecen para escoger. */
+  const [clientVehicles, setClientVehicles] = useState<Array<{ plate: string; model: string | null }>>([]);
+  /** Lista que sale al escribir la matrícula. */
+  const [plateSuggestions, setPlateSuggestions] = useState<Array<{ plate: string; model?: string | null; client?: ClientSummary }>>([]);
+  const [showPlateSuggestions, setShowPlateSuggestions] = useState(false);
+  const plateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [plateScanOpen, setPlateScanOpen] = useState(false);
   const [plateScanError, setPlateScanError] = useState("");
   const [plateScanMessage, setPlateScanMessage] = useState("");
@@ -94,11 +101,12 @@ function NuevaCitaForm() {
     if (!phone.trim() && match.phone) setPhone(match.phone);
     if (!email.trim() && match.email) setEmail(match.email);
     if (!company.trim() && match.company) setCompany(match.company);
-    if (!plate.trim() && match.plate) setPlate(match.plate);
-  }, [name, quickHistory, phone, email, company, plate]);
+    if (!plate.trim() && match.plate && clientVehicles.length <= 1) setPlate(match.plate);
+  }, [name, quickHistory, phone, email, company, plate, clientVehicles.length]);
 
   function handleNameChange(val: string) {
     setName(val);
+    setClientVehicles([]);
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (val.trim().length < 2) { setClientSuggestions([]); setShowSuggestions(false); return; }
     searchTimerRef.current = setTimeout(async () => {
@@ -110,15 +118,61 @@ function NuevaCitaForm() {
     }, 300);
   }
 
-  function applyClientSuggestion(c: ClientSummary) {
+  function fillClient(c: ClientSummary) {
     setName(c.name);
     if (c.phone) setPhone(c.phone);
     if (c.email) setEmail(c.email);
     if (c.company) setCompany(c.company);
-    if (c.plates[0]) setPlate(c.plates[0]);
-    if (c.models[0]) setModel(c.models[0]);
+  }
+
+  function applyClientSuggestion(c: ClientSummary) {
+    fillClient(c);
     setShowSuggestions(false);
     setClientSuggestions([]);
+    // Con un solo vehículo se pone solo; con varios, se ofrecen para escoger.
+    setClientVehicles(c.plates.map((p) => ({ plate: p, model: null })));
+    if (c.plates.length === 1) {
+      setPlate(c.plates[0]!);
+      if (c.models[0]) setModel(c.models[0]);
+    } else if (c.plates.length > 1) {
+      setPlate("");
+      setModel("");
+    }
+    void getClient(c.id)
+      .then((d) => { if (d) setClientVehicles(d.vehicles.map((v) => ({ plate: v.plate, model: v.model }))); })
+      .catch(() => undefined);
+  }
+
+  const normPlate = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+  function choosePlate(sug: { plate: string; model?: string | null; client?: ClientSummary }) {
+    setPlate(sug.plate);
+    if (sug.model) setModel(sug.model);
+    if (sug.client && !name.trim()) fillClient(sug.client);
+    setShowPlateSuggestions(false);
+  }
+
+  /** Al escribir la matrícula: primero los vehículos del cliente; si no hay cliente, se busca en todos. */
+  function handlePlateChange(val: string) {
+    const v = val.toUpperCase();
+    setPlate(v);
+    const n = normPlate(v);
+    if (plateTimerRef.current) clearTimeout(plateTimerRef.current);
+    if (clientVehicles.length) {
+      const list = clientVehicles.filter((x) => !n || normPlate(x.plate).includes(n));
+      setPlateSuggestions(list);
+      setShowPlateSuggestions(list.length > 0 && !(list.length === 1 && normPlate(list[0]!.plate) === n));
+      return;
+    }
+    if (n.length < 3) { setPlateSuggestions([]); setShowPlateSuggestions(false); return; }
+    plateTimerRef.current = setTimeout(async () => {
+      try {
+        const found = await searchClients(v);
+        const list = found.flatMap((c) => c.plates.filter((p) => normPlate(p).includes(n)).map((p) => ({ plate: p, client: c }))).slice(0, 8);
+        setPlateSuggestions(list);
+        setShowPlateSuggestions(list.length > 0);
+      } catch { /* silencioso */ }
+    }, 300);
   }
 
   async function loadAvailability() {
@@ -353,7 +407,7 @@ function NuevaCitaForm() {
                       >
                         <p className="text-[18px] font-extrabold text-[#0f2a44]">{c.name}{c.company ? ` — ${c.company}` : ""}</p>
                         <p className="text-[15px] text-slate-600">
-                          {[c.phone, c.plates.join(", ")].filter(Boolean).join(" · ")}
+                          {[c.phone, c.city, c.plates.length > 1 ? `${c.plates.length} vehículos` : c.plates[0], c.code ? `nº ${c.code}` : ""].filter(Boolean).join(" · ")}
                         </p>
                       </button>
                     </li>
@@ -377,15 +431,52 @@ function NuevaCitaForm() {
           {/* Vehículo */}
           <SectionHeader title="Vehículo" />
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
+            <div className="relative sm:col-span-2">
+              {clientVehicles.length > 1 && (
+                <div className="mb-3">
+                  <p className="text-[15px] font-semibold text-slate-600">Este cliente tiene {clientVehicles.length} vehículos. ¿Cuál trae?</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {clientVehicles.map((v) => {
+                      const on = normPlate(plate) === normPlate(v.plate);
+                      return (
+                        <button key={v.plate} type="button" onClick={() => choosePlate(v)}
+                          className={`rounded-xl border px-3 py-2 text-left transition ${on ? "border-[#0f2a44] bg-[#0f2a44] text-white" : "border-slate-300 bg-white text-[#0f2a44] hover:bg-slate-50"}`}>
+                          <span className="block text-[17px] font-extrabold tracking-wide">{v.plate}</span>
+                          {v.model && <span className={`block text-[13px] ${on ? "text-white/80" : "text-slate-500"}`}>{v.model}</span>}
+                        </button>
+                      );
+                    })}
+                    <button type="button" onClick={() => { setPlate(""); setModel(""); setShowPlateSuggestions(false); }}
+                      className="rounded-xl border border-dashed border-slate-400 px-3 py-2 text-[15px] font-semibold text-slate-600">
+                      Otro vehículo
+                    </button>
+                  </div>
+                </div>
+              )}
               <Field label="Matrícula">
                 <div className="flex gap-2">
-                  <input className={`${inputCls} uppercase`} placeholder="1234-ABC" autoCapitalize="characters" autoComplete="off" value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} list="plate-suggestions" />
+                  <input className={`${inputCls} uppercase`} placeholder="1234-ABC" autoCapitalize="characters" autoComplete="off" value={plate}
+                    onChange={(e) => handlePlateChange(e.target.value)}
+                    onFocus={() => { if (clientVehicles.length > 1 && !plate) { setPlateSuggestions(clientVehicles); setShowPlateSuggestions(true); } }}
+                    onBlur={() => setTimeout(() => setShowPlateSuggestions(false), 150)}
+                    list="plate-suggestions" />
                   <Button type="button" kind="outline" icon="scan" className="shrink-0" onClick={() => void startPlateScan()}>
                     Escanear
                   </Button>
                 </div>
               </Field>
+              {showPlateSuggestions && plateSuggestions.length > 0 && (
+                <ul className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-xl">
+                  {plateSuggestions.map((sug) => (
+                    <li key={`${sug.plate}_${sug.client?.id ?? ""}`} className="border-b border-slate-200 last:border-b-0">
+                      <button type="button" className="w-full px-4 py-3 text-left hover:bg-slate-50 active:bg-slate-100" onMouseDown={() => choosePlate(sug)}>
+                        <p className="text-[18px] font-extrabold tracking-wide text-[#0f2a44]">{sug.plate}</p>
+                        <p className="text-[15px] text-slate-600">{[sug.model, sug.client?.name].filter(Boolean).join(" · ") || "Vehículo del cliente"}</p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {plateScanMessage && !plateScanOpen ? <p className="mt-2 text-[15px] font-semibold text-green-700">{plateScanMessage}</p> : null}
             </div>
             <Field label="Modelo (opcional)">
