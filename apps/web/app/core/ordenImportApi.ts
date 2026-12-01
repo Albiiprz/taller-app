@@ -39,3 +39,20 @@ export async function aplicarOrden(id: string, datos: OrdenImportada, pdf: strin
 export async function getPdfOriginal(id: string): Promise<string> {
   return unwrap(await apiFetch<{ pdf: string }>(`/work-orders/${id}/orden-importada/pdf`)).pdf;
 }
+
+/** En las líneas de mano de obra, el código es el del trabajador (programa de facturación del taller). */
+export const TRABAJADOR_MO: Record<string, string> = {
+  "3": "Marisa",
+  "10": "Otros",
+  "11": "Miguel",
+  "12": "Daniel",
+  "17": "Alberto",
+  "18": "Sara",
+  "19": "Mariangeles",
+  "21": "Victor",
+  "23": "Josete",
+};
+export function trabajadorDe(l: { seccion: string; codigo: string }): string | null {
+  if (!/mano de obra/i.test(l.seccion)) return null;
+  return TRABAJADOR_MO[String(l.codigo ?? "").trim().replace(/^0+(?=\d)/, "")] ?? null;
+}

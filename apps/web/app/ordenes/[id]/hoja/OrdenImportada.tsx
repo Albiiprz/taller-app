@@ -6,7 +6,7 @@
 import { useRef, useState } from "react";
 import { I } from "../../../components/ds";
 import { eur, type OrdenSignature } from "../../../core/ordenApi";
-import { aplicarOrden, leerOrdenPdf, type DocumentoOrden, type OrdenImportada } from "../../../core/ordenImportApi";
+import { aplicarOrden, leerOrdenPdf, trabajadorDe, type DocumentoOrden, type OrdenImportada } from "../../../core/ordenImportApi";
 
 export const GARANTIA =
   "El periodo de garantía será de tres meses, salvo si se trata de vehículos industriales, en que este periodo será de quince días, considerándose extinguida antes de citados periodos si el vehículo ha recorrido más de dos mil kilómetros. Todo esto se entiende sin perjuicio del hecho de que las piezas incluidas en la reparación tengan un plazo de garantía superior, rigiendo en este caso y para estas piezas el plazo mayor.";
@@ -85,8 +85,8 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
             <tr className="oi-sec"><td colSpan={6}>{s}</td></tr>
             {d.lineas.filter((l) => l.seccion === s).map((l, i) => (
               <tr key={`${s}-${i}`}>
-                <td className="oi-code">{l.codigo}</td>
-                <td>{l.descripcion}</td>
+                <td className="oi-code">{l.codigo}{trabajadorDe(l) && <span className="oi-quien">{trabajadorDe(l)}</span>}</td>
+                <td>{l.descripcion}{trabajadorDe(l) && <span className="oi-quien-movil"> · {trabajadorDe(l)}</span>}</td>
                 <td className="num">{l.unidades.toLocaleString("es-ES", { minimumFractionDigits: 2 })}</td>
                 <td className="num">{eur(l.precio)}</td>
                 <td className="num">{l.dto ? `${l.dto} %` : "0"}</td>
@@ -188,6 +188,8 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         .oi-table .num { text-align: right; white-space: nowrap; }
         .oi-sec td { background: #eef3fb; color: #003172; font-weight: 800; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; padding: 4px 7px; }
         .oi-code { color: #64748b; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .oi-quien { display: block; font-size: 0.85em; color: #0f2a44; font-weight: 600; }
+        .oi-quien-movil { display: none; color: #64748b; }
         .oi-bottom { display: grid; grid-template-columns: 1fr 240px; gap: 14px; margin-top: 10px; break-inside: avoid; }
         .oi-cond p { margin-bottom: 5px !important; }
         .oi-check { display: inline-block; width: 10px; height: 10px; border: 1.3px solid #0f2a44; border-radius: 2px; vertical-align: -1px; margin: 0 3px 0 6px; }
@@ -217,7 +219,7 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
           .oi-logos { flex-wrap: wrap; justify-content: center; }
           .oi-grid2 .oi-box { margin-bottom: 8px; }
           .oi-meta { flex-wrap: wrap; gap: 6px 16px; }
-          .oi-table th:nth-child(1), .oi-table th:nth-child(5), .oi-table td.oi-code, .oi-table td:nth-child(5) { display: none; }
+          .oi-table th:nth-child(1), .oi-table th:nth-child(5), .oi-table td.oi-code, .oi-table td:nth-child(5) { display: none; } .oi-quien-movil { display: inline; }
         }
         @media print {
           .oi { padding: 0 1.5mm; width: auto; max-width: none; min-height: 272mm; box-shadow: none; overflow: visible; }
@@ -340,7 +342,7 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
                 <div key={i} className="flex items-start gap-3 border-b border-slate-100 px-3 py-2 text-[14px] last:border-b-0">
                   <span className="w-24 shrink-0 text-[12px] font-bold uppercase text-slate-500">{l.seccion}</span>
                   <span className="min-w-0 flex-1 text-[#0f2a44]">
-                    {l.codigo ? <span className="text-slate-500">{l.codigo} · </span> : null}{l.descripcion}
+                    {trabajadorDe(l) ? <span className="font-semibold text-slate-600">{trabajadorDe(l)} ({l.codigo}) · </span> : l.codigo ? <span className="text-slate-500">{l.codigo} · </span> : null}{l.descripcion}
                     {l.catalogo && (
                       <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
                         {l.catalogo.id ? (
