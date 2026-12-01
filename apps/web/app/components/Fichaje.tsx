@@ -1,25 +1,83 @@
 'use client';
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Button, Sheet, TextLink } from "./ds";
-import { fichar, getEquipoFichaje, getMiFichaje, pedirUbicacion, type AccionFichaje, type MiFichaje, type PersonaFichaje, type TramoHorario } from "../core/fichajeApi";
+import { Button, I, Sheet, Toast, type IconName } from "./ds";
+import {
+  avisarProblemaFichaje, fichar, getEquipoFichaje, getMiFichaje, pedirUbicacion,
+  type AccionFichaje, type MiFichaje, type PersonaFichaje, type TramoHorario, type Ubicacion,
+} from "../core/fichajeApi";
 
-const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "");
+export const hora = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "");
+const sinCero = (t: string) => (t.startsWith("0") ? t.slice(1) : t);
 const corta = (t: string) => (t.endsWith(":00") ? String(Number(t.slice(0, 2))) : t);
-const textoHorario = (h: TramoHorario[]) => h.map((t) => `${corta(t.inicio)}–${corta(t.fin)}`).join(" y ") + " h";
+export const textoHorario = (h: TramoHorario[]) => h.map((t) => `${corta(t.inicio)}–${corta(t.fin)}`).join(" y ") + " h";
+/** «8:00 – 16:00»: del principio al final del horario de hoy. */
+export const rangoHorario = (h: TramoHorario[]) => (h.length ? `${sinCero(h[0]!.inicio)} – ${sinCero(h[h.length - 1]!.fin)}` : "");
 const minutos = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const ahoraMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 
+/** sin = aún no ha fichado · trabajando · pausa · fin = ya terminó hoy · ausente = vacaciones, baja… */
+export type Fase = "sin" | "trabajando" | "pausa" | "fin" | "ausente";
+export function faseDe(me: MiFichaje | null): Fase {
+  if (!me) return "sin";
+  if (me.estado === "working") return "trabajando";
+  if (me.estado === "break") return "pausa";
+  if (me.hoyFichado) return "fin";
+  if (me.ausencia) return "ausente";
+  return "sin";
+}
+
+/** Ventana centrada (confirmar salida, problema de ubicación). */
+function Dialogo({ open, onClose, icon, iconClass, title, text, children }: {
+  open: boolean; onClose: () => void; icon: IconName; iconClass: string; title: string; text: string; children: React.ReactNode;
+}) {
+  if (!open) return null;
+  return (
+    <div className="ds-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-5" onClick={onClose}>
+      <div role="dialog" aria-label={title} className="ds-sheet relative w-full max-w-sm rounded-2xl bg-white px-6 pb-6 pt-8 text-center shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <button type="button" aria-label="Cerrar" onClick={onClose} className="absolute right-3 top-3 rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+          <I name="close" className="h-6 w-6" strokeWidth={2.2} />
+        </button>
+        <I name={icon} className={`mx-auto h-14 w-14 ${iconClass}`} strokeWidth={2} />
+        <p className="mt-3 text-[24px] font-extrabold leading-tight text-[#0f2a44]">{title}</p>
+        <p className="mt-2 text-[17px] text-slate-600">{text}</p>
+        <div className="mt-6 space-y-3">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Botón grande de fichar con su color. */
+export function BotonFichar({ tono, icon, children, ...rest }: {
+  tono: "navy" | "green" | "amber" | "red"; icon?: IconName; children: React.ReactNode;
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const cls = {
+    navy: "bg-[#0f2a44] text-white hover:bg-[#163a5c]",
+    green: "bg-green-600 text-white hover:bg-green-700",
+    amber: "border-2 border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100",
+    red: "border-2 border-red-300 bg-red-50 text-red-600 hover:bg-red-100",
+  }[tono];
+  return (
+    <button type="button" {...rest} className={`inline-flex w-full items-center justify-center gap-3 rounded-xl px-5 py-4 text-[21px] font-bold transition active:scale-[0.97] disabled:opacity-40 ${cls} ${rest.className ?? ""}`}>
+      {icon && <I name={icon} className="h-7 w-7" strokeWidth={2.2} />}
+      {children}
+    </button>
+  );
+}
+
 /**
- * Tarjeta para fichar entrada / pausa / salida (queda registrado en Tolday, con la ubicación).
- * Con `preguntarAlEntrar`, si aún no ha fichado y es su horario, pregunta nada más abrir la app.
+ * Todo lo de fichar: estado, ubicación, confirmación de salida, problema de GPS y la
+ * pregunta al abrir la app. La usan la tarjeta «Jornada» y la pantalla «Mi jornada».
  */
-export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?: boolean }) {
+export function useJornada(preguntarAlEntrar = false) {
   const [me, setMe] = useState<MiFichaje | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [aviso, setAviso] = useState("");
+  const [toast, setToast] = useState("");
   const [pregunta, setPregunta] = useState(false);
+  const [confirmarSalida, setConfirmarSalida] = useState(false);
+  const [sinGps, setSinGps] = useState<AccionFichaje | null>(null);
   const [ubicacionBloqueada, setUbicacionBloqueada] = useState(false);
 
   const load = useCallback(async () => {
@@ -27,8 +85,7 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  // La ubicación se pide sola al abrir la app (el móvil pregunta una única vez); después
-  // cada fichaje la manda sin que la persona tenga que hacer nada.
+  // La ubicación se pide sola al abrir la app (el móvil pregunta una única vez).
   useEffect(() => {
     if (!me?.enlazado || typeof navigator === "undefined" || !navigator.geolocation) return;
     let cancel = false;
@@ -47,7 +104,7 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
 
   // Al abrir la app: si es su horario y todavía no ha fichado hoy, se le pregunta (una vez al día).
   useEffect(() => {
-    if (!preguntarAlEntrar || !me?.enlazado || me.estado !== "out" || me.hoyFichado || me.ausencia || !me.horario.length) return;
+    if (!preguntarAlEntrar || !me?.enlazado || faseDe(me) !== "sin" || !me.horario.length) return;
     const now = ahoraMin();
     if (now < minutos(me.horario[0]!.inicio) - 60 || now >= minutos(me.horario[me.horario.length - 1]!.fin)) return;
     const key = `fichaje-pregunta-${new Date().toISOString().slice(0, 10)}`;
@@ -55,22 +112,17 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
     setPregunta(true);
   }, [preguntarAlEntrar, me]);
 
-  async function act(accion: AccionFichaje) {
+  function flash(msg: string) { setToast(msg); setTimeout(() => setToast(""), 3500); }
+
+  async function ejecutar(accion: AccionFichaje, ubicacion: Ubicacion | null) {
     setBusy(true);
     setError("");
-    setAviso("");
     try {
-      // La ubicación se guarda en cada fichaje. Si el móvil no la da, se avisa y se pregunta.
-      const ubicacion = await pedirUbicacion();
-      // Con zona del taller marcada, sin ubicación no se puede fichar.
-      if (!ubicacion && me?.zonaRadio) {
-        setError("No llega la ubicación del móvil. Activa la ubicación del teléfono y vuelve a pulsar.");
-        return;
-      }
-      if (!ubicacion && !window.confirm("No se ha podido obtener tu ubicación (revisa el permiso de ubicación del navegador). ¿Fichar igualmente sin ubicación?")) return;
       setMe(await fichar(accion, ubicacion));
-      setAviso(ubicacion ? "Fichaje guardado con tu ubicación." : "Fichaje guardado sin ubicación.");
+      flash(ubicacion ? "Fichaje guardado con tu ubicación." : "Fichaje guardado sin ubicación.");
       setPregunta(false);
+      setConfirmarSalida(false);
+      setSinGps(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo fichar.");
     } finally {
@@ -78,73 +130,174 @@ export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?:
     }
   }
 
-  if (!me && !error) return null;
-  if (me && !me.activo) return null;
+  /** Fichar: primero la ubicación; si el móvil no la da, se pregunta qué hacer. */
+  async function act(accion: AccionFichaje) {
+    setError("");
+    setBusy(true);
+    const ubicacion = await pedirUbicacion();
+    setBusy(false);
+    if (!ubicacion) { setSinGps(accion); return; }
+    await ejecutar(accion, ubicacion);
+  }
 
-  const estado = me?.estado ?? "out";
-  const color = estado === "working" ? "bg-green-600" : estado === "break" ? "bg-amber-500" : "bg-slate-400";
-  const texto = !me?.enlazado
-    ? "Tu usuario no está enlazado con Tolday. Avisa a Administración."
-    : estado === "working" ? `Trabajando desde las ${hora(me.desde)}`
-    : estado === "break" ? `En pausa desde las ${hora(me.desde)}`
-    : me.ausencia ? `Hoy: ${me.ausencia}. No hace falta fichar.`
-    : "Fuera · todavía no has fichado la entrada";
+  async function avisarAdmin() {
+    try {
+      await avisarProblemaFichaje();
+      setSinGps(null);
+      flash("Aviso enviado a Administración.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo avisar.");
+    }
+  }
 
-  return (
-    <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
-      <div className="flex items-center gap-3">
-        <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${color}`} />
-        <p className="flex-1 text-[18px] font-bold text-[#0f2a44]">Fichaje</p>
-        {me?.entrada && estado !== "out" && <span className="text-[14px] text-slate-500">Entrada {hora(me.entrada)}</span>}
-      </div>
-      <p className="mt-1 text-[16px] text-slate-600">{texto}</p>
-      {me?.enlazado && (
-        <div className="mt-3 flex gap-2">
-          {estado === "out" && <Button full size="lg" kind="success" disabled={busy} onClick={() => void act("entrada")}>Fichar entrada</Button>}
-          {estado === "working" && (
-            <>
-              <Button full kind="outline" disabled={busy} onClick={() => void act("pausa")}>Pausa</Button>
-              <Button full kind="danger" disabled={busy} onClick={() => { if (window.confirm("¿Fichar la salida? Se cierra tu jornada de hoy.")) void act("salida"); }}>Fichar salida</Button>
-            </>
-          )}
-          {estado === "break" && <Button full size="lg" disabled={busy} onClick={() => void act("vuelta")}>Volver de la pausa</Button>}
-        </div>
-      )}
-      {me?.enlazado && me.horario.length > 0 && (
-        <p className="mt-2 text-[15px] text-slate-600">
-          Tu horario hoy: <b className="font-semibold text-[#0f2a44]">{textoHorario(me.horario)}</b>
-          {estado !== "out" && <> · salida automática a las {me.horario[me.horario.length - 1]!.fin}</>}
-        </p>
-      )}
-      {ubicacionBloqueada && (
-        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[14px] text-amber-800">
-          La ubicación está bloqueada para esta app. Se arregla una sola vez: en el navegador, toca el candado junto a la dirección → Permisos → Ubicación → Permitir.
-        </p>
-      )}
-      {aviso && <p className="mt-2 text-[15px] font-semibold text-green-700">{aviso}</p>}
-      {error && <p className="mt-2 text-[15px] font-semibold text-red-600">{error}</p>}
-      <p className="mt-2 text-[13px] text-slate-400">
-        Se guarda en Tolday (registro oficial de jornada) con tu ubicación en el momento de fichar.
-        {me?.zonaRadio ? ` Solo se puede fichar en el taller (a menos de ${me.zonaRadio} m).` : ""}
-      </p>
-      {me?.enlazado && <div className="mt-2"><TextLink href="/fichaje/horas">Mis horas y correcciones</TextLink></div>}
-
+  const dialogos = (
+    <>
       <Sheet open={pregunta} title="¿Fichas la entrada?" onClose={() => setPregunta(false)}>
         <p className="text-[18px] text-slate-700">
           Todavía no has fichado hoy.{me?.horario.length ? <> Tu horario: <b>{textoHorario(me.horario)}</b>.</> : null}
         </p>
         <p className="mt-2 text-[15px] text-slate-500">Se guardará tu ubicación en este momento.</p>
         <div className="mt-5 space-y-2">
-          <Button full size="lg" kind="success" disabled={busy} onClick={() => void act("entrada")}>Fichar entrada</Button>
+          <BotonFichar tono="navy" icon="play" disabled={busy} onClick={() => void act("entrada")}>Fichar entrada</BotonFichar>
           <Button full kind="outline" onClick={() => setPregunta(false)}>Ahora no</Button>
         </div>
         {error && <p className="mt-3 text-[15px] font-semibold text-red-600">{error}</p>}
       </Sheet>
+
+      <Dialogo open={confirmarSalida} onClose={() => setConfirmarSalida(false)} icon="logout" iconClass="text-red-600"
+        title="¿Fichar la salida?" text="Se cerrará tu jornada de hoy.">
+        <button type="button" disabled={busy} onClick={() => { setConfirmarSalida(false); void act("salida"); }}
+          className="w-full rounded-xl bg-red-600 px-5 py-4 text-[20px] font-bold text-white transition hover:bg-red-700 active:scale-[0.97] disabled:opacity-40">
+          Sí, fichar salida
+        </button>
+        <Button full kind="outline" onClick={() => setConfirmarSalida(false)}>Cancelar</Button>
+      </Dialogo>
+
+      <Dialogo open={Boolean(sinGps)} onClose={() => setSinGps(null)} icon="pin" iconClass="text-sky-600"
+        title="No se ha podido obtener tu ubicación"
+        text={me?.zonaRadio ? "Revisa el GPS o la conexión. Solo se puede fichar en el taller." : "Revisa el GPS o la conexión."}>
+        {me?.zonaRadio ? (
+          <Button full icon="pin" disabled={busy} onClick={() => { const a = sinGps; setSinGps(null); if (a) void act(a); }}>Volver a intentarlo</Button>
+        ) : (
+          <Button full icon="pin" disabled={busy} onClick={() => { if (sinGps) void ejecutar(sinGps, null); }}>Fichar de todas formas</Button>
+        )}
+        <Button full kind="outline" icon="chat" onClick={() => void avisarAdmin()}>Avisar a administración</Button>
+        <button type="button" onClick={() => setSinGps(null)} className="w-full py-2 text-[17px] font-semibold text-[#0f2a44]">Cancelar</button>
+        {error && <p className="text-[15px] font-semibold text-red-600">{error}</p>}
+      </Dialogo>
+
+      <Toast message={toast} />
+    </>
+  );
+
+  return {
+    me, fase: faseDe(me), busy, error, ubicacionBloqueada, dialogos,
+    act: (a: AccionFichaje) => void act(a),
+    pedirSalida: () => { setError(""); setConfirmarSalida(true); },
+  };
+}
+
+export function AvisoUbicacionBloqueada() {
+  return (
+    <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[14px] text-amber-800">
+      La ubicación está bloqueada para esta app. Se arregla una sola vez: en el navegador, toca el candado junto a la dirección → Permisos → Ubicación → Permitir.
+    </p>
+  );
+}
+
+/**
+ * Tarjeta «Jornada» de la pantalla principal: sin iniciar, trabajando, en pausa o
+ * finalizada. Al pulsarla se abre «Mi jornada». Queda registrado en Tolday con la ubicación.
+ */
+export function FichajeCard({ preguntarAlEntrar = false }: { preguntarAlEntrar?: boolean }) {
+  const j = useJornada(preguntarAlEntrar);
+  const { me, fase, busy } = j;
+
+  if (!me && !j.error) return null;
+  if (me && !me.activo) return null;
+  if (!me?.enlazado) {
+    return (
+      <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+        <p className="text-[20px] font-extrabold text-[#0f2a44]">Jornada</p>
+        <p className="mt-1 text-[16px] text-slate-600">{me ? "Tu usuario no está enlazado con Tolday. Avisa a Administración." : j.error}</p>
+      </div>
+    );
+  }
+
+  const tono = {
+    sin: "border-slate-200 bg-slate-50",
+    ausente: "border-slate-200 bg-slate-50",
+    trabajando: "border-green-200 bg-green-50",
+    pausa: "border-amber-200 bg-amber-50",
+    fin: "border-green-100 bg-green-50/60",
+  }[fase];
+  const icono =
+    fase === "trabajando" ? <span className="h-6 w-6 rounded-full bg-green-600 shadow-[0_0_0_6px_rgba(22,163,74,0.15)]" />
+    : fase === "pausa" ? <span className="h-6 w-6 rounded-full bg-amber-500 shadow-[0_0_0_6px_rgba(245,158,11,0.18)]" />
+    : fase === "fin" ? <I name="checkCircle" className="h-11 w-11 text-green-600" strokeWidth={2} />
+    : <I name={fase === "ausente" ? "umbrella" : "clock"} className="h-11 w-11 text-slate-500" strokeWidth={1.8} />;
+  const sub =
+    fase === "trabajando" ? `Trabajando desde ${hora(me.entrada ?? me.desde)}`
+    : fase === "pausa" ? `En pausa desde ${hora(me.desde)}`
+    : fase === "fin" ? (me.jornadaHoy ? `${hora(me.jornadaHoy.entrada)} – ${hora(me.jornadaHoy.salida)}` : "Hasta mañana")
+    : fase === "ausente" ? `Hoy: ${me.ausencia}. No hace falta fichar.`
+    : "Sin iniciar";
+
+  return (
+    <div className={`ds-fade mt-4 rounded-2xl border p-4 transition-colors duration-300 ${tono}`}>
+      <Link href="/fichaje" className="flex items-center gap-4" aria-label="Abrir mi jornada">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center">{icono}</span>
+        <span className="h-11 w-px shrink-0 bg-slate-300" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[23px] font-extrabold leading-tight text-[#0f2a44]">{fase === "fin" ? "Jornada finalizada" : "Jornada"}</span>
+          <span className="block text-[17px] text-slate-700">{sub}</span>
+        </span>
+      </Link>
+
+      <div className="mt-4">
+        {fase === "sin" && <BotonFichar tono="navy" icon="play" disabled={busy} onClick={() => j.act("entrada")}>Fichar entrada</BotonFichar>}
+        {fase === "trabajando" && (
+          <div className="grid grid-cols-2 gap-3">
+            <button type="button" disabled={busy} onClick={() => j.act("pausa")}
+              className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border-2 border-slate-300 bg-white px-2 py-3.5 text-[18px] font-bold text-[#0f2a44] transition active:scale-[0.97] disabled:opacity-40">
+              <I name="cup" className="h-6 w-6" strokeWidth={2.1} />Pausa
+            </button>
+            <button type="button" disabled={busy} onClick={j.pedirSalida}
+              className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border-2 border-red-300 bg-white px-2 py-3.5 text-[18px] font-bold text-red-600 transition active:scale-[0.97] disabled:opacity-40">
+              <I name="logout" className="h-6 w-6" strokeWidth={2.1} />Fichar salida
+            </button>
+          </div>
+        )}
+        {fase === "pausa" && (
+          <>
+            <BotonFichar tono="navy" icon="play" disabled={busy} onClick={() => j.act("vuelta")}>Volver de la pausa</BotonFichar>
+            <button type="button" disabled={busy} onClick={j.pedirSalida} className="mt-3 block w-full text-center text-[17px] font-semibold text-[#0f2a44] underline underline-offset-4">
+              Finalizar jornada
+            </button>
+          </>
+        )}
+        {fase === "fin" && (
+          <Link href="/fichaje/horas" className="flex items-center justify-center gap-1 text-[18px] font-semibold text-[#0f2a44] underline underline-offset-4">
+            Ver registro <I name="chevron" className="h-5 w-5" strokeWidth={2.4} />
+          </Link>
+        )}
+      </div>
+
+      {j.ubicacionBloqueada && fase !== "fin" && <AvisoUbicacionBloqueada />}
+      {j.error && <p className="mt-3 text-[15px] font-semibold text-red-600">{j.error}</p>}
+      {j.dialogos}
     </div>
   );
 }
 
-/** Quién está dentro, en pausa o fuera (para oficina). */
+/** Texto y color de cada persona en «Quién está». */
+export function estadoPersona(p: PersonaFichaje) {
+  if (p.estado === "working") return { texto: "Trabajando", sub: `Desde ${hora(p.entrada ?? p.desde)}`, punto: "bg-green-600", pill: "bg-green-50 text-green-800" };
+  if (p.estado === "break") return { texto: "En pausa", sub: `Desde ${hora(p.desde)}`, punto: "bg-amber-500", pill: "bg-amber-50 text-amber-800" };
+  return { texto: "Fuera", sub: p.hoyFichado ? "Jornada terminada" : "Sin fichar hoy", punto: "bg-slate-300", pill: "bg-slate-100 text-slate-600" };
+}
+
+/** Quién está dentro, en pausa o fuera (resumen para oficina; el detalle en /fichaje/equipo). */
 export function QuienEsta() {
   const [personas, setPersonas] = useState<PersonaFichaje[] | null>(null);
   useEffect(() => {
@@ -157,17 +310,22 @@ export function QuienEsta() {
   if (!personas || personas.length === 0) return null;
   const dentro = personas.filter((p) => p.estado !== "out").length;
   return (
-    <div className="mt-4 rounded-xl border border-slate-200 px-4 py-3">
-      <p className="text-[15px] font-bold text-slate-600">Quién está · <span className="text-[#0f2a44]">{dentro} de {personas.length} dentro</span></p>
+    <Link href="/fichaje/equipo" className="mt-4 block rounded-xl border border-slate-200 px-4 py-3 transition hover:bg-slate-50">
+      <p className="flex items-center text-[15px] font-bold text-slate-600">
+        <span className="flex-1">Quién está · <span className="text-[#0f2a44]">{dentro} de {personas.length} dentro</span></span>
+        <span className="flex items-center text-[#0f2a44]">Ver todos<I name="chevron" className="h-4 w-4" strokeWidth={2.4} /></span>
+      </p>
       <div className="mt-2 flex flex-wrap gap-2">
-        {personas.map((p) => (
-          <span key={p.id} title={p.estado === "out" ? "Fuera" : `${p.estado === "break" ? "En pausa" : "Dentro"} desde las ${hora(p.desde)}`}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[15px] font-semibold ${p.estado === "working" ? "bg-green-50 text-green-800" : p.estado === "break" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-500"}`}>
-            <span className={`h-2.5 w-2.5 rounded-full ${p.estado === "working" ? "bg-green-600" : p.estado === "break" ? "bg-amber-500" : "bg-slate-400"}`} />
-            {p.nombre}{p.estado === "break" ? " · pausa" : ""}
-          </span>
-        ))}
+        {personas.map((p) => {
+          const e = estadoPersona(p);
+          return (
+            <span key={p.id} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[15px] font-semibold ${e.pill}`}>
+              <span className={`h-2.5 w-2.5 rounded-full ${e.punto}`} />
+              {p.nombre}{p.estado === "break" ? " · pausa" : ""}
+            </span>
+          );
+        })}
       </div>
-    </div>
+    </Link>
   );
 }

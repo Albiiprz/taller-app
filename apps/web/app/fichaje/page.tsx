@@ -1,0 +1,116 @@
+'use client';
+
+import Link from "next/link";
+import { Empty, I, PageHeader, Shell } from "../components/ds";
+import { AvisoUbicacionBloqueada, BotonFichar, hora, rangoHorario, textoHorario, useJornada } from "../components/Fichaje";
+
+/** Mi jornada: fichar entrada, pausa y salida en grande (queda en Tolday con la ubicación). */
+export default function MiJornadaPage() {
+  const j = useJornada(false);
+  const { me, fase, busy } = j;
+
+  const tarjeta = {
+    sin: "bg-slate-100",
+    ausente: "bg-slate-100",
+    trabajando: "bg-green-100/70",
+    pausa: "bg-amber-100/70",
+    fin: "bg-sky-50",
+  }[fase];
+
+  return (
+    <Shell back="/">
+      <PageHeader title="Mi jornada" />
+      {!me && !j.error && <Empty>Cargando…</Empty>}
+      {j.error && !me && <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{j.error}</p>}
+      {me && !me.activo && <Empty>El fichaje no está activado.</Empty>}
+      {me?.activo && !me.enlazado && <Empty>Tu usuario no está enlazado con Tolday. Avisa a Administración.</Empty>}
+
+      {me?.enlazado && (
+        <div className="mx-auto max-w-md">
+          <div key={fase} className={`ds-fade rounded-3xl px-6 py-8 text-center transition-colors duration-300 ${tarjeta}`}>
+            {fase === "sin" && (
+              <>
+                <I name="calendar" className="mx-auto h-14 w-14 text-slate-500" strokeWidth={1.8} />
+                <p className="mt-3 text-[18px] text-slate-600">Hoy</p>
+                {me.horario.length > 0 && <p className="text-[18px] text-slate-600">{rangoHorario(me.horario)}</p>}
+                <p className="mt-1 text-[38px] font-extrabold leading-tight text-[#0f2a44]">Sin fichar</p>
+              </>
+            )}
+            {fase === "ausente" && (
+              <>
+                <I name="umbrella" className="mx-auto h-14 w-14 text-slate-500" strokeWidth={1.8} />
+                <p className="mt-3 text-[18px] text-slate-600">Hoy</p>
+                <p className="mt-1 text-[38px] font-extrabold leading-tight text-[#0f2a44]">{me.ausencia}</p>
+                <p className="mt-1 text-[17px] text-slate-600">No hace falta fichar.</p>
+              </>
+            )}
+            {fase === "trabajando" && (
+              <>
+                <I name="clock" className="mx-auto h-16 w-16 text-green-600" strokeWidth={2} />
+                <p className="mt-3 text-[38px] font-extrabold leading-tight text-[#0f2a44]">Trabajando</p>
+                <p className="text-[19px] text-slate-700">Desde las {hora(me.entrada ?? me.desde)}</p>
+              </>
+            )}
+            {fase === "pausa" && (
+              <>
+                <I name="cup" className="mx-auto h-16 w-16 text-amber-500" strokeWidth={2} />
+                <p className="mt-3 text-[38px] font-extrabold leading-tight text-[#0f2a44]">En pausa</p>
+                <p className="text-[19px] text-slate-700">Desde las {hora(me.desde)}</p>
+              </>
+            )}
+            {fase === "fin" && (
+              <>
+                <I name="checkCircle" className="mx-auto h-16 w-16 text-green-600" strokeWidth={2} />
+                <p className="mt-3 text-[32px] font-extrabold leading-tight text-[#0f2a44]">Jornada finalizada</p>
+                {me.jornadaHoy && (
+                  <div className="mx-auto mt-4 max-w-xs space-y-2 rounded-2xl bg-white/70 px-5 py-4 text-left text-[20px] text-[#0f2a44]">
+                    <p className="flex items-center gap-3"><I name="login" className="h-6 w-6 shrink-0" strokeWidth={2} />Entrada: <b className="font-semibold">{hora(me.jornadaHoy.entrada)}</b></p>
+                    <p className="flex items-center gap-3"><I name="logout" className="h-6 w-6 shrink-0" strokeWidth={2} />Salida: <b className="font-semibold">{hora(me.jornadaHoy.salida)}</b></p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="mt-5 space-y-3">
+            {fase === "sin" && <BotonFichar tono="navy" icon="play" disabled={busy} onClick={() => j.act("entrada")}>Fichar entrada</BotonFichar>}
+            {fase === "trabajando" && (
+              <>
+                <BotonFichar tono="amber" icon="cup" disabled={busy} onClick={() => j.act("pausa")}>Pausa</BotonFichar>
+                <BotonFichar tono="red" icon="logout" disabled={busy} onClick={j.pedirSalida}>Fichar salida</BotonFichar>
+              </>
+            )}
+            {fase === "pausa" && (
+              <>
+                <BotonFichar tono="green" icon="play" disabled={busy} onClick={() => j.act("vuelta")}>Volver al trabajo</BotonFichar>
+                <BotonFichar tono="red" icon="logout" disabled={busy} onClick={j.pedirSalida}>Fichar salida</BotonFichar>
+              </>
+            )}
+            <Link href="/fichaje/horas" className="flex items-center gap-3 rounded-2xl border border-slate-300 px-5 py-4 text-[19px] font-semibold text-[#0f2a44] transition hover:bg-slate-50">
+              <I name="calendar" className="h-7 w-7 shrink-0" strokeWidth={1.9} />
+              <span className="flex-1">Ver mis fichajes</span>
+              <I name="chevron" className="h-6 w-6" strokeWidth={2.2} />
+            </Link>
+          </div>
+
+          {j.error && <p className="mt-3 text-[16px] font-semibold text-red-600">{j.error}</p>}
+          {j.ubicacionBloqueada && fase !== "fin" && <AvisoUbicacionBloqueada />}
+
+          <div className="mt-5 space-y-1 text-[15px] text-slate-500">
+            {me.horario.length > 0 && (
+              <p>
+                Tu horario hoy: <b className="font-semibold text-slate-700">{textoHorario(me.horario)}</b>
+                {(fase === "trabajando" || fase === "pausa") && <> · salida automática a las {me.horario[me.horario.length - 1]!.fin}</>}
+              </p>
+            )}
+            <p>
+              Se guarda en Tolday (registro oficial de jornada) con tu ubicación en el momento de fichar.
+              {me.zonaRadio ? ` Solo se puede fichar en el taller (a menos de ${me.zonaRadio} m).` : ""}
+            </p>
+          </div>
+        </div>
+      )}
+      {j.dialogos}
+    </Shell>
+  );
+}

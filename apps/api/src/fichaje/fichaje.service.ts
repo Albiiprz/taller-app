@@ -375,7 +375,33 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
       `/status?employeeIds=${employeeId}`,
     );
     const z = await this.zona();
-    return { activo: true, enlazado: true, ...this.view(states[0]), horario, zonaRadio: z?.radio ?? null, ausencia: await this.ausenciaHoy(userId) };
+    const v = this.view(states[0]);
+    // Jornada ya cerrada hoy: su entrada y su salida, para «Jornada finalizada».
+    let jornadaHoy: { entrada: string | null; salida: string | null } | null = null;
+    if (v.estado === 'out' && v.hoyFichado) {
+      const hoy = madridAhora().ymd;
+      const { sessions } = await this.tolday<{ sessions: Array<{ date: string; startedAt: string | null; endedAt: string | null }> }>(
+        `/sessions?employeeId=${employeeId}&from=${hoy}&to=${hoy}`,
+      ).catch(() => ({ sessions: [] as Array<{ date: string; startedAt: string | null; endedAt: string | null }> }));
+      const s = sessions.find((x) => x.date === hoy);
+      if (s) jornadaHoy = { entrada: s.startedAt, salida: s.endedAt };
+    }
+    return { activo: true, enlazado: true, ...v, horario, zonaRadio: z?.radio ?? null, ausencia: await this.ausenciaHoy(userId), jornadaHoy };
+  }
+
+  /** «Avisar a administración»: el móvil no da la ubicación y la persona no puede fichar. */
+  async avisarProblema(userId: number) {
+    const quien = (await this.db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])).rows[0]?.name ?? 'Alguien';
+    await this.avisos.notify({
+      tipo: 'FICHAJE_PROBLEMA',
+      roles: ['Administración'],
+      exceptName: quien,
+      title: `${quien} no puede fichar`,
+      body: 'Su móvil no da la ubicación. Revisa con esa persona el GPS o anota su hora a mano con una corrección.',
+      url: '/fichaje/equipo',
+      urgente: true,
+    });
+    return { ok: true };
   }
 
   async clock(userId: number, accion: Accion, ubicacion: Ubicacion = {}) {
@@ -405,7 +431,14 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException(`Estás a ${texto} del taller. Solo se puede fichar en el taller (a menos de ${z.radio} m).`);
       }
     }
-    const { state } = await this.tolday<{ state: ToldayState }>('/clock', {
+    // «Fichar salida» o «Finalizar jornada» estando en pausa: primero se cierra la pausa.
+    if (accion === 'salida') {
+      const { states } = await this.tolday<{ states: ToldayState[] }>(`/status?employeeIds=${employeeId}`);
+      if (states[0]?.state === 'break') {
+        await this.tolday('/clock', { method: 'POST', body: JSON.stringify({ employeeId, action: 'break_end' }) });
+      }
+    }
+    await this.tolday<{ state: ToldayState }>('/clock', {
       method: 'POST',
       body: JSON.stringify({
         employeeId,
@@ -419,13 +452,7 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
             : undefined,
       }),
     });
-    return {
-      activo: true,
-      enlazado: true,
-      ...this.view(state),
-      horario: await this.horarioHoy(userId),
-      zonaRadio: z?.radio ?? null,
-    };
+    return this.mine(userId);
   }
 
   /** Quién está dentro, en pausa o fuera (para oficina). */

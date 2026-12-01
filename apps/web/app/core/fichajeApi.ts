@@ -5,10 +5,10 @@ type ApiWrapped<T> = { statusCode: number; data: T; error?: string | null };
 /** Fichajes con Tolday (registro oficial de jornada). */
 export type EstadoFichaje = "out" | "working" | "break";
 export type TramoHorario = { inicio: string; fin: string };
-export type MiFichaje = { activo: boolean; enlazado: boolean; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado: boolean; horario: TramoHorario[]; zonaRadio?: number | null; ausencia?: string | null };
+export type MiFichaje = { activo: boolean; enlazado: boolean; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado: boolean; horario: TramoHorario[]; zonaRadio?: number | null; ausencia?: string | null; jornadaHoy?: { entrada: string | null; salida: string | null } | null };
 export type Ubicacion = { lat: number; lon: number; precision: number };
 export type AccionFichaje = "entrada" | "pausa" | "vuelta" | "salida";
-export type PersonaFichaje = { id: string; nombre: string; estado: EstadoFichaje; desde: string | null; entrada: string | null };
+export type PersonaFichaje = { id: string; nombre: string; estado: EstadoFichaje; desde: string | null; entrada: string | null; hoyFichado?: boolean };
 
 export async function getMiFichaje(): Promise<MiFichaje> {
   return unwrap(await apiFetch<MiFichaje | ApiWrapped<MiFichaje>>("/fichaje/yo"));
@@ -78,3 +78,8 @@ export function textoMinutos(min: number): string {
 }
 
 export const TEXTO_ACCION: Record<AccionFichaje, string> = { entrada: "Entrada", pausa: "Inicio de pausa", vuelta: "Vuelta de la pausa", salida: "Salida" };
+
+/** «Avisar a administración» cuando el móvil no da la ubicación. */
+export async function avisarProblemaFichaje(): Promise<void> {
+  unwrap(await apiFetch<{ ok: boolean } | ApiWrapped<{ ok: boolean }>>("/fichaje/yo/aviso", { method: "POST", body: "{}" }));
+}

@@ -14,7 +14,8 @@ export default function AdministracionPage() {
         <div>
           <LinkRow icon="user" label="Usuarios" href="/ajustes/usuarios" />
           <LinkRow icon="download" label="Exportar datos" href="/exportar" />
-          <LinkRow icon="clock" label="Fichaje · dónde se puede fichar" href="/ajustes/fichaje" />
+          <LinkRow icon="user" label="Quién está ahora" href="/fichaje/equipo" />
+          <LinkRow icon="clock" label="Zona de fichaje" href="/ajustes/fichaje" />
           <LinkRow icon="clock" label="Fichaje · correcciones" href="/fichaje/correcciones" />
         </div>
       ) : (

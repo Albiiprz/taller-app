@@ -28,6 +28,12 @@ export class FichajeController {
     return ok(await this.fichaje.clock(userIdOf(req), body?.accion as Accion, { lat: body?.lat, lon: body?.lon, precision: body?.precision }));
   }
 
+  /** No puedo fichar (el móvil no da la ubicación): avisa a Administración. */
+  @Post('yo/aviso')
+  async avisar(@Req() req: { user?: { sub?: string } }) {
+    return ok(await this.fichaje.avisarProblema(userIdOf(req)));
+  }
+
   /** Zona donde se puede fichar (Administración). */
   @Get('zona')
   @Roles('ADMIN')

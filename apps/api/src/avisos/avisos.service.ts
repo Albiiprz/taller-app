@@ -23,6 +23,7 @@ export const TIPOS_AVISO = {
   },
   TACOGRAFO: { label: 'Revisiones de tacógrafo por avisar', para: 'oficina' },
   CORRECCION_FICHAJE: { label: 'Alguien pide corregir un fichaje', para: 'oficina' },
+  FICHAJE_PROBLEMA: { label: 'Alguien no puede fichar (sin ubicación)', para: 'oficina' },
   CITA_TUYA: { label: 'Te dan, cambian o quitan una cita', para: 'taller' },
   CORRECCION_RESPUESTA: { label: 'Te aprueban o rechazan una corrección de fichaje', para: 'taller' },
   EXTRA_RESPUESTA: {
