@@ -98,6 +98,15 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
   const roles = (activeUser?.roles ?? []) as string[];
   const isOffice = roles.some((r) => ["Administración", "Oficina"].includes(r));
   const [orders, setOrders] = useState<OtItem[]>([]);
+  // Ordenador (≥1024 px): el fichaje va en la columna izquierda; en el móvil, en su sitio de siempre.
+  const [isDesktop, setIsDesktop] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const on = () => setIsDesktop(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [products, setProducts] = useState<Product[]>([]);
   const [tacho, setTacho] = useState<TachoReminder[]>([]);
   const [sums, setSums] = useState<Record<string, OrdenSummary>>({});
@@ -382,11 +391,24 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     ]} />
   );
 
+  // Ordenador: columna izquierda con el fichaje (como la del calendario); el resto, a todo el ancho.
+  const fichaje = (
+    <>
+      <FichajeCard preguntarAlEntrar />
+      <QuienEsta />
+    </>
+  );
+
   return (
-    <Shell wide>
+    <Shell full>
       {errorBox}
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10">
-        <div>
+      <div className="lg:grid lg:grid-cols-[310px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[310px_minmax(0,1fr)_360px]">
+        {isDesktop && (
+          <aside className="lg:sticky lg:top-[88px] lg:max-h-[calc(100vh-100px)] lg:self-start lg:overflow-y-auto [&>*:first-child]:mt-0">
+            {fichaje}
+          </aside>
+        )}
+        <div className="min-w-0">
           <PageHeader title="Hoy" subtitle={todayLong()} right={isOffice ? (
             <Link href="/citas/nueva" className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#0f2a44] px-4 py-3 text-[17px] font-bold text-white">
               <I name="plus" className="h-5 w-5" strokeWidth={2.4} />Nueva cita
@@ -396,8 +418,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           {search}
           <p className="mt-2 text-right"><TextLink href="/ordenes">Ver todo el historial</TextLink></p>
           <div className="mt-5">{kpis}</div>
-          <FichajeCard preguntarAlEntrar />
-          <QuienEsta />
+          {!isDesktop && fichaje}
           {avisosText && <AlertBar onClick={() => setShowAvisos((v) => !v)}>{avisosText}</AlertBar>}
           {isOffice && manana.length > 0 && (
             <Link href="/avisos/manana" className="mt-3 flex w-full items-center gap-3 rounded-xl border border-slate-300 px-4 py-3 text-left text-[17px] font-semibold text-[#0f2a44]">
@@ -448,8 +469,8 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
           )}
           </div>
 
-          {/* En el móvil, debajo; en el ordenador, columna derecha */}
-          <div className="lg:hidden">
+          {/* En el móvil y en pantallas medianas, debajo; en pantallas grandes, columna derecha */}
+          <div className="xl:hidden">
             <SectionHeader id="taller" title="En taller" right={plural(groups.taller.length, "vehículo", "vehículos")} />
             {groups.taller.length === 0 ? <Empty>Nada en el taller ahora.</Empty> : groups.taller.map((o) => (
               <Row key={o.id} title={carName(o)} sub={`${carSub(o)}${o.technicianName ? ` · ${o.technicianName}` : ""}`} href={`/ordenes/${o.id}`}
@@ -463,7 +484,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
         </div>
 
         {/* Fija a la derecha al bajar; si hay muchos coches, se desplaza por dentro. */}
-        <aside className="hidden border-l border-slate-200 pl-10 lg:sticky lg:top-[96px] lg:block lg:max-h-[calc(100vh-112px)] lg:self-start lg:overflow-y-auto">
+        <aside className="hidden border-l border-slate-200 pl-8 xl:sticky xl:top-[96px] xl:block xl:max-h-[calc(100vh-112px)] xl:self-start xl:overflow-y-auto">
           <h2 className="mt-2 text-[30px] font-extrabold tracking-tight text-[#0f2a44]">En taller y listos</h2>
           <div {...dropZone("taller")} >
           <p className="mt-6 rounded-lg bg-amber-50 px-4 py-2 text-[18px] font-bold text-amber-700">En taller</p>
