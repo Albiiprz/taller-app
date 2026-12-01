@@ -48,6 +48,9 @@ function NuevaCitaForm() {
   const [morningSlots, setMorningSlots] = useState<Array<{ startAt: string; endAt: string }>>([]);
   const [afternoonSlots, setAfternoonSlots] = useState<Array<{ startAt: string; endAt: string }>>([]);
   const [selectedSlot, setSelectedSlot] = useState<{ startAt: string; endAt: string } | null>(null);
+  // Si se viene desde un hueco del calendario: persona y hora ya elegidas.
+  const wantedTech = useRef(searchParams.get("tecnico"));
+  const wantedTime = useRef(searchParams.get("hora"));
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -127,7 +130,13 @@ function NuevaCitaForm() {
     try {
       const rows = await getTechniciansAvailabilityByDate({ date, durationMinutes: duration });
       setTechnicians(rows);
-      if (!selectedTechId && rows[0]) setSelectedTechId(rows[0].technicianId);
+      if (!selectedTechId && rows[0]) {
+        // Desde un hueco del calendario: la persona pedida o, si no, la primera libre a esa hora.
+        const freeAt = (r: AvailabilityTechnicianDay) => [...r.slots.morning, ...r.slots.afternoon]
+          .some((sl) => new Date(sl.startAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) === wantedTime.current);
+        const pick = rows.find((r) => r.technicianId === wantedTech.current) ?? (wantedTime.current ? rows.find(freeAt) : undefined) ?? rows[0];
+        setSelectedTechId(pick.technicianId);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "No pude mirar los huecos libres.");
       setTechnicians([]);
@@ -155,6 +164,14 @@ function NuevaCitaForm() {
         const upcoming = (slot: { startAt: string }) => new Date(slot.startAt).getTime() > Date.now();
         setMorningSlots(day.morningSlots.filter(upcoming));
         setAfternoonSlots(day.afternoonSlots.filter(upcoming));
+        if (wantedTime.current) {
+          const hora = wantedTime.current;
+          wantedTime.current = null;
+          const hit = [...day.morningSlots, ...day.afternoonSlots].filter(upcoming)
+            .find((s) => new Date(s.startAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) === hora);
+          if (hit) setSelectedSlot(hit);
+          else setError(`A las ${hora} no hay hueco con esta persona: elige otra hora u otra persona.`);
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : "No pude cargar las horas libres de ese día.");
         setDayStatus("RED");

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertBar, Button, Empty, Field, I, inputCls, PageHeader, SectionHeader, Segmented, Sheet, Shell, Toast } from "../components/ds";
 import { useSession } from "../components/useSession";
 import { timeBlockFormLabel } from "../core/labels";
@@ -271,6 +272,7 @@ export default function CalendarioPage() {
   const [okMsg, setOkMsg] = useState("");
   const [pane, setPane] = useState<CalendarPane>("summary");
   const [summaryView, setSummaryView] = useState<SummaryView>("week");
+  const router = useRouter();
   const [activeEvent, setActiveEvent] = useState<UiSummaryEvent | null>(null);
 
   const [blockTech, setBlockTech] = useState("");
@@ -634,6 +636,21 @@ export default function CalendarioPage() {
       return { ...tech, color, blocks };
     });
   }, [orderedItems]);
+
+  // Huecos de media hora pulsables para crear una cita (no en el pasado).
+  const HALF_HOURS = Array.from({ length: (DAY_END_MINUTES - DAY_START_MINUTES) / 30 }, (_, i) => DAY_START_MINUTES + i * 30);
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const isPastSlot = (ymd: string, m: number) => new Date(`${ymd}T${hhmm(m)}:00`).getTime() < Date.now();
+  function renderNewSlots(ymd: string, hourPx: number, technicianId?: string, skip?: (m: number) => boolean) {
+    return HALF_HOURS.filter((m) => !isPastSlot(ymd, m) && !(skip && skip(m))).map((m) => (
+      <button key={`${ymd}-${technicianId ?? "x"}-${m}`} type="button" aria-label={`Nueva cita el ${ymd} a las ${hhmm(m)}`}
+        onClick={() => router.push(`/citas/nueva?fecha=${ymd}&hora=${hhmm(m)}${technicianId ? `&tecnico=${technicianId}` : ""}`)}
+        className="absolute inset-x-0 flex items-start justify-end px-1.5 pt-0.5 text-[12px] font-bold text-transparent transition-colors hover:bg-sky-50 hover:text-sky-700"
+        style={{ top: `${((m - DAY_START_MINUTES) / 60) * hourPx}px`, height: `${hourPx / 2}px` }}>
+        + {hhmm(m)}
+      </button>
+    ));
+  }
 
   // Horas que cada persona NO trabaja el día elegido (franjas grises en la vista Día).
   function offHours(tech: CalendarSummaryItem) {
@@ -1354,6 +1371,10 @@ export default function CalendarioPage() {
                           />
                         ))}
                       </div>
+                      {renderNewSlots(selectedDay, (60 / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT, tech.technicianId, (m) => {
+                        const top = ((m - DAY_START_MINUTES) / DAY_STEP_MINUTES) * DAY_ROW_HEIGHT;
+                        return offHours(tech).bands.some((b) => top >= b.top - 0.5 && top < b.top + b.height - 0.5);
+                      })}
                       {offHours(tech).bands.map((band, i) => (
                         <div key={`${tech.technicianId}-off-${i}`} aria-hidden title="Fuera de horario"
                           className="pointer-events-none absolute inset-x-0 bg-slate-200/70"
@@ -1457,6 +1478,7 @@ export default function CalendarioPage() {
                       {weekHours.map((hour, i) => (
                         <div key={hour} className="absolute inset-x-0 border-t border-slate-100" style={{ top: `${i * WEEK_HOUR_PX}px` }} />
                       ))}
+                      {renderNewSlots(day.ymd, WEEK_HOUR_PX)}
                       {day.more.map((m) => (
                         <button key={`${day.ymd}-more-${m.from}`} type="button" onClick={() => { setSelectedDay(day.ymd); setSummaryView("day"); }}
                           className="absolute right-1 z-10 rounded-md bg-[#0f2a44] px-2 py-0.5 text-[12px] font-bold text-white shadow"
