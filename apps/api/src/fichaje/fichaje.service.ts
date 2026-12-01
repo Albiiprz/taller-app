@@ -400,6 +400,7 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
       enlazado: true,
       ...this.view(state),
       horario: await this.horarioHoy(userId),
+      zonaRadio: z?.radio ?? null,
     };
   }
 
