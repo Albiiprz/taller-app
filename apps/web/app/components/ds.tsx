@@ -210,7 +210,20 @@ export function Shell({ children, back, title, right, wide = false, full = false
             })}
             <Link href="/perfil" aria-label="Perfil" className="ml-2 flex items-center px-2 text-[#0f2a44]"><I name="user" className="h-6 w-6" /></Link>
           </nav>
-          <div className="ml-auto flex items-center gap-1 lg:ml-2"><ChatHeaderButton />{right ?? bell}</div>
+          <div className="ml-auto flex items-center gap-1 lg:ml-2">
+            <ChatHeaderButton />{right ?? bell}
+            {roles.some((r) => r === "Oficina" || r === "Administración") && (
+              // Tolday (registro de jornada) de TALLERES MALU, en una pestaña nueva.
+              <a href="https://tolday.tolaistudio.com/app/dashboard" target="_blank" rel="noopener" aria-label="Abrir Tolday" title="Abrir Tolday"
+                className="ml-1 inline-flex rounded-lg p-1 transition hover:opacity-80 active:scale-95">
+                <svg viewBox="0 0 32 32" className="h-7 w-7" aria-hidden="true">
+                  <rect width="32" height="32" rx="7" fill="#080808" />
+                  <text x="8" y="23" fontFamily="Inter, Arial, Helvetica, sans-serif" fontSize="18" fontWeight="800" fill="#FFFFFF">T</text>
+                  <circle cx="24.5" cy="23.5" r="2.4" fill="#E8FF47" />
+                </svg>
+              </a>
+            )}
+          </div>
         </div>
       </header>
 
