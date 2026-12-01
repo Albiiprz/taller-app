@@ -42,6 +42,7 @@ const P = {
   send: "M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z",
   camera: "M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
   trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6",
+  ban: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.6 5.6l12.8 12.8",
 };
 
 /** Icono del chat en la cabecera, junto a la campanita: abre y cierra la ventana del chat. */
@@ -172,14 +173,20 @@ export default function ChatWidget() {
   if (!logged) return null;
 
   const header = (
-    <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
+    <div className="flex items-center gap-2.5 border-b border-slate-200 px-4 py-3.5">
       {channel && tab === "privados" ? (
         <button type="button" onClick={() => setChannel(null)} aria-label="Volver" className="-ml-1 rounded-lg p-1 text-[#0f2a44] hover:bg-slate-100"><Icon d={P.back} /></button>
-      ) : null}
-      <p className="min-w-0 flex-1 truncate text-[18px] font-extrabold text-[#0f2a44]">
+      ) : (
+        <button type="button" onClick={() => setOpen(false)} aria-label="Salir del chat" className="-ml-1 rounded-lg p-1 text-[#0f2a44] hover:bg-slate-100 lg:hidden"><Icon d={P.back} /></button>
+      )}
+      {!(channel && tab === "privados") && <Icon d={P.chat} className="hidden h-6 w-6 text-[#0f2a44] lg:block" />}
+      {channel && tab === "privados" && other && (
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[14px] font-bold text-white" style={{ backgroundColor: nameColor(other.name) }}>{other.name.slice(0, 1).toUpperCase()}</span>
+      )}
+      <p className="min-w-0 flex-1 truncate text-[19px] font-extrabold text-[#0f2a44]">
         {channel === "taller" || (tab === "taller") ? "Chat del taller" : other ? other.name : "Mensajes privados"}
       </p>
-      <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar" className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-[#0f2a44]"><Icon d={P.close} /></button>
+      <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar" className="hidden rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-[#0f2a44] lg:inline-flex"><Icon d={P.close} /></button>
     </div>
   );
 
@@ -228,32 +235,54 @@ export default function ChatWidget() {
       )}
       <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-3 py-3">
         {messages.length === 0 && <p className="py-10 text-center text-[15px] text-slate-400">Todavía no hay mensajes. ¡Escribe el primero!</p>}
-        {messages.map((m, i) => {
+        {messages.map((raw, i) => {
+          const m = { ...raw, read: !!other && raw.senderId === meId && Number(raw.id) <= Number(other.otherReadUpTo ?? 0) };
           const mine = m.senderId === meId;
-          const showName = !mine && channel === "taller" && messages[i - 1]?.senderId !== m.senderId;
+          const showName = !mine && channel === "taller" && (messages[i - 1]?.senderId !== m.senderId || !!m.photo);
+          const color = nameColor(m.senderName);
+          if (m.deleted) {
+            return (
+              <div key={m.id} className="flex justify-center">
+                <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3.5 py-1.5 text-[13px] italic text-slate-500">
+                  <Icon d={P.ban} className="h-4 w-4" /> Mensaje borrado <span className="not-italic text-slate-400">{when(m.createdAt)}</span>
+                </span>
+              </div>
+            );
+          }
+          const time = (
+            <span className={`ml-2 inline-flex shrink-0 items-center gap-1 self-end text-[11px] tabular-nums ${mine ? "text-white/70" : "text-slate-400"}`}>
+              {when(m.createdAt)}
+              {mine && <span aria-label={m.read ? "Leído" : "Enviado"} className={m.read ? "text-sky-300" : ""}>{m.read ? "✓✓" : "✓"}</span>}
+            </span>
+          );
           return (
-            <div key={m.id} className={`group flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div className={`relative max-w-[82%] rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-[#0f2a44] text-white" : "rounded-bl-md bg-slate-100 text-[#0f2a44]"}`}>
-                {showName && <p className="mb-0.5 text-[13px] font-bold" style={{ color: nameColor(m.senderName) }}>{m.senderName}</p>}
-                {m.deleted ? (
-                  <p className="text-[14px] italic opacity-60">Mensaje borrado</p>
-                ) : (
-                  <>
-                    {m.photo && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={m.photo} alt="Foto" onClick={() => setBigPhoto(m.photo)} className="mb-1 max-h-56 cursor-zoom-in rounded-lg object-cover" />
-                    )}
-                    {m.body && <p className="whitespace-pre-wrap break-words text-[15px] leading-snug">{m.body}</p>}
-                  </>
+            <div key={m.id} className={`group flex items-center gap-2 ${mine ? "justify-end" : "justify-start"}`}>
+              {!m.deleted && (mine || isAdmin) && mine && (
+                <button type="button" onClick={() => void remove(m)} aria-label="Borrar mensaje"
+                  className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-red-600 shadow-sm group-hover:flex">
+                  <Icon d={P.trash} className="h-4 w-4" />
+                </button>
+              )}
+              <div className={`max-w-[82%] rounded-2xl ${m.photo ? "p-1.5" : "px-3 py-2"} ${mine ? "rounded-br-md bg-[#0f2a44] text-white" : "rounded-bl-md bg-slate-100 text-[#0f2a44]"}`}>
+                {showName && (
+                  <span className={`mb-1 inline-block rounded-md px-1.5 py-0.5 text-[12px] font-bold ${m.photo ? "ml-1 mt-0.5" : ""}`} style={{ color, backgroundColor: `${color}1f` }}>{m.senderName}</span>
                 )}
-                <p className={`mt-0.5 text-right text-[11px] ${mine ? "text-white/60" : "text-slate-400"}`}>{when(m.createdAt)}</p>
-                {!m.deleted && (mine || isAdmin) && (
-                  <button type="button" onClick={() => void remove(m)} aria-label="Borrar mensaje"
-                    className={`absolute top-1 hidden rounded-full bg-white p-1 text-red-600 shadow group-hover:block ${mine ? "-left-8" : "-right-8"}`}>
-                    <Icon d={P.trash} className="h-4 w-4" />
-                  </button>
+                {m.photo && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={m.photo} alt="Foto" onClick={() => setBigPhoto(m.photo)} className="max-h-60 w-full cursor-zoom-in rounded-xl object-cover" />
+                )}
+                {m.body ? (
+                  <p className={`flex flex-wrap items-end justify-between whitespace-pre-wrap break-words text-[15px] leading-snug ${m.photo ? "px-1.5 pt-1" : ""}`}><span>{m.body}</span>{time}</p>
+                ) : (
+                  <p className="flex justify-end px-1.5 pt-1">{time}</p>
                 )}
               </div>
+              {!m.deleted && isAdmin && !mine && (
+                <button type="button" onClick={() => void remove(m)} aria-label="Borrar mensaje"
+                  className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-red-600 shadow-sm group-hover:flex">
+                  <Icon d={P.trash} className="h-4 w-4" />
+                </button>
+              )}
             </div>
           );
         })}
@@ -262,7 +291,7 @@ export default function ChatWidget() {
       <div className="flex gap-1.5 overflow-x-auto px-3 pb-2">
         {QUICK.map((q) => (
           <button key={q} type="button" disabled={busy} onClick={() => void send(q)}
-            className="shrink-0 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-[14px] font-semibold text-[#0f2a44] hover:bg-slate-50 disabled:opacity-50">
+            className="shrink-0 rounded-full border border-slate-300 bg-white px-3.5 py-2 text-[14px] font-bold text-[#0f2a44] transition hover:bg-slate-50 active:scale-95 disabled:opacity-50">
             {q}
           </button>
         ))}
@@ -275,7 +304,7 @@ export default function ChatWidget() {
           onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { try { await send(text, await compress(f)); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo enviar la foto"); } } }} />
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} placeholder={channel === "taller" ? "Mensaje al taller (@nombre)" : "Escribe un mensaje…"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(text); } }}
-          className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-slate-300 px-3.5 py-2.5 text-[16px] text-[#0f2a44] outline-none focus:border-[#0f2a44]" />
+          className="max-h-32 min-h-11 flex-1 resize-none rounded-full border border-slate-300 px-4 py-2.5 text-[16px] text-[#0f2a44] outline-none focus:border-[#0f2a44]" />
         <button type="button" onClick={() => void send(text)} disabled={busy || !text.trim()} aria-label="Enviar"
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0f2a44] text-white transition disabled:opacity-40 active:scale-95">
           <Icon d={P.send} className="h-5 w-5" />
@@ -295,10 +324,13 @@ export default function ChatWidget() {
         </div>
       )}
       {bigPhoto && (
-        <button type="button" onClick={() => setBigPhoto(null)} className="ds-fade fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4" aria-label="Cerrar foto">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={bigPhoto} alt="Foto" className="max-h-full max-w-full rounded-lg" />
-        </button>
+        <div className="ds-fade fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/80 p-4 lg:p-12" onClick={() => setBigPhoto(null)} role="dialog" aria-label="Foto en grande">
+          <div className="relative w-full max-w-5xl rounded-2xl bg-slate-800 p-4 pt-14 shadow-2xl lg:p-6 lg:pt-16" onClick={(e) => e.stopPropagation()}>
+            <button type="button" onClick={() => setBigPhoto(null)} aria-label="Cerrar foto" className="absolute right-3 top-3 rounded-lg p-1.5 text-white/90 hover:bg-white/10"><Icon d={P.close} className="h-7 w-7" /></button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={bigPhoto} alt="Foto" className="mx-auto max-h-[75vh] rounded-lg object-contain" />
+          </div>
+        </div>
       )}
     </>
   );

@@ -7,7 +7,7 @@ export type ChatSummary = {
   me: { id: number; name: string };
   notifyAllTaller: boolean;
   taller: { unread: number; lastBody: string | null; lastAt: string | null };
-  people: Array<{ id: number; name: string; unread: number; lastBody: string | null; lastAt: string | null }>;
+  people: Array<{ id: number; name: string; unread: number; lastBody: string | null; lastAt: string | null; otherReadUpTo?: string }>;
 };
 
 export type ChatMessage = {
@@ -18,6 +18,8 @@ export type ChatMessage = {
   photo: string | null;
   deleted: boolean;
   createdAt: string;
+  /** Solo en privados y en los míos: la otra persona ya lo ha leído. */
+  read?: boolean;
 };
 
 export async function getChatSummary() {

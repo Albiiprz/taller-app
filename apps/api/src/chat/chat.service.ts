@@ -26,7 +26,8 @@ type MessageRow = {
 };
 
 // Postgres devuelve las fechas como Date: se pasan a texto para poder ordenarlas y enviarlas.
-const iso = (v: unknown): string | null => (v ? new Date(v as string).toISOString() : null);
+const iso = (v: unknown): string | null =>
+  v ? new Date(v as string).toISOString() : null;
 
 const MAX_BODY = 2000;
 const MAX_PHOTO = 1_500_000; // ~1,1 MB en base64 (las fotos se comprimen en el móvil)
@@ -127,6 +128,18 @@ export class ChatService implements OnModuleInit {
       unread.rows.map((r) => [r.channel, r] as const),
     );
     const taller = byChannel.get('taller');
+    // Hasta dónde ha leído la otra persona en cada privado (para el ✓✓).
+    const otherReads = await this.db.query<{
+      channel: string;
+      last_read_id: string;
+    }>(
+      `SELECT channel, last_read_id FROM chat_reads
+        WHERE user_id <> $1 AND (channel LIKE $2 OR channel LIKE $3)`,
+      [me.id, `dm:${me.id}-%`, `dm:%-${me.id}`],
+    );
+    const readBy = new Map<string, string>(
+      otherReads.rows.map((r) => [r.channel, String(r.last_read_id)] as const),
+    );
     const prefs = await this.db.query<{ notify_all_taller: boolean }>(
       `SELECT notify_all_taller FROM chat_prefs WHERE user_id = $1`,
       [me.id],
@@ -148,10 +161,12 @@ export class ChatService implements OnModuleInit {
             unread: Number(r?.unread ?? 0),
             lastBody: r?.last_body ?? null,
             lastAt: iso(r?.last_at),
+            otherReadUpTo: readBy.get(this.dmChannel(me.id, p.id)) ?? '0',
           };
         })
         .sort(
           (a, b) =>
+            Number(b.unread > 0) - Number(a.unread > 0) ||
             (b.lastAt ?? '').localeCompare(a.lastAt ?? '') ||
             a.name.localeCompare(b.name),
         ),
@@ -299,7 +314,7 @@ export class ChatService implements OnModuleInit {
       [targets],
     );
     const payload = JSON.stringify({
-      title: otherId ? `💬 ${me.name}` : `💬 Taller · ${me.name}`,
+      title: otherId ? `${me.name} (Privado)` : `Taller · ${me.name}`,
       body: text.slice(0, 140),
       url: `/inicio?chat=${otherId ? `dm:${me.id}` : 'taller'}`,
     });
