@@ -173,7 +173,7 @@ export default function ChatWidget() {
   if (!logged) return null;
 
   const header = (
-    <div className="flex items-center gap-2.5 border-b border-slate-200 px-4 py-3.5">
+    <div className="flex items-start gap-2.5 border-b border-slate-200 px-4 py-3.5">
       {channel && tab === "privados" ? (
         <button type="button" onClick={() => setChannel(null)} aria-label="Volver" className="-ml-1 rounded-lg p-1 text-[#0f2a44] hover:bg-slate-100"><Icon d={P.back} /></button>
       ) : (
@@ -183,9 +183,18 @@ export default function ChatWidget() {
       {channel && tab === "privados" && other && (
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[14px] font-bold text-white" style={{ backgroundColor: nameColor(other.name) }}>{other.name.slice(0, 1).toUpperCase()}</span>
       )}
-      <p className="min-w-0 flex-1 truncate text-[19px] font-extrabold text-[#0f2a44]">
-        {channel === "taller" || (tab === "taller") ? "Chat del taller" : other ? other.name : "Mensajes privados"}
-      </p>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[19px] font-extrabold leading-tight text-[#0f2a44]">
+          {channel === "taller" || (tab === "taller") ? "Chat del taller" : other ? other.name : "Mensajes privados"}
+        </p>
+        {channel === "taller" && summary && (
+          <label className="mt-1 flex w-fit cursor-pointer items-center gap-2 text-[13px] text-slate-500">
+            <input type="checkbox" className="h-4 w-4 accent-[#0f2a44]" checked={summary.notifyAllTaller}
+              onChange={(e) => { const v = e.target.checked; setSummary({ ...summary, notifyAllTaller: v }); void setChatPrefs(v); }} />
+            Avisarme de todos los mensajes
+          </label>
+        )}
+      </div>
       <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar" className="hidden rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-[#0f2a44] lg:inline-flex"><Icon d={P.close} /></button>
     </div>
   );
@@ -226,13 +235,6 @@ export default function ChatWidget() {
   const meId = summary?.me.id;
   const conversation = (
     <>
-      {channel === "taller" && summary && (
-        <label className="flex items-center justify-end gap-2 px-4 pt-2 text-[13px] text-slate-500">
-          <input type="checkbox" className="h-4 w-4 accent-[#0f2a44]" checked={summary.notifyAllTaller}
-            onChange={(e) => { const v = e.target.checked; setSummary({ ...summary, notifyAllTaller: v }); void setChatPrefs(v); }} />
-          Avisarme de todos los mensajes
-        </label>
-      )}
       <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-3 py-3">
         {messages.length === 0 && <p className="py-10 text-center text-[15px] text-slate-400">Todavía no hay mensajes. ¡Escribe el primero!</p>}
         {messages.map((raw, i) => {
