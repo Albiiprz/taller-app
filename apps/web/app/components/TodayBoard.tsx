@@ -290,8 +290,12 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     const me = activeUser?.id;
     const mineOrFree = (o: OtItem) => !o.assignedToUserId || o.assignedToUserId === me;
     const enCurso = groups.taller.filter((o) => mineOrFree(o) && sums[o.id]?.running);
-    const yaEnTaller = groups.taller.filter((o) => mineOrFree(o) && !sums[o.id]?.running);
-    const lleganHoy = groups.llegan.filter(mineOrFree);
+    // Cursos, vacaciones y ausencias que vienen de Google como citas: no son trabajos (sin «Empiezo»).
+    const noEsTrabajo = (o: OtItem) => hasNoPlate(o.plate)
+      && /\b(curso|cursos|formaci[oó]n|vacaciones|fiesta|festivo|baja|m[eé]dico|libre|ausencia|permiso)\b/i.test(`${carName(o)} ${work(o)} ${o.clientName ?? ""}`);
+    const avisos = [...groups.taller, ...groups.llegan].filter((o) => mineOrFree(o) && noEsTrabajo(o));
+    const yaEnTaller = groups.taller.filter((o) => mineOrFree(o) && !sums[o.id]?.running && !noEsTrabajo(o));
+    const lleganHoy = groups.llegan.filter((o) => mineOrFree(o) && !noEsTrabajo(o));
     const pendientes = [...yaEnTaller, ...lleganHoy];
     const otros = [...groups.taller, ...groups.llegan].filter((o) => !mineOrFree(o));
     const firstName = (activeUser?.name ?? "").split(" ")[0];
@@ -343,6 +347,12 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
                   ))}
                 </div>
               ))
+            )}
+            {avisos.length > 0 && (
+              <>
+                <Eyebrow>Hoy en el calendario</Eyebrow>
+                {avisos.map((o) => <Row key={o.id} lead={when(o, today)} title={carName(o)} sub="Curso, vacaciones o ausencia · no es un trabajo" href={undefined} />)}
+              </>
             )}
             {otros.length > 0 && (
               <>

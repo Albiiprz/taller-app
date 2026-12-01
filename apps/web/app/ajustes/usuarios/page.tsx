@@ -149,6 +149,12 @@ export default function UsuariosAdminPage() {
   }, [isAdmin]);
 
   const sorted = useMemo(() => [...users].sort((a, b) => a.name.localeCompare(b.name, "es")), [users]);
+  // «tecnico» es la cuenta interna a la que llegan las citas de Google: no es una persona.
+  const isInternal = (u: User) => u.login === "tecnico";
+  const personas = sorted.filter((u) => u.isActive && !isInternal(u));
+  const internas = sorted.filter((u) => u.isActive && isInternal(u));
+  const desactivados = sorted.filter((u) => !u.isActive);
+  const sinPin = personas.filter((u) => mustChange[u.id]).length;
   const editing = editId && editId !== "new" ? users.find((u) => u.id === editId) ?? null : null;
 
   function openNew() {
@@ -257,7 +263,8 @@ export default function UsuariosAdminPage() {
     );
   }
 
-  const commonFields = (
+  const sectionTitle = (t: string) => <p className="border-b border-slate-200 pb-1.5 pt-2 text-[17px] font-extrabold text-[#0f2a44]">{t}</p>;
+  const basicFields = (
     <>
       <Field label="Nombre">
         <input className={inputCls} value={form.name} onChange={(e) => set("name", e.target.value)} />
@@ -265,10 +272,19 @@ export default function UsuariosAdminPage() {
       <Field label="Usuario para entrar" hint="Sin espacios ni tildes. Ej.: paco">
         <input className={inputCls} value={form.login} onChange={(e) => set("login", normalizeLogin(e.target.value))} autoCapitalize="none" autoComplete="off" />
       </Field>
-      <div>
-        <span className="mb-1.5 block text-[16px] font-semibold text-slate-700">Puesto</span>
-        <RolePicker value={form.roles} onChange={(v) => set("roles", v)} />
-      </div>
+    </>
+  );
+  const permisos = (
+    <>
+      {sectionTitle("Permisos")}
+      <RolePicker value={form.roles} onChange={(v) => set("roles", v)} />
+    </>
+  );
+  // Datos que casi no se usan: plegados para que la ficha sea corta.
+  const otherFields = (withExtras: boolean) => (
+    <details className="rounded-xl border border-slate-200 px-4 py-3">
+      <summary className="cursor-pointer text-[17px] font-extrabold text-[#0f2a44]">Otros datos <span className="text-[15px] font-normal text-slate-500">· teléfono, email{withExtras ? ", foto y más" : ""}</span></summary>
+      <div className="mt-4 space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Teléfono">
           <input className={inputCls} value={form.phone} onChange={(e) => set("phone", e.target.value)} inputMode="tel" />
@@ -277,7 +293,38 @@ export default function UsuariosAdminPage() {
           <input className={inputCls} value={form.email} onChange={(e) => set("email", e.target.value)} inputMode="email" />
         </Field>
       </div>
-    </>
+      {withExtras && editing && (
+        <>
+          <div className="flex items-center gap-4">
+            <Initials user={{ ...editing, avatarDataUrl: form.avatarDataUrl }} />
+            <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-[16px] font-semibold text-[#0f2a44]">
+              Cambiar foto
+              <input type="file" accept="image/*" className="hidden" onChange={(e) => void onPickAvatar(e.target.files?.[0] ?? null)} />
+            </label>
+          </div>
+          <Field label="Fecha de nacimiento">
+            <input type="date" className={inputCls} value={form.birthDate} onChange={(e) => set("birthDate", e.target.value)} />
+          </Field>
+          <Field label="Notas">
+            <textarea className={inputCls} rows={2} value={form.extra} onChange={(e) => set("extra", e.target.value)} />
+          </Field>
+        </>
+      )}
+      </div>
+    </details>
+  );
+  const userRow = (u: User) => (
+    <button key={u.id} type="button" onClick={() => openEdit(u)} className="flex w-full items-center gap-4 border-b border-slate-200 py-4 text-left">
+      <Initials user={u} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[19px] font-extrabold tracking-tight text-[#0f2a44]">{u.name}</span>
+        <span className="block text-[16px] text-slate-600">
+          <span className="block truncate">{isInternal(u) ? "Recibe las citas de Google Calendar" : [...new Set((u.roles ?? []).map(roleLabel))].join(", ")}</span>
+          {u.isActive && !isInternal(u) && mustChange[u.id] && <span className="block text-amber-700">Tiene que elegir PIN</span>}
+        </span>
+      </span>
+      <I name="chevron" className="h-6 w-6 shrink-0 text-slate-500" />
+    </button>
   );
 
   return (
@@ -287,34 +334,39 @@ export default function UsuariosAdminPage() {
 
       {loading && users.length === 0 && <Empty>Cargando…</Empty>}
 
-      <div>
-        {sorted.map((u) => (
-          <button key={u.id} type="button" onClick={() => openEdit(u)} className="flex w-full items-center gap-4 border-b border-slate-200 py-4 text-left">
-            <Initials user={u} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[19px] font-extrabold tracking-tight text-[#0f2a44]">
-                {u.name}
-                {!u.isActive && <span className="ml-2 rounded-md bg-slate-100 px-2 py-0.5 align-middle text-[13px] font-semibold text-slate-600">Desactivado</span>}
-              </span>
-              <span className="block text-[16px] text-slate-600">
-                <span className="block truncate">{[...new Set((u.roles ?? []).map(roleLabel))].join(", ")}</span>
-                {mustChange[u.id] && <span className="block text-amber-700">Tiene que elegir PIN</span>}
-              </span>
-            </span>
-            <I name="chevron" className="h-6 w-6 shrink-0 text-slate-500" />
-          </button>
-        ))}
-      </div>
+      {sinPin > 0 && (
+        <p className="mb-2 rounded-xl bg-amber-50 px-4 py-3 text-[16px] text-amber-800">
+          <b>{sinPin} de {personas.length}</b> todavía no han entrado con su nombre (tienen que elegir PIN). Cada persona debe entrar con su usuario para que se sepa quién hace cada cosa.
+        </p>
+      )}
+      <p className="pt-3 text-[15px] font-bold uppercase tracking-wide text-slate-500">Personas · {personas.length}</p>
+      <div>{personas.map(userRow)}</div>
+      {internas.length > 0 && (
+        <>
+          <p className="pt-6 text-[15px] font-bold uppercase tracking-wide text-slate-500">Cuenta interna</p>
+          <div>{internas.map(userRow)}</div>
+        </>
+      )}
+      {desactivados.length > 0 && (
+        <details className="mt-6">
+          <summary className="cursor-pointer text-[15px] font-bold uppercase tracking-wide text-slate-500">Desactivados · {desactivados.length}</summary>
+          <div className="opacity-70">{desactivados.map(userRow)}</div>
+        </details>
+      )}
 
       <Button icon="plus" full onClick={openNew} className="mt-6 lg:hidden">Nuevo usuario</Button>
 
       <Sheet open={editId === "new"} title="Nuevo usuario" onClose={() => setEditId(null)}>
         <div className="space-y-4">
-          {commonFields}
+          {sectionTitle("Datos básicos")}
+          {basicFields}
+          {permisos}
+          {sectionTitle("Acceso")}
           <Field label="PIN temporal" hint="De 4 a 8 números. Al entrar la primera vez elegirá su propio PIN.">
             <input className={inputCls} value={tempPin} onChange={(e) => setTempPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
               inputMode="numeric" autoComplete="off" />
           </Field>
+          {otherFields(false)}
           <Button full onClick={() => void addUser()} disabled={busy || !form.name.trim() || !tempPin.trim()}>
             {busy ? "Creando…" : "Crear usuario"}
           </Button>
@@ -324,24 +376,20 @@ export default function UsuariosAdminPage() {
       <Sheet open={Boolean(editing)} title={editing?.name ?? ""} onClose={() => setEditId(null)}>
         {editing && (
           <div className="space-y-4">
-            <div className="flex items-center gap-4">
-              <Initials user={{ ...editing, avatarDataUrl: form.avatarDataUrl }} />
-              <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-[16px] font-semibold text-[#0f2a44]">
-                Cambiar foto
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => void onPickAvatar(e.target.files?.[0] ?? null)} />
-              </label>
-            </div>
-            {commonFields}
-            <Field label="Fecha de nacimiento">
-              <input type="date" className={inputCls} value={form.birthDate} onChange={(e) => set("birthDate", e.target.value)} />
-            </Field>
-            <Field label="Otros datos">
-              <textarea className={inputCls} rows={2} value={form.extra} onChange={(e) => set("extra", e.target.value)} />
-            </Field>
+            {isInternal(editing) && (
+              <p className="rounded-xl bg-sky-50 px-4 py-3 text-[16px] text-sky-900">
+                Cuenta interna: aquí llegan las citas de Google Calendar que no tienen técnico. No la desactives; reparte sus citas desde el calendario.
+              </p>
+            )}
+            {sectionTitle("Datos básicos")}
+            {basicFields}
+            {permisos}
+            {otherFields(true)}
             <Button full disabled={busy} onClick={async () => { if (await saveUser(editing)) { setEditId(null); flash("Guardado."); } }}>
-              Guardar
+              Guardar cambios
             </Button>
 
+            {sectionTitle("Acceso y seguridad")}
             <div className="rounded-xl bg-slate-50 p-4">
               <p className="text-[17px] font-bold text-[#0f2a44]">¿Ha olvidado su PIN?</p>
               <p className="mt-1 text-[15px] text-slate-600">Pon un PIN temporal. Al entrar tendrá que elegir uno nuevo. Nadie puede ver los PIN.</p>

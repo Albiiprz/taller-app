@@ -40,7 +40,7 @@ type UiSummaryEvent = CalendarSummaryItem["blocks"][number] & {
   timeLabel: string;
 };
 
-const PREFERRED_TECH_ORDER = ["tecnico", "alberto", "daniel", "miguel", "victor", "josete"];
+const PREFERRED_TECH_ORDER = ["sin asignar", "tecnico", "alberto", "daniel", "miguel", "victor", "josete"];
 
 function normalizeName(v: string) {
   return v

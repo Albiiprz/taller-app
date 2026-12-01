@@ -51,7 +51,10 @@ export class UsersService implements OnModuleInit {
     const res = await this.db.query<{ name: string; login_name: string }>(
       `SELECT name, login_name FROM users
        WHERE is_active = TRUE AND COALESCE(login_name, '') <> ''
+         AND login_name <> $1
        ORDER BY name ASC`,
+      // La cuenta interna que recibe las citas de Google no es una persona: no sale para entrar.
+      [(process.env.GOOGLE_IMPORT_TECHNICIAN_LOGIN ?? 'tecnico').trim()],
     );
     return res.rows.map((u) => ({ name: u.name, login: u.login_name }));
   }
