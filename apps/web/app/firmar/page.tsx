@@ -7,7 +7,7 @@ import SignaturePad from "../components/SignaturePad";
 import { Button } from "../components/ds";
 import { addSignature, conIva, eur, getBudget, getSummary, listSignatures, type OrdenBudget } from "../core/ordenApi";
 import { cleanClientName, getWorkOrderById, hasNoPlate, vehicleText } from "../core/ordersApi";
-import { canalFirma, type MensajeFirma, type Momento } from "../core/pantallaCliente";
+import { canalFirma, PANTALLA_COMPLETA, type MensajeFirma, type Momento } from "../core/pantallaCliente";
 
 type Firma = { id: string; momento: Momento; clave: number };
 type Datos = { cliente: string; vehiculo: string; texto: string; lineas: OrdenBudget["lines"]; total: number };
@@ -56,7 +56,7 @@ export default function FirmarPage() {
       window.history.replaceState(null, "", `/firmar?id=${encodeURIComponent(id)}&m=${momento}`);
     };
     const c = canalFirma((m: MensajeFirma) => {
-      if (m.tipo === "hay-alguien") c.decir({ tipo: "aqui-estoy", ref: m.ref });
+      if (m.tipo === "hay-alguien") c.decir({ tipo: "aqui-estoy", ref: m.ref, completa: !!document.fullscreenElement, x: window.screenX });
       if (m.tipo === "mostrar") mostrar(m.id, m.momento);
       if (m.tipo === "quitar" && new URLSearchParams(window.location.search).get("id") === m.id) limpiar();
     });
@@ -64,10 +64,17 @@ export default function FirmarPage() {
     const q = new URLSearchParams(window.location.search);
     const id = q.get("id");
     if (id) mostrar(id, q.get("m") === "ENTREGA" ? "ENTREGA" : "ENTRADA");
-    const pant = () => setCompleta(!!document.fullscreenElement || !document.fullscreenEnabled);
+    const pant = () => {
+      setCompleta(!!document.fullscreenElement || !document.fullscreenEnabled);
+      c.decir({ tipo: "completa", si: !!document.fullscreenElement });
+    };
     pant();
     document.addEventListener("fullscreenchange", pant);
-    return () => { c.cerrar(); document.removeEventListener("fullscreenchange", pant); };
+    const orden = (e: MessageEvent) => {
+      if (e.origin === window.location.origin && e.data === PANTALLA_COMPLETA && !document.fullscreenElement) void document.documentElement.requestFullscreen().catch(() => undefined);
+    };
+    window.addEventListener("message", orden);
+    return () => { c.cerrar(); window.removeEventListener("message", orden); document.removeEventListener("fullscreenchange", pant); };
   }, []);
 
   useEffect(() => {
