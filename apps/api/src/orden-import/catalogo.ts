@@ -133,6 +133,29 @@ export function parecido(a: string, b: string) {
   return (2 * comunes) / (pa.length + pb.length);
 }
 
+/**
+ * Servicios genéricos: en el PDF llevan detrás el detalle de cada coche («TRABAJO ELEC. EN GENERAL cambiar lámparas»).
+ * En el inventario es un solo servicio; el detalle se queda en la orden.
+ */
+const GENERICOS = [
+  {
+    nombre: 'Trabajo elec. en general',
+    empieza: /^trabajos? elec[a-z]* en general\b/,
+  },
+];
+
+export function servicioGenerico(
+  descripcion: string | undefined,
+): string | null {
+  const t = (descripcion ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  return GENERICOS.find((g) => g.empieza.test(t))?.nombre ?? null;
+}
+
 const codigoLimpio = (c: string | null | undefined) =>
   (c ?? '').trim().toUpperCase().replace(/\s+/g, '');
 
@@ -151,6 +174,13 @@ export function buscarEnCatalogo(
       (p) => p.id.toUpperCase() === cod || codigoLimpio(p.barcode) === cod,
     );
     if (porCodigo) return { id: porCodigo.id, name: porCodigo.name, puntos: 1 };
+  }
+  const generico =
+    kind === 'servicio' ? servicioGenerico(linea.descripcion) : null;
+  if (generico) {
+    const p = catalogo.find((x) => x.kind === kind && x.name === generico);
+    if (p) return { id: p.id, name: p.name, puntos: 1 };
+    return null;
   }
   let mejor: Coincidencia | null = null;
   for (const p of catalogo) {

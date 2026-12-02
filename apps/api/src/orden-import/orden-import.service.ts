@@ -10,6 +10,7 @@ import { findOrCreateVehicle, normalizePlate } from '../datos/datos.helpers';
 import {
   buscarEnCatalogo,
   nombreCatalogo,
+  servicioGenerico,
   nuevoId,
   tipoDeLinea,
   type ProductoCatalogo,
@@ -240,7 +241,14 @@ export class OrdenImportService implements OnModuleInit {
         out.push(match.id);
         continue;
       }
-      const nombre = nombreCatalogo(l.descripcion || l.codigo || '');
+      // Genérico: se crea con su nombre corto; si ya existe y se dijo «No es el mismo», con su texto entero.
+      const generico =
+        kind === 'servicio' ? servicioGenerico(l.descripcion) : null;
+      const nombre =
+        generico &&
+        !catalogo.some((p) => p.kind === kind && p.name === generico)
+          ? generico
+          : nombreCatalogo(l.descripcion || l.codigo || '');
       if (!nombre) {
         out.push(null);
         continue;
