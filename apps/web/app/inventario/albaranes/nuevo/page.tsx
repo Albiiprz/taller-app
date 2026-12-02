@@ -1,0 +1,285 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button, Empty, Field, I, inputCls, PageHeader, Sheet, Shell, TextLink } from "../../../components/ds";
+import { encogerFoto, euros, guardarAlbaran, leerAlbaran, type Repetido } from "../../../core/albaranesApi";
+import { listInventoryProducts, type InventoryProduct } from "../../../core/ordersApi";
+
+type Linea = {
+  key: number; referencia: string; descripcion: string; cantidad: string; precio: string; dto: string; importe: string;
+  productId: string | null; fuera: boolean;
+};
+type Datos = { proveedor: string; cif: string; numero: string; fecha: string; base: string; iva: string; total: string };
+
+const num = (v: string) => (v.trim() === "" ? null : Number(v.trim().replace(/\s|€|%/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")));
+const txt = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n).replace(".", ","));
+/** Dinero: siempre con sus céntimos. */
+const eur2 = (n: number | null | undefined) => (n === null || n === undefined ? "" : n.toFixed(2).replace(".", ","));
+const plano = (v: string) => v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const red = (n: number) => Math.round(n * 100) / 100;
+let siguiente = 1;
+const lineaVacia = (): Linea => ({ key: siguiente++, referencia: "", descripcion: "", cantidad: "1", precio: "", dto: "", importe: "", productId: null, fuera: false });
+
+/** ¿Sale la cuenta de la línea? null = faltan números para saberlo. */
+function cuadra(l: Linea): boolean | null {
+  const [q, p, d, i] = [num(l.cantidad), num(l.precio), num(l.dto) ?? 0, num(l.importe)];
+  if (q === null || p === null || i === null) return null;
+  return Math.abs(q * p * (1 - d / 100) - i) <= Math.max(0.011, Math.abs(q) * 0.0051);
+}
+
+export default function NuevoAlbaranPage() {
+  const router = useRouter();
+  const [piezas, setPiezas] = useState<InventoryProduct[]>([]);
+  const [fotos, setFotos] = useState<string[]>([]);
+  const [datos, setDatos] = useState<Datos | null>(null);
+  const [lineas, setLineas] = useState<Linea[]>([]);
+  const [repetido, setRepetido] = useState<Repetido>(null);
+  const [leyendo, setLeyendo] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+  const [verFoto, setVerFoto] = useState<string | null>(null);
+  const [eligiendo, setEligiendo] = useState<number | null>(null);
+  const [busca, setBusca] = useState("");
+  const camara = useRef<HTMLInputElement>(null);
+  const galeria = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    listInventoryProducts().then((p) => setPiezas(p.filter((x) => x.kind === "pieza"))).catch(() => undefined);
+  }, []);
+
+  async function leer(files: FileList | null) {
+    const lista = [...(files ?? [])];
+    if (!lista.length) return;
+    setLeyendo(true);
+    setError("");
+    try {
+      for (const f of lista) {
+        const url = URL.createObjectURL(f);
+        try {
+          const grande = await encogerFoto(url, 2400, 0.85);
+          const chica = await encogerFoto(url, 1700, 0.75);
+          setFotos((v) => [...v, chica]);
+          // Aunque no se pueda leer, la foto se queda y se rellena a mano
+          setDatos((d) => d ?? { proveedor: "", cif: "", numero: "", fecha: "", base: "", iva: "", total: "" });
+          const a = await leerAlbaran(grande);
+          if (a.giro) {
+            const derecha = await encogerFoto(url, 1700, 0.75, a.giro);
+            setFotos((v) => v.map((x) => (x === chica ? derecha : x)));
+          }
+          setDatos((d) => ({
+            proveedor: d?.proveedor || a.proveedor.nombre,
+            cif: d?.cif || a.proveedor.cif,
+            numero: d?.numero || a.numero,
+            fecha: d?.fecha || a.fecha,
+            base: eur2(a.base) || d?.base || "",
+            iva: eur2(a.iva) || d?.iva || "",
+            total: eur2(a.total) || d?.total || "",
+          }));
+          setRepetido((r) => r ?? a.repetido);
+          const nuevas = a.lineas.map((l): Linea => ({
+            key: siguiente++, referencia: l.referencia, descripcion: l.descripcion, cantidad: txt(l.cantidad), precio: txt(l.precio),
+            dto: l.dto ? txt(l.dto) : "", importe: eur2(l.importe), productId: l.productId, fuera: l.fuera,
+          }));
+          setLineas((v) => [...v, ...nuevas]);
+          if (!nuevas.length) setError("No he encontrado piezas en la foto. Prueba con otra más cerca y con luz, o añádelas a mano.");
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo leer la foto.");
+    } finally {
+      setLeyendo(false);
+      if (camara.current) camara.current.value = "";
+      if (galeria.current) galeria.current.value = "";
+    }
+  }
+
+  const cambia = (key: number, c: Partial<Linea>) => setLineas((v) => v.map((l) => (l.key === key ? { ...l, ...c } : l)));
+  /** Al cambiar cantidad, precio o descuento, el importe se calcula solo. */
+  const cambiaNumero = (l: Linea, c: Partial<Linea>) => {
+    const n = { ...l, ...c };
+    const [q, p, d] = [num(n.cantidad), num(n.precio), num(n.dto) ?? 0];
+    cambia(l.key, q !== null && p !== null && Number.isFinite(q * p * (1 - d / 100)) ? { ...c, importe: eur2(red(q * p * (1 - d / 100))) } : c);
+  };
+
+  const suma = red(lineas.reduce((s, l) => s + (num(l.importe) || 0), 0));
+  const base = datos ? num(datos.base) : null;
+  const descuadre = base !== null && Number.isFinite(base) && suma > 0 && Math.abs(base - suma) > 0.05;
+  const dudosas = lineas.filter((l) => cuadra(l) === false || !Number.isInteger(num(l.cantidad)) || num(l.cantidad) === 0).length;
+  const faltan = datos ? [!datos.proveedor.trim() && "proveedor", !datos.numero.trim() && "número", !datos.fecha && "fecha"].filter(Boolean).join(", ") : "";
+
+  async function guardar() {
+    if (!datos) return;
+    setError("");
+    const mala = lineas.findIndex((l) => { const q = num(l.cantidad); return q === null || !Number.isInteger(q) || q === 0; });
+    if (faltan) return setError(`Falta: ${faltan}.`);
+    if (!lineas.length) return setError("Añade al menos una pieza.");
+    if (mala >= 0) return setError(`Línea ${mala + 1}: la cantidad tiene que ser un número entero.`);
+    const invalido = lineas.findIndex((l) => [l.precio, l.dto, l.importe].some((v) => Number.isNaN(num(v))));
+    if (invalido >= 0) return setError(`Línea ${invalido + 1}: hay un número mal escrito.`);
+    setGuardando(true);
+    try {
+      const a = await guardarAlbaran({
+        proveedor: { nombre: datos.proveedor.trim(), cif: datos.cif.trim() }, numero: datos.numero.trim(), fecha: datos.fecha,
+        base: num(datos.base), iva: num(datos.iva), total: num(datos.total), fotos,
+        lineas: lineas.map((l) => ({
+          referencia: l.referencia.trim(), descripcion: l.descripcion.trim(), cantidad: num(l.cantidad)!, precio: num(l.precio),
+          dto: num(l.dto), importe: num(l.importe), productId: l.productId, fuera: l.fuera,
+        })),
+      });
+      router.replace(`/inventario/albaranes/${a.id}?nuevo=1`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo guardar.");
+      setGuardando(false);
+    }
+  }
+
+  const candidatas = useMemo(() => {
+    const p = plano(busca).split(/\s+/).filter(Boolean);
+    return piezas.filter((x) => p.every((w) => plano(`${x.name} ${x.id} ${x.description ?? ""} ${x.barcode ?? ""}`).includes(w))).slice(0, 40);
+  }, [busca, piezas]);
+  const lineaEligiendo = lineas.find((l) => l.key === eligiendo);
+
+  const fotosInputs = (
+    <>
+      <input ref={camara} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void leer(e.target.files)} />
+      <input ref={galeria} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void leer(e.target.files)} />
+    </>
+  );
+
+  if (!datos) {
+    return (
+      <Shell back="/inventario/albaranes">
+        <PageHeader title="Añadir albarán" subtitle="Haz una foto y se rellena solo" />
+        {fotosInputs}
+        <div className="mx-auto max-w-md space-y-3">
+          {leyendo ? <Empty>Leyendo la foto…</Empty> : (
+            <>
+              <Button full size="lg" icon="camera" className="lg:hidden" onClick={() => camara.current?.click()}>Hacer foto</Button>
+              <Button full size="lg" kind="outline" icon="upload" onClick={() => galeria.current?.click()}>Elegir foto</Button>
+              <p className="pt-2 text-center text-[15px] text-slate-500">Que salga la hoja entera, con luz y sin dobleces. Da igual que esté girada.</p>
+            </>
+          )}
+          {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
+        </div>
+      </Shell>
+    );
+  }
+
+  const campo = (k: keyof Datos, c: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <input className={inputCls} value={datos[k]} onChange={(e) => { setDatos({ ...datos, [k]: e.target.value }); if (k === "numero" || k === "cif") setRepetido(null); }} {...c} />
+  );
+
+  return (
+    <Shell back="/inventario/albaranes" wide>
+      <PageHeader title="Revisa el albarán" subtitle="Comprueba los datos y guarda" />
+      {fotosInputs}
+      <div className="lg:grid lg:grid-cols-[1fr_300px] lg:items-start lg:gap-8">
+        <div className="space-y-5">
+          {repetido && (
+            <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">
+              Este albarán ya está guardado{repetido.guardadoPor ? ` (lo guardó ${repetido.guardadoPor})` : ""}. <a className="underline" href={`/inventario/albaranes/${repetido.id}`}>Verlo</a>
+            </p>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Proveedor">{campo("proveedor", { placeholder: "Nombre del proveedor" })}</Field>
+            <Field label="CIF">{campo("cif")}</Field>
+            <Field label="Nº de albarán">{campo("numero")}</Field>
+            <Field label="Fecha">{campo("fecha", { type: "date" })}</Field>
+          </div>
+
+          <div>
+            <p className="text-[20px] font-extrabold text-[#0f2a44]">Piezas ({lineas.length})</p>
+            {dudosas > 0 && <p className="mt-1 text-[15px] font-semibold text-amber-700">Revisa {dudosas === 1 ? "la línea marcada" : `las ${dudosas} líneas marcadas`} en amarillo.</p>}
+            <div className="mt-3 space-y-3">
+              {lineas.map((l) => {
+                const q = num(l.cantidad);
+                const duda = cuadra(l) === false || q === null || !Number.isInteger(q) || q === 0;
+                const p = piezas.find((x) => x.id === l.productId);
+                return (
+                  <div key={l.key} className={`rounded-2xl border p-4 ${duda ? "border-amber-400 bg-amber-50/50" : "border-slate-200"}`}>
+                    <div className="flex items-end gap-3">
+                      <div className="w-[38%] shrink-0"><Field label="Referencia"><input className={inputCls} value={l.referencia} onChange={(e) => cambia(l.key, { referencia: e.target.value })} /></Field></div>
+                      <div className="min-w-0 flex-1"><Field label="Pieza"><input className={inputCls} value={l.descripcion} onChange={(e) => cambia(l.key, { descripcion: e.target.value })} /></Field></div>
+                      <button type="button" aria-label="Quitar línea" onClick={() => setLineas((v) => v.filter((x) => x.key !== l.key))} className="mb-2.5 p-1 text-slate-400 hover:text-red-600"><I name="trash" className="h-6 w-6" /></button>
+                    </div>
+                    <div className="mt-3 grid grid-cols-4 gap-2 sm:gap-3">
+                      <Field label="Uds."><input className={`${inputCls} !px-2.5`} inputMode="numeric" value={l.cantidad} onChange={(e) => cambiaNumero(l, { cantidad: e.target.value })} /></Field>
+                      <Field label="Precio"><input className={`${inputCls} !px-2.5`} inputMode="decimal" value={l.precio} onChange={(e) => cambiaNumero(l, { precio: e.target.value })} /></Field>
+                      <Field label="Dto. %"><input className={`${inputCls} !px-2.5`} inputMode="decimal" value={l.dto} placeholder="0" onChange={(e) => cambiaNumero(l, { dto: e.target.value })} /></Field>
+                      <Field label="Importe"><input className={`${inputCls} !px-2.5`} inputMode="decimal" value={l.importe} onChange={(e) => cambia(l.key, { importe: e.target.value })} /></Field>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      {l.fuera ? <span className="text-[16px] text-slate-500">No va al inventario</span>
+                        : p ? <span className="text-[16px] text-slate-700">Se suma a <b className="text-[#0f2a44]">{p.name}</b> <span className="text-slate-500">({p.stock} → {p.stock + (q !== null && Number.isInteger(q) ? q : 0)})</span></span>
+                          : <span className="text-[16px] font-semibold text-green-700">Pieza nueva en el inventario</span>}
+                      <TextLink onClick={() => { setBusca(""); setEligiendo(l.key); }}>Cambiar</TextLink>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <Button kind="outline" size="sm" icon="plus" className="mt-3" onClick={() => setLineas((v) => [...v, lineaVacia()])}>Añadir línea</Button>
+          </div>
+
+          <div>
+            <div className="grid grid-cols-3 gap-3">
+              <Field label="Base">{campo("base", { inputMode: "decimal" })}</Field>
+              <Field label="IVA">{campo("iva", { inputMode: "decimal" })}</Field>
+              <Field label="Total">{campo("total", { inputMode: "decimal" })}</Field>
+            </div>
+            <p className={`mt-2 text-[15px] font-semibold ${descuadre ? "text-amber-700" : "text-slate-500"}`}>
+              {descuadre ? `Las líneas suman ${euros(suma)} y la base pone ${euros(base)}. Mira si falta alguna pieza.` : `Las líneas suman ${euros(suma)}${base !== null && suma > 0 ? " y cuadra con la base" : ""}.`}
+            </p>
+          </div>
+
+          {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
+          <Button full size="lg" disabled={guardando || leyendo || !!repetido} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar y sumar al inventario"}</Button>
+        </div>
+
+        <aside className="mt-6 lg:sticky lg:top-24 lg:mt-0">
+          <p className="mb-2 text-[16px] font-semibold text-slate-700">Foto del albarán</p>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+            {fotos.map((f, i) => (
+              <button key={i} type="button" onClick={() => setVerFoto(f)} className="overflow-hidden rounded-xl border border-slate-200">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={f} alt={`Hoja ${i + 1}`} className="max-h-72 w-full object-contain" />
+              </button>
+            ))}
+          </div>
+          <Button kind="outline" size="sm" full icon="plus" className="mt-3" disabled={leyendo} onClick={() => galeria.current?.click()}>{leyendo ? "Leyendo…" : "Añadir otra hoja"}</Button>
+        </aside>
+      </div>
+
+      <Sheet open={!!lineaEligiendo} title="¿Qué pieza es?" onClose={() => setEligiendo(null)}>
+        {lineaEligiendo && (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <Button kind="outline" size="sm" onClick={() => { cambia(lineaEligiendo.key, { productId: null, fuera: false }); setEligiendo(null); }}>Pieza nueva</Button>
+              <Button kind="outline" size="sm" onClick={() => { cambia(lineaEligiendo.key, { productId: null, fuera: true }); setEligiendo(null); }}>No va al inventario</Button>
+            </div>
+            <input className={`${inputCls} mt-3`} placeholder="Buscar en el inventario" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            <div className="mt-2 max-h-[45vh] overflow-y-auto">
+              {candidatas.map((p) => (
+                <button key={p.id} type="button" onClick={() => { cambia(lineaEligiendo.key, { productId: p.id, fuera: false }); setEligiendo(null); }} className="flex w-full items-center justify-between gap-3 border-b border-slate-200 py-3 text-left">
+                  <span className="min-w-0"><span className="block truncate text-[17px] font-bold text-[#0f2a44]">{p.name}</span><span className="block truncate text-[14px] text-slate-500">{p.id}</span></span>
+                  <span className="shrink-0 text-[15px] text-slate-600">Stock {p.stock}</span>
+                </button>
+              ))}
+              {candidatas.length === 0 && <Empty>No hay ninguna con ese nombre.</Empty>}
+            </div>
+          </>
+        )}
+      </Sheet>
+
+      {verFoto && (
+        <button type="button" aria-label="Cerrar la foto" onClick={() => setVerFoto(null)} className="fixed inset-0 z-[90] flex items-center justify-center bg-black/85 p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={verFoto} alt="Albarán" className="max-h-full max-w-full object-contain" />
+        </button>
+      )}
+    </Shell>
+  );
+}

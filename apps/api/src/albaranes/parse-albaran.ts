@@ -1,0 +1,604 @@
+// De las palabras de la foto a los campos del albarán. Cada proveedor lo hace distinto, así que se combina:
+// 1) los títulos de las columnas (Referencia, Denominación, Cantidad…) y su sitio en la hoja;
+// 2) las cuentas: cantidad × precio − descuentos = importe. Eso dice qué número es cada cosa aunque no haya títulos.
+
+import type { Hoja, Palabra } from './ocr';
+
+export type LineaAlbaran = {
+  referencia: string;
+  descripcion: string;
+  cantidad: number | null;
+  precio: number | null;
+  dto: number | null; // descuento total en %
+  importe: number | null;
+  /** La cuenta cantidad × precio − dto = importe sale. */
+  cuadra: boolean;
+};
+export type Albaran = {
+  proveedor: { nombre: string; cif: string };
+  numero: string;
+  fecha: string; // AAAA-MM-DD
+  lineas: LineaAlbaran[];
+  base: number | null;
+  iva: number | null;
+  total: number | null;
+};
+
+const CIF_MALU = 'B45329067';
+type Tipo =
+  | 'ref'
+  | 'desc'
+  | 'cant'
+  | 'precio'
+  | 'dto'
+  | 'importe'
+  | 'iva'
+  | 'otro';
+type Columna = { tipo: Tipo; x0: number; x1: number };
+type Fila = Palabra[];
+
+const limpio = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9%./ª]+/g, ' ')
+    .trim();
+const texto = (f: Fila) => f.map((p) => p.t).join(' ');
+const alto = (p: Palabra) => p.y1 - p.y0;
+const medio = (p: Palabra) => (p.y0 + p.y1) / 2;
+const red = (n: number) => Math.round(n * 100) / 100;
+
+/** «1.234,56», «1234.56», «9,74» → número. También arregla O→0 y l→1 dentro de un número. */
+export function numero(raw: string): number | null {
+  let s = raw
+    .trim()
+    .replace(/€|EUR|%/gi, '')
+    .replace(/[|]/g, '');
+  if (/\d/.test(s) && /^[-\dOolI.,]+-?$/.test(s))
+    s = s.replace(/[Oo]/g, '0').replace(/[lI]/g, '1');
+  let neg = 1;
+  if (/^-.+|.+-$/.test(s)) {
+    neg = -1;
+    s = s.replace(/^-|-$/g, '');
+  }
+  if (!/^\d[\d.,]*$/.test(s)) return null;
+  const coma = s.lastIndexOf(',');
+  const punto = s.lastIndexOf('.');
+  const dec = Math.max(coma, punto);
+  if (dec >= 0) {
+    const cola = s.length - dec - 1;
+    const ambos = coma >= 0 && punto >= 0;
+    const millar =
+      !ambos && punto >= 0 && cola === 3 && /^\d{1,3}(\.\d{3})+$/.test(s);
+    s = millar
+      ? s.replace(/\./g, '')
+      : `${s.slice(0, dec).replace(/[.,]/g, '')}.${s.slice(dec + 1)}`;
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? neg * n : null;
+}
+
+/** Palabras → renglones, siguiendo la pendiente si la foto está algo torcida. */
+export function enFilas(palabras: Palabra[]): Fila[] {
+  const filas: Fila[] = [];
+  for (const p of [...palabras].sort((a, b) => a.x0 - b.x0)) {
+    let mejor: Fila | null = null;
+    let dist = Infinity;
+    for (const f of filas) {
+      const u = f[f.length - 1];
+      if (p.x0 < u.x1 - alto(u)) continue;
+      const d = Math.abs(medio(p) - medio(u));
+      if (d < Math.min(alto(p), alto(u)) * 0.55 && d < dist) {
+        dist = d;
+        mejor = f;
+      }
+    }
+    if (mejor) mejor.push(p);
+    else filas.push([p]);
+  }
+  return filas.sort((a, b) => medio(a[0]) - medio(b[0]));
+}
+
+const TITULOS: Array<[Tipo, RegExp]> = [
+  [
+    'ref',
+    /^(referencia|ref|refer|referenc|codigo|cod|articulo|art|cod\.?articulo|ref\.?articulo|n\.?articulo)\.?$/,
+  ],
+  [
+    'desc',
+    /^(denominacion|descripcion|descrip|concepto|detalle|producto|designacion|material)\.?$/,
+  ],
+  [
+    'cant',
+    /^(cantidad|cant|cantid|uds|ud|unid|unidades|unds|und|servido|servida|entregado)\.?$/,
+  ],
+  ['dto', /^(descuentos?|dto|dtos|desc|dcto|%dto|dto%|%dtos|%desc)\.?$/],
+  [
+    'precio',
+    /^(precio|p\.?v\.?p|pvp|tarifa|p\.?unit|p\.?unitario|p\.?neto|neto)\.?$/,
+  ],
+  ['importe', /^(importe|imp|total|subtotal|imp\.?linea|total\.?linea)\.?$/],
+  ['iva', /^(iva|%iva|i\.v\.a)\.?$/],
+  [
+    'otro',
+    /^(familia|fam|marca|almacen|alm|lote|pedido|fecha|bultos|ubicacion|linea|lin|pos|agente)\.?$/,
+  ],
+];
+const tipoTitulo = (w: string): Tipo | null => {
+  const s = limpio(w).replace(/[ª]/g, '');
+  return TITULOS.find(([, re]) => re.test(s))?.[0] ?? null;
+};
+
+function columnas(f: Fila): Columna[] {
+  const out: Columna[] = [];
+  for (const p of f) {
+    const t = tipoTitulo(p.t);
+    const u = out[out.length - 1];
+    // «Imp. Línea», «Precio neto»: palabras pegadas del mismo título
+    if (
+      u &&
+      p.x0 - u.x1 < alto(p) * 0.8 &&
+      (!t ||
+        t === u.tipo ||
+        u.tipo === 'precio' ||
+        u.tipo === 'importe' ||
+        t === 'otro')
+    ) {
+      u.x1 = p.x1;
+      continue;
+    }
+    if (t) out.push({ tipo: t, x0: p.x0, x1: p.x1 });
+  }
+  // «Código | Artículo»: la segunda es la descripción
+  const refs = out.filter((c) => c.tipo === 'ref');
+  if (refs.length > 1 && !out.some((c) => c.tipo === 'desc'))
+    refs[refs.length - 1].tipo = 'desc';
+  return out;
+}
+
+function cabecera(filas: Fila[]): { i: number; cols: Columna[] } | null {
+  let mejor: { i: number; cols: Columna[]; n: number } | null = null;
+  filas.forEach((f, i) => {
+    const cols = columnas(f);
+    const tipos = new Set(cols.map((c) => c.tipo));
+    const texto = tipos.has('desc') || tipos.has('ref');
+    const num =
+      tipos.has('cant') || tipos.has('importe') || tipos.has('precio');
+    if (!texto || !num) return;
+    const n = [...tipos].filter((t) => t !== 'otro' && t !== 'iva').length;
+    if (n >= 2 && (!mejor || n > mejor.n)) mejor = { i, cols, n };
+  });
+  return mejor;
+}
+
+const FIN =
+  /\b(base imp|suma|b\.? ?imponible|b\.? imp|importe neto|total neto|neto total|suma y sigue|subtotal|importe bruto|total bruto|total albaran|importe total|total a pagar|forma de pago|observaciones|firma|recibi|conforme|total iva|i\.v\.a|portes)\b/;
+
+const columnaDe = (p: Palabra, cols: Columna[]): Columna | null => {
+  const cx = (p.x0 + p.x1) / 2;
+  let mejor: Columna | null = null;
+  let dist = Infinity;
+  for (const c of cols) {
+    // Distancia entre el número y el título: por el centro o por los bordes (según esté alineado)
+    const d = Math.min(
+      Math.abs(cx - (c.x0 + c.x1) / 2),
+      Math.abs(p.x1 - c.x1),
+      Math.abs(p.x0 - c.x0),
+    );
+    if (d < dist) {
+      dist = d;
+      mejor = c;
+    }
+  }
+  return mejor;
+};
+
+type Num = {
+  p: Palabra;
+  v: number;
+  col: Tipo | null;
+  dec: boolean;
+  ent: boolean;
+};
+type Cuenta = {
+  puntos: number;
+  cant: Num;
+  precio: Num;
+  importe: Num;
+  dtos: Num[];
+  div: number;
+};
+
+/** Busca qué número es la cantidad, el precio, los descuentos y el importe para que salga la cuenta. */
+function cuenta(nums: Num[]): Cuenta | null {
+  let mejor: Cuenta | null = null;
+  const pts = (n: Num, t: Tipo) =>
+    n.col === t ? 3 : n.col === null ? 0 : -1.5;
+  for (const a of nums) {
+    if (!a.dec && a.col !== 'importe') continue;
+    for (const q of nums) {
+      if (q === a || q.v === 0 || Math.abs(q.v) > 9999) continue;
+      for (const pr of nums) {
+        if (pr === a || pr === q || pr.v <= 0) continue;
+        const resto = nums
+          .filter(
+            (n) => n !== a && n !== q && n !== pr && n.v > 0 && n.v <= 100,
+          )
+          .slice(0, 4);
+        for (let mask = 0; mask < 1 << resto.length; mask++) {
+          const dtos = resto.filter((_, k) => mask & (1 << k));
+          const f = dtos.reduce((x, d) => x * (1 - d.v / 100), 1);
+          for (const div of [1, 100]) {
+            const r = (q.v * pr.v * f) / div;
+            const margen = Math.max(0.011, Math.abs(q.v) * 0.0051);
+            if (Math.abs(r - a.v) > margen || a.v === 0) continue;
+            let s = 4 + pts(a, 'importe') + pts(q, 'cant') + pts(pr, 'precio');
+            for (const d of dtos) s += d.col === 'dto' ? 2 : -2;
+            // Números con valor sin usar: peor (si hay descuento tiene que contar)
+            for (const n of resto)
+              if (!dtos.includes(n) && n.col === 'dto') s -= 2;
+            if (Number.isInteger(q.v)) s += 1;
+            if (pr.dec) s += 0.5;
+            if (a.p.x0 > pr.p.x0) s += 0.5;
+            if (div === 100) s -= 3;
+            if (!mejor || s > mejor.puntos)
+              mejor = { puntos: s, cant: q, precio: pr, importe: a, dtos, div };
+          }
+        }
+      }
+    }
+  }
+  return mejor;
+}
+
+function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
+  const numericas = cols.filter((c) => !['ref', 'desc'].includes(c.tipo));
+  const desc = cols.find((c) => c.tipo === 'desc');
+  const ref = cols.find((c) => c.tipo === 'ref');
+  // La zona de texto llega hasta la primera columna de números que venga después de la descripción
+  const trasDesc = desc ? numericas.filter((c) => c.x0 > desc.x1) : [];
+  const finTexto = trasDesc.length
+    ? Math.min(...trasDesc.map((c) => c.x0))
+    : Infinity;
+
+  const hayPrecios = cols.some(
+    (c) => c.tipo === 'precio' || c.tipo === 'importe',
+  );
+  const nums: Num[] = [];
+  for (const p of f) {
+    const v = numero(p.t);
+    if (v === null) continue;
+    const c = cols.length ? columnaDe(p, cols) : null;
+    const sinPrecios = cols.length > 0 && !hayPrecios;
+    const dec = /\d[.,]\d{2,4}-?$/.test(p.t.replace(/[€%]/g, ''));
+    // Un número sin decimales metido en el texto (referencia o nombre) no es una cantidad
+    if (
+      c &&
+      (!dec || sinPrecios) &&
+      (c.tipo === 'ref' || c.tipo === 'desc' || c.tipo === 'otro')
+    )
+      continue;
+    if (c && c.tipo === 'ref') continue;
+    nums.push({ p, v, col: c?.tipo ?? null, dec, ent: Number.isInteger(v) });
+  }
+  const k = cols.length > 0 && !hayPrecios ? null : cuenta(nums.slice(-9));
+  const usados = new Set<Palabra>();
+  let cantidad: number | null = null;
+  let precio: number | null = null;
+  let importe: number | null = null;
+  let dto: number | null = null;
+  if (k) {
+    cantidad = k.cant.v;
+    precio = Math.round((k.precio.v / k.div) * 10000) / 10000;
+    importe = k.importe.v;
+    dto = red((1 - k.dtos.reduce((x, d) => x * (1 - d.v / 100), 1)) * 100);
+    [k.cant, k.precio, k.importe, ...k.dtos].forEach((n) => usados.add(n.p));
+  } else {
+    const en = (t: Tipo) => {
+      const c = cols.find((x) => x.tipo === t);
+      const d = (n: Num) =>
+        c ? Math.abs((n.p.x0 + n.p.x1) / 2 - (c.x0 + c.x1) / 2) : 0;
+      return nums.filter((n) => n.col === t).sort((a, b) => d(a) - d(b))[0];
+    };
+    cantidad = en('cant')?.v ?? null;
+    precio = en('precio')?.v ?? null;
+    importe = en('importe')?.v ?? null;
+    dto = en('dto')?.v ?? null;
+    for (const t of ['cant', 'precio', 'importe', 'dto'] as Tipo[]) {
+      const n = en(t);
+      if (n) usados.add(n.p);
+    }
+  }
+  // Sin cuentas ni columnas, un renglón suelto no es una línea
+  if (!k && (cantidad === null || !cols.length)) return null;
+
+  const textos = f.filter((p) => {
+    if (usados.has(p)) return false;
+    const n = nums.find((x) => x.p === p);
+    if (
+      n &&
+      (p.x0 >= finTexto - alto(p) || (hayPrecios && n.dec) || !cols.length)
+    )
+      return false;
+    return p.x0 < finTexto || /[a-z]{3}/i.test(p.t);
+  });
+  let referencia = '';
+  const resto: Palabra[] = [];
+  if (ref) {
+    const cerca = textos.filter((p) => columnaDe(p, cols)?.tipo === 'ref');
+    const otras = textos.filter(
+      (p) =>
+        columnaDe(p, cols)?.tipo === 'otro' && p.x1 < (desc?.x0 ?? Infinity),
+    );
+    // La descripción suele empezar a la izquierda de su título: lo que sigue a la referencia y ya es texto va a la descripción
+    const r: Palabra[] = [];
+    const inicio = cerca[0];
+    for (const p of cerca) {
+      const u = r[r.length - 1];
+      if (
+        !u ||
+        (p.x0 - u.x1 < alto(p) * 0.9 && (/\d/.test(p.t) || p.t.length <= 3))
+      )
+        r.push(p);
+      else resto.push(p);
+    }
+    if (inicio) referencia = r.map((p) => p.t).join(' ');
+    for (const p of textos)
+      if (!cerca.includes(p) && !otras.includes(p)) resto.push(p);
+  } else {
+    // Sin columna de referencia: el primer trozo con números que no sea una medida suelta
+    const i = textos.findIndex((p) => /\d/.test(p.t) && p.t.length >= 3);
+    const antes = textos.slice(0, i).some((p) => /[a-z]{4}/i.test(p.t));
+    if (i >= 0 && !antes) referencia = textos[i].t;
+    resto.push(...textos.filter((_, j) => !(i >= 0 && !antes && j <= i)));
+  }
+  resto.sort((a, b) => a.x0 - b.x0);
+  const descripcion = texto(resto)
+    .replace(/^[-.·:|]+\s*/, '')
+    .trim();
+  if (!referencia && !descripcion) return null;
+  if (!/[a-z]{2}/i.test(descripcion) && !referencia) return null;
+  return {
+    referencia,
+    descripcion,
+    cantidad,
+    precio,
+    dto,
+    importe,
+    cuadra: !!k,
+  };
+}
+
+function fechaDe(filas: Fila[]): string {
+  const todas: Array<{ d: string; puntos: number }> = [];
+  filas.forEach((f, i) => {
+    const t = texto(f);
+    for (const m of t.matchAll(
+      /(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](20\d{2}|\d{2})(?!\d)/g,
+    )) {
+      const dia = Number(m[1]);
+      const mes = Number(m[2]);
+      const a = m[3].length === 2 ? `20${m[3]}` : m[3];
+      if (dia < 1 || dia > 31 || mes < 1 || mes > 12 || Number(a) < 2020)
+        continue;
+      const cerca = limpio(`${t} ${i > 0 ? texto(filas[i - 1]) : ''}`);
+      const puntos =
+        (/fecha/.test(cerca) ? 2 : 0) -
+        (/vencim|entrega|pedido/.test(limpio(t)) ? 1 : 0);
+      todas.push({
+        d: `${a}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`,
+        puntos,
+      });
+    }
+  });
+  return todas.sort((a, b) => b.puntos - a.puntos)[0]?.d ?? '';
+}
+
+/** Lo que hay debajo (o a la derecha) de un título. */
+function valorDe(
+  filas: Fila[],
+  i: number,
+  x0: number,
+  x1: number,
+  margen: number,
+): Palabra[] {
+  for (const f of filas.slice(i + 1, i + 4)) {
+    const v = f.filter((p) => p.x1 > x0 - margen && p.x0 < x1 + margen);
+    if (v.length) return v;
+  }
+  return [];
+}
+
+function numeroAlbaran(filas: Fila[]): string {
+  const esNum = (s: string) =>
+    /\d{2}/.test(s) && !/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(s);
+  for (let i = 0; i < filas.length; i++) {
+    const f = filas[i];
+    const k = f.findIndex(
+      (p) =>
+        /albaran|albar/.test(limpio(p.t)) && !/albaranes/.test(limpio(p.t)),
+    );
+    if (k < 0 || /total/.test(limpio(texto(f)))) continue;
+    // «Albarán Nº: A-12345» en el mismo renglón
+    const der: string[] = [];
+    let prev = f[k];
+    for (const p of f.slice(k)) {
+      const t = p === f[k] ? p.t.replace(/^.*albar[aá]n[^\w]*/i, '') : p.t;
+      if (p !== f[k] && p.x0 - prev.x1 > alto(p) * 4) break;
+      prev = p;
+      const s = t
+        .replace(/^(n[º°o.]*|num\.?|numero|de|entrega)[:.]?$/i, '')
+        .replace(/^n[º°][.:]?/i, '')
+        .replace(/^[:.]+/, '');
+      if (!s || /^(de|entrega|n[uú]mero|num|n|no|n[º°o])[.:]*$/i.test(s))
+        continue;
+      if (!/[\dA-Z/-]/.test(s) || /^[A-Z]?[a-zá-ú]{3,}/.test(s)) break;
+      der.push(s);
+    }
+    if (der.some(esNum)) {
+      const h = der.findIndex(esNum);
+      return der.slice(0, h + 1).join(' ');
+    }
+    // Título con el número debajo
+    const ini = f.slice(0, k + 1);
+    let x0 = f[k].x0;
+    for (
+      let j = ini.length - 2;
+      j >= 0 && ini[j + 1].x0 - ini[j].x1 < alto(ini[j]) * 1.2;
+      j--
+    )
+      x0 = ini[j].x0;
+    const v = valorDe(filas, i, x0, f[k].x1, alto(f[k]) * 0.8).filter(
+      (p) => !/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(p.t),
+    );
+    if (v.some((p) => esNum(p.t))) return texto(v).trim();
+  }
+  return '';
+}
+
+const CIF =
+  /(?<![A-Z0-9])([ABCDEFGHJNPQRSUVW][-. ]?\d{2}[. ]?\d{3}[. ]?\d{3}|\d{8}-?[A-Z])(?![A-Z0-9])/g;
+const cifLimpio = (s: string) => s.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+
+function proveedorDe(filas: Fila[]): { nombre: string; cif: string } {
+  let cif = '';
+  for (const f of filas) {
+    for (const p of f) {
+      for (const m of p.t.toUpperCase().matchAll(CIF)) {
+        const c = cifLimpio(m[1]);
+        if (c !== CIF_MALU && !cif) cif = c;
+      }
+    }
+  }
+  if (!cif)
+    for (const f of filas) {
+      const m = [...texto(f).toUpperCase().matchAll(CIF)]
+        .map((x) => cifLimpio(x[1]))
+        .find((c) => c !== CIF_MALU);
+      if (m) {
+        cif = m;
+        break;
+      }
+    }
+  // El nombre: el primer trozo con forma de empresa que no sea el taller
+  let nombre = '';
+  for (const f of filas) {
+    let trozo: Fila = [];
+    const trozos: Fila[] = [];
+    for (const p of f) {
+      const u = trozo[trozo.length - 1];
+      if (u && p.x0 - u.x1 > alto(p) * 1.5) {
+        trozos.push(trozo);
+        trozo = [];
+      }
+      trozo.push(p);
+    }
+    if (trozo.length) trozos.push(trozo);
+    for (const t of trozos) {
+      const s = texto(t).replace(/\s+/g, ' ').trim();
+      if (/\bMALU\b/i.test(s)) continue;
+      const m =
+        /^(.{2,60}?)(?:[,.]\s*|\s+)(S\.?\s?L\.?\s?U?\.?|S\.?\s?A\.?\s?U?\.?|S\.?\s?C\.?\s?A?\.?|C\.?\s?B\.?)(?![A-Za-z])/.exec(
+          s,
+        );
+      if (m && /[A-Za-z]{3}/.test(m[1]) && !/REG\.?\s*MERC|INSCR/i.test(s)) {
+        const forma =
+          m[2]
+            .replace(/[^A-Z]/gi, '')
+            .toUpperCase()
+            .split('')
+            .join('.') + '.';
+        nombre = `${m[1].replace(/[,.\s]+$/, '')}, ${forma}`;
+        break;
+      }
+    }
+    if (nombre) break;
+  }
+  return { nombre, cif };
+}
+
+function totales(filas: Fila[], desde: number, suma: number) {
+  let base: number | null = null;
+  let iva: number | null = null;
+  let total: number | null = null;
+  const nums = filas
+    .slice(desde)
+    .flat()
+    .map((p) => ({ p, v: numero(p.t) }))
+    .filter(
+      (n): n is { p: Palabra; v: number } =>
+        n.v !== null && /[.,]\d{2}/.test(n.p.t),
+    );
+  // Base + IVA = total: se busca el trío que cuadra (mejor si la base es la suma de las líneas)
+  let puntos = -0.5;
+  for (const b of nums)
+    for (const t of nums) {
+      if (b === t || t.v < b.v) continue;
+      for (const tipo of [21, 10, 4]) {
+        const cuota = red((b.v * tipo) / 100);
+        if (b.v <= 0 || Math.abs(b.v + cuota - t.v) > 0.021) continue;
+        const i = nums.find(
+          (n) => n !== b && n !== t && Math.abs(n.v - cuota) <= 0.011,
+        );
+        const s =
+          (i ? 2 : 0) +
+          (Math.abs(b.v - suma) < 0.06 ? 3 : suma > 0 ? -3 : 0) +
+          (tipo === 21 ? 1 : 0) +
+          t.v / 1e7;
+        if (s > puntos) {
+          puntos = s;
+          base = b.v;
+          iva = i?.v ?? cuota;
+          total = t.v;
+        }
+      }
+    }
+  if (base === null) {
+    const b = nums.find((n) => Math.abs(n.v - suma) < 0.011);
+    if (b && suma > 0) base = b.v;
+  }
+  return { base, iva, total };
+}
+
+export function parseAlbaran(hoja: Hoja): Albaran {
+  const filas = enFilas(hoja.palabras);
+  const cab = cabecera(filas);
+  const ini = cab ? cab.i + 1 : 0;
+  const lineas: LineaAlbaran[] = [];
+  let fin = filas.length;
+  let ultima: { y: number; alto: number } | null = null;
+  for (let i = ini; i < filas.length; i++) {
+    const f = filas[i];
+    const t = limpio(texto(f));
+    if (FIN.test(t) && (cab || lineas.length)) {
+      fin = i;
+      break;
+    }
+    const l = lineaDe(f, cab?.cols ?? []);
+    if (l) {
+      lineas.push(l);
+      ultima = { y: medio(f[0]), alto: alto(f[0]) };
+    } else if (cab && ultima && lineas.length) {
+      // Renglón de texto justo debajo, en la columna de la descripción: sigue el nombre
+      const d = cab.cols.find((c) => c.tipo === 'desc');
+      const u = lineas[lineas.length - 1];
+      const cerca = medio(f[0]) - ultima.y < ultima.alto * 1.9;
+      if (
+        d &&
+        cerca &&
+        u.descripcion.length < 12 &&
+        f.every((p) => columnaDe(p, cab.cols)?.tipo === 'desc')
+      )
+        u.descripcion = `${u.descripcion} ${texto(f)}`.trim();
+    }
+  }
+  const suma = red(lineas.reduce((s, l) => s + (l.importe ?? 0), 0));
+  return {
+    proveedor: proveedorDe(filas),
+    numero: numeroAlbaran(filas),
+    fecha: fechaDe(filas),
+    lineas,
+    ...totales(filas, fin === filas.length ? ini : fin, suma),
+  };
+}

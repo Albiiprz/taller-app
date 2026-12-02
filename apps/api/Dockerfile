@@ -9,6 +9,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
+# El lector de fotos (onnxruntime) no necesita los binarios de tarjeta gráfica.
+ENV ONNXRUNTIME_NODE_INSTALL=skip
 COPY package*.json ./
 RUN npm ci --include=dev
 
@@ -36,8 +38,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
+ENV ONNXRUNTIME_NODE_INSTALL=skip
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev \
+ && rm -rf node_modules/onnxruntime-node/bin/*/darwin node_modules/onnxruntime-node/bin/*/win32
 
 # ---- Runtime stage ----
 FROM node:22-slim

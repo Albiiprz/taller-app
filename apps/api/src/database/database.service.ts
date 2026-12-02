@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Pool, QueryResult, QueryResultRow } from 'pg';
+import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { hashPin, isHashedPin, isWeakPin } from '../auth/pin';
 
 @Injectable()
@@ -32,6 +32,22 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     values?: unknown[],
   ): Promise<QueryResult<T>> {
     return this.pool.query<T>(text, values);
+  }
+
+  /** Todo o nada: si algo falla, no se guarda nada. */
+  async transaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const res = await fn(client);
+      await client.query('COMMIT');
+      return res;
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 
   /**

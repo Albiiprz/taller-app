@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useSession } from "../components/useSession";
 import {
@@ -99,6 +100,8 @@ function moveReason(m: InventoryMove): string {
   }
   if (m.reason === "recuento") return "Recuento";
   if (m.reason === "carga") return "Carga de lista";
+  if (m.reason === "albaran") return m.label || "Albarán";
+  if (m.reason === "albaran-anulado") return `${m.label || "Albarán"} (anulado)`;
   return m.reason;
 }
 
@@ -516,6 +519,14 @@ function InventarioPageContent() {
           <span className="hidden lg:inline">Escanear</span>
         </button>
       </div>
+
+      {canManage && (
+        <Link href="/inventario/albaranes" className="mt-4 flex items-center gap-3 rounded-xl border border-slate-300 px-4 py-3.5 text-[18px] font-bold text-[#0f2a44] hover:bg-slate-50">
+          <I name="camera" className="h-6 w-6" /> <span className="flex-1">Albaranes</span>
+          <span className="hidden text-[15px] font-normal text-slate-500 sm:inline">Foto del albarán y las piezas entran solas</span>
+          <I name="chevron" className="h-5 w-5 text-slate-400" />
+        </Link>
+      )}
 
       <div className="mt-4">
         <Segmented
