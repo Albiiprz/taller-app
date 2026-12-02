@@ -142,6 +142,10 @@ const GENERICOS = [
     nombre: 'Trabajo elec. en general',
     empieza: /^trabajos? elec[a-z]* en general\b/,
   },
+  {
+    nombre: 'Mano de obra de tacógrafos',
+    empieza: /^mano de obra de tacografos?\b/,
+  },
 ];
 
 export function servicioGenerico(
