@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useSession } from "../../components/useSession";
+import FirmarEnOtraPantalla from "../../components/FirmarEnOtraPantalla";
+import { decirFirma } from "../../core/pantallaCliente";
 import type { OtItem } from "../../core/workflow";
 import {
   createWorkOrderNote,
@@ -490,10 +492,12 @@ export default function OrdenPage() {
 
       {/* Ventanas */}
       <Sheet open={sheet === "entrada"} title="Firma de entrada" onClose={() => setSheet("")}>
-        <SignaturePad text={entradaText} defaultName={ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await addSignature(id, { moment: "ENTRADA", signerName: name, dataUrl }); setSheet(""); }, "Entrada firmada.")} />
+        <FirmarEnOtraPantalla id={id} momento="ENTRADA" onFirmado={() => { setSheet(""); void run(async () => undefined, "Entrada firmada."); }} />
+        <SignaturePad text={entradaText} defaultName={ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await addSignature(id, { moment: "ENTRADA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); }, "Entrada firmada.")} />
       </Sheet>
       <Sheet open={sheet === "entrega"} title="Firma de entrega" onClose={() => setSheet("")}>
-        <SignaturePad text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl }); setSheet(""); }, "Vehículo entregado.")} />
+        <FirmarEnOtraPantalla id={id} momento="ENTREGA" onFirmado={() => { setSheet(""); void run(async () => undefined, "Vehículo entregado."); }} />
+        <SignaturePad text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); }, "Vehículo entregado.")} />
       </Sheet>
       <Sheet open={sheet === "linea"} title="Añadir al presupuesto" onClose={() => setSheet("")}>
         <CatalogSearch products={products} onPick={(p) => { void saveLines([...budget.lines, { id: `${Date.now()}`, concept: p.name, qty: 1, price: Number(p.price ?? 0), productId: p.id }]); setSheet(""); }} />

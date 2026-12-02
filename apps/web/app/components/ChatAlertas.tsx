@@ -51,7 +51,7 @@ export default function ChatAlertas() {
     window.addEventListener("ds-chat-state", st);
     return () => { mq.removeEventListener("change", on); window.removeEventListener("ds-chat-state", st); };
   }, []);
-  useEffect(() => { setLogged(!!getAccessToken() && !pathname?.startsWith("/login")); }, [pathname]);
+  useEffect(() => { setLogged(!!getAccessToken() && !pathname?.startsWith("/login") && !pathname?.startsWith("/firmar")); }, [pathname]);
 
   const avisoSistema = useCallback(async (a: Alerta) => {
     if (!("Notification" in window) || Notification.permission !== "granted") return;

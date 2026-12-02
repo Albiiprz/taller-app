@@ -85,7 +85,7 @@ export default function ChatWidget() {
   const lastId = messages.length ? messages[messages.length - 1].id : "";
 
   // Solo con sesión iniciada y fuera de la pantalla de entrar.
-  useEffect(() => { setLogged(!!getAccessToken() && !pathname?.startsWith("/login")); }, [pathname]);
+  useEffect(() => { setLogged(!!getAccessToken() && !pathname?.startsWith("/login") && !pathname?.startsWith("/firmar")); }, [pathname]);
 
   // Si se abre desde un aviso del móvil (…?chat=dm:5 o ?chat=taller).
   useEffect(() => {

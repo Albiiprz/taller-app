@@ -56,7 +56,7 @@ export default function AvisosActivar() {
     try { setHidden(Number(localStorage.getItem(LATER_KEY) ?? 0) > Date.now()); } catch { setHidden(false); }
   }, []);
 
-  if (hidden || estado !== "pendiente" || pathname?.startsWith("/login") || pathname?.startsWith("/avisos")) return null;
+  if (hidden || estado !== "pendiente" || pathname?.startsWith("/login") || pathname?.startsWith("/firmar") || pathname?.startsWith("/avisos")) return null;
 
   function later() {
     try { localStorage.setItem(LATER_KEY, String(Date.now() + 3 * 86_400_000)); } catch { /* ignore */ }
