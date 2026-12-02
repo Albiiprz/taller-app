@@ -38,7 +38,7 @@ export type OrdenImportada = {
     importe: number;
     /** Con qué servicio o recambio del inventario se une (id) o si se crea nuevo. */
     catalogo?: { id: string | null; nombre?: string; nuevo: boolean };
-    /** Mano de obra: horas del trabajo (null = precio cerrado, no se sabe). */
+    /** Mano de obra: horas del trabajo (1 unidad = 1 hora). */
     horas?: number | null;
   }>;
   totales: {

@@ -15,7 +15,7 @@ import {
   type ProductoCatalogo,
 } from './catalogo';
 import { clienteDeLaOrden } from './cliente';
-import { horasDeLinea, minutosDeLinea, tarifasPorHora } from './tiempos';
+import { horasDeLinea, minutosDeLinea } from './tiempos';
 import { parseOrden, type OrdenImportada, type TextoPdf } from './parse-orden';
 
 // pdf-parse es CommonJS y no trae tipos: se carga su parte interna (sin el modo de prueba del index).
@@ -93,7 +93,6 @@ export class OrdenImportService implements OnModuleInit {
        FROM work_order_documents d JOIN work_order_budgets b ON b.work_order_id = d.work_order_id
        WHERE NOT EXISTS (SELECT 1 FROM service_labor_times t WHERE t.work_order_id = d.work_order_id)`,
     );
-    const tarifas = await this.tarifas();
     for (const r of res.rows) {
       const lineas = Array.isArray(r.data?.lineas) ? r.data.lineas : [];
       const ids = lineas.map(
@@ -101,34 +100,21 @@ export class OrdenImportService implements OnModuleInit {
           (r.lines_json ?? []).find((l) => l.id === `imp-${i + 1}`)
             ?.productId ?? null,
       );
-      await this.guardarTiempos(Number(r.work_order_id), lineas, ids, tarifas);
+      await this.guardarTiempos(Number(r.work_order_id), lineas, ids);
     }
-  }
-
-  private async tarifas(lineas: OrdenImportada['lineas'] = []) {
-    const res = await this.db.query<{ data: OrdenImportada }>(
-      'SELECT data FROM work_order_documents',
-    );
-    return tarifasPorHora([
-      ...res.rows.flatMap((r) =>
-        Array.isArray(r.data?.lineas) ? r.data.lineas : [],
-      ),
-      ...lineas,
-    ]);
   }
 
   private async guardarTiempos(
     woId: number,
     lineas: OrdenImportada['lineas'],
     productIds: Array<string | null>,
-    tarifas: Set<number>,
   ) {
     await this.db.query(
       'DELETE FROM service_labor_times WHERE work_order_id = $1',
       [woId],
     );
     for (const [i, l] of lineas.entries()) {
-      const min = minutosDeLinea(l, tarifas);
+      const min = minutosDeLinea(l);
       if (!min || !productIds[i]) continue;
       await this.db.query(
         `INSERT INTO service_labor_times (work_order_id, line_no, product_id, minutes)
@@ -206,10 +192,9 @@ export class OrdenImportService implements OnModuleInit {
         ? { id: m.id, nombre: m.name, nuevo: false }
         : { id: null, nuevo: true };
     }
-    const tarifas = await this.tarifas(datos.lineas);
     for (const l of datos.lineas)
       if (tipoDeLinea(l.seccion) === 'servicio')
-        l.horas = horasDeLinea(l, tarifas);
+        l.horas = horasDeLinea(l);
     return datos;
   }
 
@@ -345,12 +330,7 @@ export class OrdenImportService implements OnModuleInit {
 
     // Presupuesto = líneas de la orden (precio neto por unidad, sin IVA), enlazadas al inventario
     const enInventario = await this.guardarEnInventario(d.lineas);
-    await this.guardarTiempos(
-      woId,
-      d.lineas,
-      enInventario,
-      await this.tarifas(d.lineas),
-    );
+    await this.guardarTiempos(woId, d.lineas, enInventario);
     const lines = d.lineas.map((l, i) => {
       const qty = Number(l.unidades) > 0 ? Number(l.unidades) : 1;
       const total = Number.isFinite(Number(l.importe))
