@@ -37,7 +37,7 @@ const EN_TALLER = ['RECEPCION', 'DIAGNOSTICO', 'PRESUPUESTO_ENVIADO', 'APROBADO'
 const LISTO = ['LISTO_ENTREGA'];
 
 export const GARANTIA =
-  'Garantía de 3 meses o 2.000 km (lo que antes se cumpla) sobre la mano de obra y las piezas de esta reparación.';
+  'El periodo de garantía será de tres meses, salvo si se trata de vehículos industriales, en que este periodo será de quince días, considerándose extinguida antes de citados periodos si el vehículo ha recorrido más de dos mil kilómetros. Todo esto se entiende sin perjuicio del hecho de que las piezas incluidas en la reparación tengan un plazo de garantía superior, rigiendo en este caso y para estas piezas el plazo mayor.';
 
 type BudgetLine = { id: string; concept: string; qty: number; price: number; productId?: string | null };
 

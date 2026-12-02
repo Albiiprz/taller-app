@@ -790,7 +790,8 @@ a[data-tap]:not(.ds *) {
 @keyframes ds-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ds-sheet-up { from { opacity: 0.6; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 @keyframes ds-sheet-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
-.ds-page { animation: ds-page-in 0.22s ease-out both; }
+/* «backwards» y no «both»: si la animación sigue aplicada al acabar, el menú de abajo queda encima de las ventanas. */
+.ds-page { animation: ds-page-in 0.22s ease-out backwards; }
 .ds-fade { animation: ds-fade-in 0.16s ease-out both; }
 .ds-sheet { animation: ds-sheet-up 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @media (min-width: 640px) { .ds-sheet { animation-name: ds-sheet-pop; } }
