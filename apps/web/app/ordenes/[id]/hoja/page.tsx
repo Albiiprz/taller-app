@@ -70,7 +70,7 @@ export default function HojaOrdenPage() {
         </div>
       </div>
 
-      {doc ? <HojaOrdenImportada d={doc.datos} firmaEntrada={firma("ENTRADA")} /> : (
+      {doc ? <HojaOrdenImportada d={doc.datos} firmaEntrada={firma("ENTRADA")} firmaEntrega={firma("ENTREGA")} /> : (
       <article className="hoja">
         <header className="hoja-head">
           <div>

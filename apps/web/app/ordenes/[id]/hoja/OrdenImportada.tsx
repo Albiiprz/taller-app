@@ -20,7 +20,8 @@ const fechaLarga = (dmy?: string) => {
 };
 
 /** La hoja bonita, lista para imprimir o guardar en PDF (A4). */
-export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; firmaEntrada?: OrdenSignature }) {
+export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: OrdenImportada; firmaEntrada?: OrdenSignature; firmaEntrega?: OrdenSignature }) {
+  const firmas = [firmaEntrada, firmaEntrega].filter((f): f is OrdenSignature => !!f);
   const secciones = [...new Set(d.lineas.map((l) => l.seccion))];
   const t = d.totales ?? {};
   return (
@@ -124,13 +125,21 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         </div>
       </section>
 
-      <section className="oi-signs">
-        <div>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {firmaEntrada ? <img src={firmaEntrada.dataUrl} alt="Firma del cliente" className="oi-sign-img" /> : <div className="oi-sign-line" />}
-          <p className="oi-k">Firma y DNI del cliente</p>
-          {firmaEntrada && <p className="oi-small">{firmaEntrada.signerName}</p>}
-        </div>
+      <section className={`oi-signs${firmas.length > 1 ? " oi-signs3" : ""}`}>
+        {firmas.length === 0 && (
+          <div>
+            <div className="oi-sign-line" />
+            <p className="oi-k">Firma y DNI del cliente</p>
+          </div>
+        )}
+        {firmas.map((f) => (
+          <div key={f.id}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={f.dataUrl} alt="Firma del cliente" className="oi-sign-img" />
+            <p className="oi-k">Firma del cliente · {f.moment === "ENTREGA" ? "entrega" : "entrada"}</p>
+            <p className="oi-small">{f.signerName} · {new Date(f.createdAt).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}</p>
+          </div>
+        ))}
         <div>
           <div className="oi-sign-line" />
           <p className="oi-k">Firma del taller</p>
@@ -198,8 +207,9 @@ export function HojaOrdenImportada({ d, firmaEntrada }: { d: OrdenImportada; fir
         .oi-garantia svg { flex-shrink: 0; margin-top: 2px; }
         .oi-garantia { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid #003172; border-radius: 8px; padding: 9px 11px; margin-top: 10px; break-inside: avoid; }
         .oi-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 30px; margin-top: auto; padding-top: 18px; break-inside: avoid; }
-        .oi-sign-line { height: 46px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; }
-        .oi-sign-img { height: 46px; max-width: 100%; object-fit: contain; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; display: block; }
+        .oi-signs3 { grid-template-columns: 1fr 1fr 1fr; gap: 6px 20px; }
+        .oi-sign-line { height: 72px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; }
+        .oi-sign-img { height: 72px; width: 100%; max-width: 100%; object-fit: contain; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; display: block; }
         .oi-lugar { grid-column: 1 / -1; font-size: 10.5px; color: #334155; }
         .oi-legal { font-size: 8.5px; color: #64748b; margin-top: 10px !important; }
         .oi-foot { border-top: 2px solid #003172; margin-top: 10px; padding-top: 6px; text-align: center; color: #003172; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; }
