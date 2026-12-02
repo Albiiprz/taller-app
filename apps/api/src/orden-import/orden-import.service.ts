@@ -6,11 +6,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
-import {
-  findOrCreateClient,
-  findOrCreateVehicle,
-  normalizePlate,
-} from '../datos/datos.helpers';
+import { findOrCreateVehicle, normalizePlate } from '../datos/datos.helpers';
 import {
   buscarEnCatalogo,
   nombreCatalogo,
@@ -18,6 +14,7 @@ import {
   tipoDeLinea,
   type ProductoCatalogo,
 } from './catalogo';
+import { clienteDeLaOrden } from './cliente';
 import { parseOrden, type OrdenImportada, type TextoPdf } from './parse-orden';
 
 // pdf-parse es CommonJS y no trae tipos: se carga su parte interna (sin el modo de prueba del index).
@@ -55,12 +52,20 @@ export class OrdenImportService implements OnModuleInit {
         imported_by TEXT,
         imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
-      ALTER TABLE clients ADD COLUMN IF NOT EXISTS nif TEXT;
-      ALTER TABLE clients ADD COLUMN IF NOT EXISTS address TEXT;
-      ALTER TABLE clients ADD COLUMN IF NOT EXISTS postal_code TEXT;
-      ALTER TABLE clients ADD COLUMN IF NOT EXISTS city TEXT;
-      ALTER TABLE clients ADD COLUMN IF NOT EXISTS province TEXT;
-      ALTER TABLE clients ADD COLUMN IF NOT EXISTS external_code TEXT;
+      -- La primera versión guardó CIF y código en columnas aparte: pasan a las de la ficha si están vacías.
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = current_schema() AND table_name = 'clients' AND column_name = 'nif') THEN
+          UPDATE clients SET tax_id = nif WHERE COALESCE(tax_id, '') = '' AND COALESCE(nif, '') <> '';
+        END IF;
+        IF EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = current_schema() AND table_name = 'clients' AND column_name = 'external_code') THEN
+          UPDATE clients c SET code = c.external_code
+          WHERE COALESCE(c.code, '') = '' AND COALESCE(c.external_code, '') <> ''
+            AND NOT EXISTS (SELECT 1 FROM clients o WHERE o.id <> c.id
+                            AND (o.code = c.external_code OR o.external_code = c.external_code));
+        END IF;
+      END $$;
     `);
   }
 
@@ -217,35 +222,7 @@ export class OrdenImportService implements OnModuleInit {
     const telefono = (d.telefono ?? '').trim();
 
     // Cliente
-    const clientId = await findOrCreateClient(this.db, {
-      name: c.nombre ?? null,
-      phone: telefono || null,
-    });
-    if (clientId) {
-      await this.db.query(
-        `UPDATE clients SET
-           name = COALESCE(NULLIF($2, ''), name),
-           phone = COALESCE(NULLIF($3, ''), phone),
-           nif = COALESCE(NULLIF($4, ''), nif),
-           address = COALESCE(NULLIF($5, ''), address),
-           postal_code = COALESCE(NULLIF($6, ''), postal_code),
-           city = COALESCE(NULLIF($7, ''), city),
-           province = COALESCE(NULLIF($8, ''), province),
-           external_code = COALESCE(NULLIF($9, ''), external_code)
-         WHERE id = $1`,
-        [
-          clientId,
-          c.nombre ?? '',
-          telefono,
-          c.nif ?? '',
-          c.direccion ?? '',
-          c.cp ?? '',
-          c.poblacion ?? '',
-          c.provincia ?? '',
-          c.codigo ?? '',
-        ],
-      );
-    }
+    const clientId = await clienteDeLaOrden(this.db, c, telefono);
 
     // Vehículo
     const plate = normalizePlate(v.matricula ?? '');
