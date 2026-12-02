@@ -121,6 +121,10 @@ type ApiInventoryProduct = {
   price: number | null;
   /** 'pieza' lleva stock; 'servicio' (mano de obra) solo precio. */
   kind: "pieza" | "servicio";
+  /** Servicio: minutos de mano de obra a mano (null = la media de las órdenes), su media y en cuántas órdenes. */
+  laborMinutes: number | null;
+  laborAvgMinutes: number | null;
+  laborOrders: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -211,6 +215,10 @@ export type InventoryProduct = {
   price: number | null;
   /** 'pieza' lleva stock; 'servicio' (mano de obra) solo precio. */
   kind: "pieza" | "servicio";
+  /** Servicio: minutos de mano de obra a mano (null = la media de las órdenes), su media y en cuántas órdenes. */
+  laborMinutes: number | null;
+  laborAvgMinutes: number | null;
+  laborOrders: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -623,6 +631,7 @@ export async function createInventoryProduct(input: {
   barcode?: string;
   price?: number | null;
   kind?: "pieza" | "servicio";
+  laborMinutes?: number | null;
 }): Promise<InventoryProduct> {
   const raw = await apiFetch<ApiInventoryProduct | ApiWrapped<ApiInventoryProduct>>("/work-orders/inventory/products", {
     method: "POST",
@@ -641,6 +650,7 @@ export async function updateInventoryProduct(input: {
   barcode?: string;
   price?: number | null;
   kind?: "pieza" | "servicio";
+  laborMinutes?: number | null;
 }): Promise<InventoryProduct> {
   const raw = await apiFetch<ApiInventoryProduct | ApiWrapped<ApiInventoryProduct>>(
     `/work-orders/inventory/products/${encodeURIComponent(input.id)}`,
@@ -655,6 +665,7 @@ export async function updateInventoryProduct(input: {
       barcode: input.barcode,
       price: input.price,
       kind: input.kind,
+      laborMinutes: input.laborMinutes,
     }),
   });
   return unwrap(raw);

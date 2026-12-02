@@ -470,7 +470,14 @@ export class WorkOrdersService {
 
   async listProducts(): Promise<ProductResponse[]> {
     const res = await this.db.query<ProductRow>(
-      'SELECT * FROM products ORDER BY name ASC',
+      `SELECT p.*, t.labor_avg, t.labor_orders
+       FROM products p
+       LEFT JOIN (
+         SELECT product_id, ROUND(AVG(minutes))::int AS labor_avg, COUNT(*)::int AS labor_orders
+         FROM (SELECT product_id, work_order_id, SUM(minutes) AS minutes FROM service_labor_times GROUP BY 1, 2) o
+         GROUP BY product_id
+       ) t ON t.product_id = p.id
+       ORDER BY p.name ASC`,
     );
     return res.rows.map((row) => this.toProductResponse(row));
   }
@@ -511,10 +518,10 @@ export class WorkOrdersService {
     if (barcode) await this.assertBarcodeAvailable(barcode);
 
     const inserted = await this.db.query<ProductRow>(
-      `INSERT INTO products (id, name, description, stock, min_stock, unit, location, barcode, price, kind, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+      `INSERT INTO products (id, name, description, stock, min_stock, unit, location, barcode, price, kind, labor_minutes, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
        RETURNING *`,
-      [id, name, description, stock, minStock, unit, location, barcode, price, kind],
+      [id, name, description, stock, minStock, unit, location, barcode, price, kind, kind === 'servicio' ? this.normalizeLabor(dto.laborMinutes) : null],
     );
 
     return this.toProductResponse(inserted.rows[0]);
@@ -533,6 +540,8 @@ export class WorkOrdersService {
     const nextDescription = dto.description?.trim() ?? current.description;
     const nextKind = dto.kind === undefined ? this.normalizeKind(current.kind) : this.normalizeKind(dto.kind);
     const nextPrice = dto.price === undefined ? current.price : this.normalizePrice(dto.price);
+    const nextLabor = nextKind !== 'servicio' ? null
+      : dto.laborMinutes === undefined ? current.labor_minutes ?? null : this.normalizeLabor(dto.laborMinutes);
     const nextMinStock = nextKind === 'servicio'
       ? 0
       : dto.minStock === undefined ? current.min_stock : Number(dto.minStock);
@@ -560,10 +569,10 @@ export class WorkOrdersService {
     const updated = await this.db.query<ProductRow>(
       `UPDATE products
        SET name = $2, description = $3, min_stock = $4, unit = $5, location = $6, barcode = $7,
-           price = $8, kind = $9, updated_at = NOW()
+           price = $8, kind = $9, labor_minutes = $10, updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
-      [pid, nextName, nextDescription, nextMinStock, nextUnit, nextLocation, nextBarcode, nextPrice, nextKind],
+      [pid, nextName, nextDescription, nextMinStock, nextUnit, nextLocation, nextBarcode, nextPrice, nextKind, nextLabor],
     );
 
     return this.toProductResponse(updated.rows[0]);
@@ -879,6 +888,13 @@ export class WorkOrdersService {
     return parseDecimal(String(raw), 'precio').toFixed(2);
   }
 
+  private normalizeLabor(raw?: number | null): number | null {
+    if (raw === undefined || raw === null) return null;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n <= 0 || n > 6000) throw new BadRequestException('El tiempo de mano de obra no es válido');
+    return n;
+  }
+
   private normalizeUnit(raw?: string): string {
     const unit = (raw ?? 'ud').trim().toLowerCase();
     if (unit !== 'ud' && unit !== 'l' && unit !== 'm') {
@@ -1088,6 +1104,9 @@ export class WorkOrdersService {
       barcode: row.barcode,
       price: row.price === null || row.price === undefined ? null : Number(row.price),
       kind: row.kind === 'servicio' ? 'servicio' : 'pieza',
+      laborMinutes: row.labor_minutes ?? null,
+      laborAvgMinutes: row.labor_avg ?? null,
+      laborOrders: row.labor_orders ?? 0,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

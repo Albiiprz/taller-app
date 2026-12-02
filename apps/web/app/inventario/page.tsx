@@ -45,6 +45,7 @@ type ProductForm = {
   stock: string;
   minStock: string;
   barcode: string;
+  hours: string;
 };
 
 const EXAMPLE_CSV = [
@@ -60,6 +61,19 @@ const euro = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR"
 
 function fmtPrice(price: number | null): string {
   return price === null ? "Sin precio" : euro.format(price);
+}
+
+/** 90 → «1 h 30 min» */
+function fmtLabor(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return [h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+}
+
+/** Tiempo de mano de obra de un servicio: el puesto a mano o, si no, la media de las órdenes. */
+function laborText(p: InventoryProduct): string {
+  const min = p.laborMinutes ?? p.laborAvgMinutes;
+  return min ? fmtLabor(min) : "";
 }
 
 function fmtWhen(iso: string): string {
@@ -118,7 +132,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 function emptyForm(barcode = "", kind: Kind = "pieza"): ProductForm {
-  return { isNew: true, id: "", name: "", kind, price: "", stock: "0", minStock: "0", barcode };
+  return { isNew: true, id: "", name: "", kind, price: "", stock: "0", minStock: "0", barcode, hours: "" };
 }
 
 /** «bajo mínimo» / «sin stock» en rojo, o nada. */
@@ -276,6 +290,7 @@ function InventarioPageContent() {
       stock: String(p.stock),
       minStock: String(p.minStock),
       barcode: p.barcode ?? "",
+      hours: p.laborMinutes ? String(Math.round((p.laborMinutes / 60) * 100) / 100).replace(".", ",") : "",
     });
   }
 
@@ -303,6 +318,12 @@ function InventarioPageContent() {
       setError("El precio no es un número. Ejemplo: 12,50");
       return;
     }
+    const hours = form.kind === "servicio" && form.hours.trim() ? parseNumber(form.hours) : null;
+    if (hours !== null && !(hours > 0 && hours <= 100)) {
+      setError("El tiempo no es válido. Ponlo en horas: 1,5 es una hora y media.");
+      return;
+    }
+    const laborMinutes = hours === null ? null : Math.max(1, Math.round(hours * 60));
     const stock = Number(form.stock || 0);
     const minStock = Number(form.minStock || 0);
     setSaving(true);
@@ -314,6 +335,7 @@ function InventarioPageContent() {
           name: form.name.trim(),
           kind: form.kind,
           price,
+          laborMinutes,
           stock: form.kind === "pieza" ? stock : 0,
           minStock: form.kind === "pieza" ? minStock : 0,
           barcode: form.barcode.trim() || (form.kind === "pieza" ? barcodeFromSku(form.id.trim().toUpperCase()) : ""),
@@ -325,6 +347,7 @@ function InventarioPageContent() {
           name: form.name.trim(),
           kind: form.kind,
           price,
+          laborMinutes,
           minStock: form.kind === "pieza" ? minStock : 0,
           barcode: form.barcode.trim(),
         });
@@ -551,7 +574,7 @@ function InventarioPageContent() {
             <div className="lg:hidden">
               {shown.map((p) =>
                 p.kind === "servicio" ? (
-                  <Row key={p.id} title={p.name} sub={`Servicio · ${fmtPrice(p.price)}`} onClick={canManage ? () => openEdit(p) : undefined} />
+                  <Row key={p.id} title={p.name} sub={["Servicio", fmtPrice(p.price), laborText(p)].filter(Boolean).join(" · ")} onClick={canManage ? () => openEdit(p) : undefined} />
                 ) : (
                   <div key={p.id} className="flex items-center gap-4 border-b border-slate-200 py-4">
                     <button type="button" disabled={!canManage} onClick={() => openEdit(p)} className="min-w-0 flex-1 text-left">
@@ -575,6 +598,7 @@ function InventarioPageContent() {
                   <th className="py-3 font-semibold">{tab === "pieza" ? "Pieza" : "Servicio"}</th>
                   {tab === "pieza" && <th className="w-28 py-3 text-center font-semibold">Stock</th>}
                   {tab === "pieza" && <th className="w-28 py-3 text-center font-semibold">Mínimo</th>}
+                  {tab === "servicio" && <th className="w-40 py-3 text-right font-semibold">Mano de obra</th>}
                   <th className="w-36 py-3 text-right font-semibold">Precio</th>
                   <th className="w-40" />
                 </tr>
@@ -596,6 +620,7 @@ function InventarioPageContent() {
                         <td className={`py-3 text-center text-[20px] font-extrabold tabular-nums ${low ? "text-red-600" : "text-[#0f2a44]"}`}>{p.stock}</td>
                       )}
                       {tab === "pieza" && <td className="py-3 text-center text-[18px] tabular-nums text-slate-600">{p.minStock}</td>}
+                      {tab === "servicio" && <td className="py-3 text-right text-[18px] tabular-nums text-slate-800">{laborText(p) || <span className="text-slate-400">—</span>}</td>}
                       <td className="py-3 text-right text-[18px] tabular-nums text-slate-800">{fmtPrice(p.price)}</td>
                       <td className="py-3 pr-3 text-right" onClick={(e) => e.stopPropagation()}>
                         {rowAction(p)}
@@ -744,6 +769,20 @@ function InventarioPageContent() {
                 <input className={inputCls} inputMode="decimal" value={form.price} placeholder="12,50" onChange={(e) => setForm({ ...form, price: e.target.value })} />
               </Field>
             </div>
+            {form.kind === "servicio" && (() => {
+              const p = products.find((x) => x.id === form.id);
+              const media = p?.laborAvgMinutes ?? null;
+              return (
+                <div>
+                  <Field label="Tiempo de mano de obra (horas)">
+                    <input className={inputCls} inputMode="decimal" value={form.hours} placeholder={media ? String(Math.round((media / 60) * 100) / 100).replace(".", ",") : "1,5"} onChange={(e) => setForm({ ...form, hours: e.target.value })} />
+                  </Field>
+                  <p className="mt-1.5 text-[14px] text-slate-500">
+                    {media ? `Media de ${p?.laborOrders === 1 ? "1 orden" : `${p?.laborOrders} órdenes`}: ${fmtLabor(media)}. Si lo dejas vacío se usa esa media.` : "1,5 es una hora y media. Aún no hay tiempos de órdenes importadas."}
+                  </p>
+                </div>
+              );
+            })()}
             {form.kind === "pieza" && (
               <>
                 <div className="grid grid-cols-2 gap-3">

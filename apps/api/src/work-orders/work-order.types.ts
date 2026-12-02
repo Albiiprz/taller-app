@@ -162,6 +162,9 @@ export type WorkOrderTimeResponse = {
 };
 
 export type ProductRow = {
+  labor_minutes?: number | null;
+  labor_avg?: number | null;
+  labor_orders?: number | null;
   id: string;
   name: string;
   description: string;
@@ -189,6 +192,11 @@ export type ProductResponse = {
   price: number | null;
   /** 'pieza' lleva stock; 'servicio' (mano de obra) no. */
   kind: ProductKind;
+  /** Servicio: minutos de mano de obra puestos a mano; null = se usa la media. */
+  laborMinutes: number | null;
+  /** Media de minutos en las órdenes importadas, y en cuántas. */
+  laborAvgMinutes: number | null;
+  laborOrders: number;
   createdAt: string;
   updatedAt: string;
 };

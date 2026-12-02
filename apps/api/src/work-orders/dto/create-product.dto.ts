@@ -9,4 +9,5 @@ export class CreateProductDto {
   barcode?: string;
   price?: number | string | null;
   kind?: string;
+  laborMinutes?: number | null;
 }

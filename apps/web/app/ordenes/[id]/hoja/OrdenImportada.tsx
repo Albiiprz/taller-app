@@ -260,6 +260,7 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
       setPdf(dataUrl);
       const leidos = await leerOrdenPdf(id, dataUrl);
       setOriginal(leidos.lineas.map((l) => l.catalogo));
+      setHoras(Object.fromEntries(leidos.lineas.map((l, i) => [i, l.horas ? String(l.horas).replace(".", ",") : ""])));
       setDatos(leidos);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo leer el PDF");
@@ -270,10 +271,17 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
 
   async function aplicar() {
     if (!datos) return;
+    const numero = (i: number) => (horas[i]?.trim() ? Number(horas[i].trim().replace(",", ".")) : null);
+    const mala = datos.lineas.findIndex((l, i) => l.horas !== undefined && numero(i) !== null && !(Number(numero(i)) > 0 && Number(numero(i)) <= 100));
+    if (mala >= 0) {
+      setError(`El tiempo de «${datos.lineas[mala].descripcion}» no es válido. Ponlo en horas: 1,5 es una hora y media.`);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      onDone(await aplicarOrden(id, datos, pdf));
+      const conHoras = { ...datos, lineas: datos.lineas.map((l, i) => (l.horas === undefined ? l : { ...l, horas: numero(i) })) };
+      onDone(await aplicarOrden(id, conHoras, pdf));
       setDatos(null);
       setPdf(null);
     } catch (e) {
@@ -285,6 +293,7 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
 
   // Propuesta del inventario al leer el PDF (para poder volver a ella)
   const [original, setOriginal] = useState<Array<OrdenImportada["lineas"][number]["catalogo"]>>([]);
+  const [horas, setHoras] = useState<Record<number, string>>({});
   const setCatalogo = (i: number, c: OrdenImportada["lineas"][number]["catalogo"]) =>
     setDatos((cur) => (cur ? { ...cur, lineas: cur.lineas.map((l, k) => (k === i ? { ...l, catalogo: c } : l)) } : cur));
 
@@ -349,9 +358,9 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
             <p className="mb-1 text-[15px] font-extrabold text-[#0f2a44]">Trabajos y recambios</p>
             <div className="mb-3 overflow-hidden rounded-lg border border-slate-200">
               {datos.lineas.map((l, i) => (
-                <div key={i} className="flex items-start gap-3 border-b border-slate-100 px-3 py-2 text-[14px] last:border-b-0">
-                  <span className="w-24 shrink-0 text-[12px] font-bold uppercase text-slate-500">{l.seccion}</span>
-                  <span className="min-w-0 flex-1 text-[#0f2a44]">
+                <div key={i} className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-slate-100 px-3 py-2 text-[14px] last:border-b-0 sm:flex-nowrap">
+                  <span className="w-full shrink-0 text-[12px] font-bold uppercase text-slate-500 sm:w-24">{l.seccion}</span>
+                  <span className="w-full min-w-0 text-[#0f2a44] sm:w-auto sm:flex-1">
                     {trabajadorDe(l) ? <span className="font-semibold text-slate-600">{trabajadorDe(l)} ({l.codigo}) · </span> : l.codigo ? <span className="text-slate-500">{l.codigo} · </span> : null}{l.descripcion}
                     {l.catalogo && (
                       <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
@@ -370,9 +379,17 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
                         )}
                       </span>
                     )}
+                    {l.horas !== undefined && (
+                      <label className="mt-1.5 flex items-center gap-1.5 text-[13px] text-slate-600">
+                        Tiempo de mano de obra
+                        <input className="w-16 rounded-md border border-slate-300 px-1.5 py-0.5 text-right tabular-nums text-[#0f2a44]" inputMode="decimal"
+                          value={horas[i] ?? ""} placeholder="—" onChange={(e) => setHoras((h) => ({ ...h, [i]: e.target.value }))} />
+                        horas
+                      </label>
+                    )}
                   </span>
                   <span className="shrink-0 tabular-nums text-slate-600">{l.unidades} × {eur(l.precio)}</span>
-                  <b className="w-20 shrink-0 text-right tabular-nums text-[#0f2a44]">{eur(l.importe)}</b>
+                  <b className="ml-auto w-20 shrink-0 text-right tabular-nums text-[#0f2a44] sm:ml-0">{eur(l.importe)}</b>
                 </div>
               ))}
               {datos.lineas.length === 0 && <p className="px-3 py-2 text-[14px] text-slate-500">No se han encontrado líneas.</p>}

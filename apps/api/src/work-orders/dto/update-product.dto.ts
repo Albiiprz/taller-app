@@ -7,4 +7,6 @@ export class UpdateProductDto {
   barcode?: string;
   price?: number | string | null;
   kind?: string;
+  /** Servicio: minutos de mano de obra puestos a mano (null = la media de las órdenes). */
+  laborMinutes?: number | null;
 }
