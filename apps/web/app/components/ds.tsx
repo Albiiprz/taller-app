@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "./useSession";
 import { ChatHeaderButton } from "./ChatWidget";
 import { avisosSinLeer } from "../core/avisosApi";
@@ -92,10 +92,12 @@ export function Wordmark({ className = "text-[22px]" }: { className?: string }) 
 // ── Navegación ──────────────────────────────────────────────
 
 type NavItem = { href: string; label: string; icon: IconName };
+/** Grupo del menú de ordenador: al pulsarlo se abren sus páginas. */
+type NavGroup = { label: string; items: NavItem[] };
 
 const OFFICE_ROLES = ["Administración", "Oficina", "Contabilidad", "Jefe de Taller"];
 
-function navFor(roles: string[]): { home: string; mobile: NavItem[]; desktop: NavItem[] } {
+function navFor(roles: string[]): { home: string; mobile: NavItem[]; desktop: Array<NavItem | NavGroup> } {
   const isOffice = roles.some((r) => OFFICE_ROLES.includes(r));
   const isAdmin = roles.includes("Administración");
   const canExport = isAdmin || roles.includes("Oficina");
@@ -118,7 +120,13 @@ function navFor(roles: string[]): { home: string; mobile: NavItem[]; desktop: Na
   return {
     home: hoy.href,
     mobile: [fichaje, hoy, calendario, inventario, perfil],
-    desktop: [fichaje, hoy, calendario, ...(isWorkshop ? [mis] : []), historial, inventario, clientes, ...(canExport ? [exportar] : []), ...(isAdmin ? [usuarios] : [])],
+    desktop: [
+      fichaje, hoy, calendario,
+      { label: "Taller", items: [...(isWorkshop ? [mis] : []), historial, inventario] },
+      clientes,
+      // Con una sola página no hace falta desplegar nada.
+      ...(isAdmin ? [{ label: "Ajustes", items: [usuarios, exportar] }] : canExport ? [exportar] : []),
+    ],
   };
 }
 
@@ -127,6 +135,48 @@ function isActive(pathname: string, href: string) {
   if (href === "/ordenes") return pathname.startsWith("/ordenes");
   if (href === "/ajustes/usuarios") return pathname.startsWith("/ajustes") || pathname.startsWith("/administracion");
   return pathname.startsWith(href);
+}
+
+function MenuGrupo({ grupo, pathname }: { grupo: NavGroup; pathname: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const on = grupo.items.some((n) => isActive(pathname, n.href));
+
+  useEffect(() => {
+    if (!open) return;
+    const fuera = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", fuera);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", fuera);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative flex">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className={`relative flex items-center gap-1 px-3 text-[16px] ${on ? "font-bold text-[#0f2a44]" : "text-slate-600 hover:text-[#0f2a44]"}`}>
+        {grupo.label}
+        <I name="chevron" className={`h-4 w-4 transition-transform ${open ? "-rotate-90" : "rotate-90"}`} strokeWidth={2.2} />
+        {on && <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-[#0f2a44]" />}
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-1 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-lg">
+          {grupo.items.map((n) => {
+            const activa = isActive(pathname, n.href);
+            return (
+              <Link key={n.href} href={n.href} onClick={() => setOpen(false)}
+                className={`flex items-center gap-3 rounded-xl px-3 py-3 text-[16px] ${activa ? "bg-slate-100 font-bold text-[#0f2a44]" : "text-slate-700 hover:bg-slate-50 hover:text-[#0f2a44]"}`}>
+                <I name={n.icon} className="h-5 w-5 shrink-0" />{n.label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -188,7 +238,7 @@ export function Shell({ children, back, title, right, wide = false, full = false
 
   return (
     <div className="ds min-h-screen bg-white text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <header className="sticky top-0 z-30 has-[nav_[aria-expanded=true]]:z-[80] border-b border-slate-200 bg-white/95 backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className={`mx-auto flex h-16 items-center gap-3 px-4 lg:h-[72px] ${full ? "lg:max-w-none lg:px-6" : "max-w-6xl"}`}>
           {back && (
             <Link href={back} aria-label="Volver" className="-ml-1 p-1 text-[#0f2a44] lg:hidden">
@@ -204,6 +254,7 @@ export function Shell({ children, back, title, right, wide = false, full = false
           )}
           <nav className="ml-auto hidden h-full items-stretch gap-1 lg:flex">
             {nav.desktop.map((n) => {
+              if ("items" in n) return <MenuGrupo key={n.label} grupo={n} pathname={pathname} />;
               const on = isActive(pathname, n.href);
               return (
                 <Link key={n.href} href={n.href} className={`relative flex items-center px-3 text-[16px] ${on ? "font-bold text-[#0f2a44]" : "text-slate-600 hover:text-[#0f2a44]"}`}>
