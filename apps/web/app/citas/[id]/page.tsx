@@ -172,6 +172,7 @@ export default function EditarCitaPage() {
         endAt: endAt ? new Date(endAt).toISOString() : undefined,
       });
       setOriginal({ id: res.appointment.client.id, phone });
+      setStatus(res.appointment.status);
       setOkMsg(res.whatsappAutoSent ? "Cita actualizada y WhatsApp enviado automáticamente." : "Cita actualizada.");
       if (res.googleCalendar?.enabled && res.googleCalendar.synced) {
         setOkMsg((prev) => `${prev} Google Calendar sincronizado.`);

@@ -181,10 +181,10 @@ export default function ClientesPage() {
           <>
             <Eyebrow>Últimas citas</Eyebrow>
             {selected.appointments.map((a) => (
-              <Link key={a.id} href={`/ordenes/${a.id}`} className="flex items-center gap-3 border-b border-slate-200 py-3.5">
+              <Link key={a.id} href={a.work_order_id ? `/ordenes/${a.work_order_id}` : `/citas/${a.id}?volver=/clientes`} className="flex items-center gap-3 border-b border-slate-200 py-3.5">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[18px] font-bold text-[#0f2a44]">{a.work_type || "Sin tipo"}</span>
-                  <span className="block text-[16px] text-slate-600">{[a.plate, fmtDate(a.start_at)].filter(Boolean).join(" · ")}</span>
+                  <span className="block text-[16px] text-slate-600">{[a.plate, a.status === "DRAFT" ? "Borrador, sin hora" : a.status === "CANCELLED" ? "Cancelada" : fmtDate(a.start_at)].filter(Boolean).join(" · ")}</span>
                 </span>
                 <I name="chevron" className="h-6 w-6 shrink-0 text-slate-500" />
               </Link>

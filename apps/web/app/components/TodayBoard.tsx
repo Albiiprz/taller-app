@@ -3,7 +3,7 @@
 import { FichajeCard, useJornada } from "./Fichaje";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { hasNoPlate, listInventoryProducts, listWorkOrders, updateWorkOrderStatus, vehicleText, type AppRole, type InventoryProduct } from "../core/ordersApi";
+import { hasNoPlate, listDrafts, listInventoryProducts, listWorkOrders, updateWorkOrderStatus, vehicleText, type AppRole, type InventoryProduct } from "../core/ordersApi";
 import {
   addSignature,
   empezar,
@@ -122,6 +122,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
   const [orders, setOrders] = useState<OtItem[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [tacho, setTacho] = useState<TachoReminder[]>([]);
+  const [borradores, setBorradores] = useState(0);
   const [sums, setSums] = useState<Record<string, OrdenSummary>>({});
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
@@ -166,6 +167,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
     if (mode !== "oficina") return;
     listInventoryProducts().then((p) => setProducts(p as Product[])).catch(() => null);
     if (isOffice) listTachoReminders(31).then(setTacho).catch(() => null);
+    if (isOffice) listDrafts().then((d) => setBorradores(d.length)).catch(() => null);
   }, [mode, isOffice]);
 
   const lowStock = products.filter((p) => p.kind !== "servicio" && p.minStock > 0 && p.stock <= p.minStock);
@@ -433,6 +435,14 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
               <I name="whatsapp" className="h-6 w-6 shrink-0 text-green-700" />
               <span className="flex-1">Recordar citas de mañana</span>
               <span className="text-[15px] font-normal text-slate-500">{plural(manana.length, "cita", "citas")}</span>
+              <I name="chevron" className="h-5 w-5 text-slate-400" />
+            </Link>
+          )}
+          {isOffice && borradores > 0 && (
+            <Link href="/citas/borradores" className="mt-3 flex w-full items-center gap-3 rounded-xl border border-slate-300 px-4 py-3 text-left text-[17px] font-semibold text-[#0f2a44]">
+              <I name="calendar" className="h-6 w-6 shrink-0 text-slate-500" />
+              <span className="flex-1">Borradores, citas sin hora</span>
+              <span className="text-[15px] font-normal text-slate-500">{borradores}</span>
               <I name="chevron" className="h-5 w-5 text-slate-400" />
             </Link>
           )}

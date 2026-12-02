@@ -205,8 +205,9 @@ export class ClientsService {
       start_at: string | null;
       status: string;
       plate: string | null;
+      work_order_id: number | null;
     }>(
-      `SELECT a.id, a.work_type, a.start_at, a.status, v.plate
+      `SELECT a.id, a.work_type, a.start_at, a.status, a.work_order_id, v.plate
          FROM appointments a
          LEFT JOIN vehicles v ON v.id = a.vehicle_id
         WHERE a.client_id = $1

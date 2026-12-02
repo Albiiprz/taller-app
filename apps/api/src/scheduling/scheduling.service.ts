@@ -914,6 +914,53 @@ export class SchedulingService {
     };
   }
 
+  /** Citas sin hora. `later`: otra cita posterior de la misma matrícula (o, si no, del mismo cliente): quizá ya se atendió. */
+  async listDrafts() {
+    const rows = await this.db.query<{
+      id: number; created_at: string; work_type: string | null; notes: string | null; start_at: string | null;
+      client_name: string | null; client_phone: string | null; plate: string | null;
+      later_id: number | null; later_at: string | null; later_by_plate: boolean | null;
+    }>(
+      `SELECT a.id, a.created_at, a.work_type, a.notes, a.start_at, c.name AS client_name, c.phone AS client_phone, v.plate,
+              l.id AS later_id, l.start_at AS later_at, l.by_plate AS later_by_plate
+         FROM appointments a
+         LEFT JOIN clients c ON c.id = a.client_id
+         LEFT JOIN vehicles v ON v.id = a.vehicle_id
+         LEFT JOIN LATERAL (
+           SELECT b.id, b.start_at,
+                  COALESCE(length(${plateSql('v.plate')}) >= 6 AND ${plateSql('v.plate')} = ${plateSql('w.plate')}, FALSE) AS by_plate
+             FROM appointments b LEFT JOIN vehicles w ON w.id = b.vehicle_id
+            WHERE b.status = 'ACTIVE' AND b.start_at >= date_trunc('day', a.created_at)
+              AND ((b.client_id = a.client_id AND lower(c.name) <> 'cliente google')
+                   OR (length(${plateSql('v.plate')}) >= 6 AND v.plate !~* '^(GCAL-|SIN[ -]*MATR)' AND ${plateSql('v.plate')} = ${plateSql('w.plate')}))
+            ORDER BY by_plate DESC, b.start_at LIMIT 1
+         ) l ON TRUE
+        WHERE a.status = 'DRAFT'
+        ORDER BY a.created_at DESC`,
+    );
+    return rows.rows.map((r) => ({
+      id: r.id,
+      createdAt: r.created_at,
+      workType: r.work_type,
+      notes: r.notes,
+      startAt: r.start_at,
+      clientName: isPlaceholderClient(r.client_name) ? null : r.client_name,
+      clientPhone: r.client_phone,
+      plate: isPlaceholderPlate(r.plate) ? null : r.plate,
+      later: r.later_id ? { id: r.later_id, startAt: r.later_at, samePlate: Boolean(r.later_by_plate) } : null,
+    }));
+  }
+
+  /** Solo descarta borradores: si alguien ya le puso hora, es una cita de verdad y no se toca. */
+  async discardDraft(appointmentId: string, input: { cancelledBy?: string; actorRole?: string; actorName?: string }) {
+    const found = await this.db.query<{ status: string }>('SELECT status FROM appointments WHERE id = $1', [
+      this.parseId(appointmentId, 'appointmentId'),
+    ]);
+    if (!found.rows[0]) throw new NotFoundException('Cita no encontrada');
+    if (found.rows[0].status !== 'DRAFT') throw new BadRequestException('Ya no es un borrador: alguien le ha puesto hora o lo ha descartado');
+    return this.cancelAppointment(appointmentId, { ...input, reason: 'Borrador descartado' });
+  }
+
   async cancelAppointment(appointmentId: string, input: { reason?: string; cancelledBy?: string; actorRole?: string; actorName?: string }) {
     const apptId = this.parseId(appointmentId, 'appointmentId');
     const found = await this.db.query<AppointmentRow>('SELECT * FROM appointments WHERE id = $1', [apptId]);

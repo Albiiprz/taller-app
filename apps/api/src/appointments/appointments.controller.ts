@@ -21,6 +21,12 @@ type ReqUser = { role?: string; name?: string; sub?: string };
 export class AppointmentsController {
   constructor(private readonly scheduling: SchedulingService) {}
 
+  @Get('borradores')
+  @Roles('ADMIN', 'OFICINA')
+  async drafts() {
+    return ok(await this.scheduling.listDrafts());
+  }
+
   @Get(':id')
   @Roles('ADMIN', 'OFICINA', 'JEFE_TALLER', 'TECNICO')
   async findOne(@Param('id') id: string) {
@@ -62,6 +68,15 @@ export class AppointmentsController {
       actorName: user?.name,
     });
     return ok(data);
+  }
+
+  @Post(':id/descartar')
+  @Roles('ADMIN', 'OFICINA')
+  async discard(@Param('id') id: string, @Req() req: Request) {
+    const user = (req as Request & { user?: ReqUser }).user;
+    return ok(
+      await this.scheduling.discardDraft(id, { cancelledBy: user?.sub, actorRole: user?.role, actorName: user?.name }),
+    );
   }
 
   @Post(':id/cancel')

@@ -886,6 +886,27 @@ export async function createAppointmentDraft(input: AppointmentDraftInput): Prom
   return unwrap(raw);
 }
 
+export type DraftAppointment = {
+  id: number;
+  createdAt: string;
+  workType: string | null;
+  notes: string | null;
+  startAt: string | null;
+  clientName: string | null;
+  clientPhone: string | null;
+  plate: string | null;
+  later: { id: number; startAt: string; samePlate: boolean } | null;
+};
+
+export async function listDrafts(): Promise<DraftAppointment[]> {
+  const res = await apiFetch<{ data: DraftAppointment[] }>("/appointments/borradores");
+  return res.data ?? [];
+}
+
+export async function discardDraft(id: number): Promise<void> {
+  await apiFetch(`/appointments/${id}/descartar`, { method: "POST" });
+}
+
 export async function cancelAppointment(input: { id: string; reason?: string }): Promise<{
   cancelled: boolean;
   googleCalendar?: {
@@ -1236,7 +1257,7 @@ export type ClientDetail = ClientSummary & {
   postal_code?: string | null;
   province?: string | null;
   vehicles: Array<{ id: number; plate: string; model: string | null; vin: string | null; vehicle_type: string | null; created_at: string }>;
-  appointments: Array<{ id: number; work_type: string | null; start_at: string | null; status: string; plate: string | null }>;
+  appointments: Array<{ id: number; work_type: string | null; start_at: string | null; status: string; plate: string | null; work_order_id: number | null }>;
 };
 
 export async function searchClients(q: string): Promise<ClientSummary[]> {
