@@ -209,7 +209,7 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
         .oi-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 30px; margin-top: auto; padding-top: 18px; break-inside: avoid; }
         .oi-signs3 { grid-template-columns: 1fr 1fr 1fr; gap: 6px 20px; }
         .oi-sign-line { height: 72px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; }
-        .oi-sign-img { height: 72px; width: 100%; max-width: 100%; object-fit: contain; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; display: block; }
+        .oi-sign-img { height: 72px; width: 100%; padding-bottom: 3px; mix-blend-mode: multiply; max-width: 100%; object-fit: contain; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; display: block; }
         .oi-lugar { grid-column: 1 / -1; font-size: 10.5px; color: #334155; }
         .oi-legal { font-size: 8.5px; color: #64748b; margin-top: 10px !important; }
         .oi-foot { border-top: 2px solid #003172; margin-top: 10px; padding-top: 6px; text-align: center; color: #003172; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; }
