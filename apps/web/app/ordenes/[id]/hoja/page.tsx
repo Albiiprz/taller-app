@@ -149,10 +149,6 @@ export default function HojaOrdenPage() {
             <p>{GARANTIA}</p>
           </div>
         </section>
-
-        <section className="hoja-legal">
-          <p><b>PENDIENTE DE VALIDACIÓN JURÍDICA.</b> Protección de datos del cliente; plazos orientativos; vehículos no recogidos y custodia.</p>
-        </section>
       </article>
       )}
 
@@ -187,8 +183,6 @@ export default function HojaOrdenPage() {
         .hoja-sign-img { height: 60px; max-width: 100%; object-fit: contain; margin: 4px 0; }
         .hoja-garantia { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0 10px; break-inside: avoid; }
         .hoja-garantia p { margin: 0; }
-        .hoja-legal { border-top: 1px solid #e2e8f0; padding-top: 8px; }
-        .hoja-legal p { font-size: 9.5px; color: #64748b; margin: 0; }
         @media (max-width: 640px) {
           .hoja-screen { padding: 12px; }
           .hoja { padding: 16px; }
