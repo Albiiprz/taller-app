@@ -167,6 +167,8 @@ function InventarioPageContent() {
   const [orderOpen, setOrderOpen] = useState(false);
   /** Piezas que se han añadido a mano a la lista de pedido con «Pedir». */
   const [extraOrder, setExtraOrder] = useState<string[]>([]);
+  /** Piezas que se han quitado a mano de la lista de pedido. */
+  const [skipOrder, setSkipOrder] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const [scanTarget, setScanTarget] = useState<"search" | "form" | null>(null);
@@ -214,10 +216,10 @@ function InventarioPageContent() {
   const orderList = useMemo(
     () =>
       products
-        .filter((p) => p.kind === "pieza" && (isLow(p) || extraOrder.includes(p.id)))
+        .filter((p) => p.kind === "pieza" && (isLow(p) || extraOrder.includes(p.id)) && !skipOrder.includes(p.id))
         .map((p) => ({ product: p, toOrder: Math.max(p.minStock * 2 - p.stock, 1) }))
         .sort((a, b) => a.product.name.localeCompare(b.product.name, "es")),
-    [products, extraOrder],
+    [products, extraOrder, skipOrder],
   );
 
   const matches = useMemo(() => {
@@ -251,6 +253,7 @@ function InventarioPageContent() {
 
   function askToOrder(p: InventoryProduct) {
     if (!extraOrder.includes(p.id)) setExtraOrder((ids) => [...ids, p.id]);
+    setSkipOrder((ids) => ids.filter((id) => id !== p.id));
     setOrderOpen(true);
   }
 
@@ -676,7 +679,7 @@ function InventarioPageContent() {
       {/* ── LISTA DE PEDIDO ── */}
       <Sheet open={orderOpen} title="Lista de pedido" onClose={() => setOrderOpen(false)}>
         {orderList.length === 0 ? (
-          <Empty>No falta nada.</Empty>
+          <Empty>{skipOrder.length ? "No queda nada en la lista." : "No falta nada."}</Empty>
         ) : (
           <>
             <p className="text-[16px] text-slate-600">Lo que está en el mínimo o por debajo. Cantidad para llegar al doble del mínimo.</p>
@@ -687,7 +690,14 @@ function InventarioPageContent() {
                     <span className="block truncate text-[17px] font-bold text-[#0f2a44]">{product.name}</span>
                     <span className="text-[15px] text-slate-500">Ref. {product.id} · hay {product.stock}</span>
                   </span>
-                  <span className="shrink-0 text-[17px] font-extrabold text-red-600">Pedir {toOrder}</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="text-[17px] font-extrabold text-red-600">Pedir {toOrder}</span>
+                    {canManage && (
+                      <button type="button" aria-label={`Quitar ${product.name} de la lista`} title="Quitar de la lista" onClick={() => setSkipOrder((ids) => [...ids, product.id])} className="p-2 text-slate-400 hover:text-red-600">
+                        <I name="trash" className="h-6 w-6" />
+                      </button>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>

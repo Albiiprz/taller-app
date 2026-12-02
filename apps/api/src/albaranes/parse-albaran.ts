@@ -325,7 +325,26 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
   });
   let referencia = '';
   const resto: Palabra[] = [];
-  if (ref) {
+  // Trozos separados por un hueco grande: cada uno es una columna
+  const trozos: Fila[] = [];
+  for (const p of textos) {
+    const t = trozos[trozos.length - 1];
+    if (t && p.x0 - t[t.length - 1].x1 <= alto(p) * 1.3) t.push(p);
+    else trozos.push([p]);
+  }
+  const letra = trozos.findIndex(
+    (t) => !t.every((p) => /\d/.test(p.t) || p.t.length <= 3),
+  );
+  if (letra >= 2) {
+    // Varios códigos seguidos (familia | referencia | nombre): la referencia es la de su columna o, si no se ve el título, la más larga
+    const codigos = trozos.slice(0, letra);
+    const lejos = (t: Fila) =>
+      ref
+        ? Math.abs((t[0].x0 + t[t.length - 1].x1) / 2 - (ref.x0 + ref.x1) / 2)
+        : -texto(t).length;
+    referencia = texto([...codigos].sort((a, b) => lejos(a) - lejos(b))[0]);
+    resto.push(...trozos.slice(letra).flat());
+  } else if (ref) {
     const cerca = textos.filter((p) => columnaDe(p, cols)?.tipo === 'ref');
     const otras = textos.filter(
       (p) =>
@@ -588,6 +607,9 @@ export function parseAlbaran(hoja: Hoja): Albaran {
         d &&
         cerca &&
         u.descripcion.length < 12 &&
+        // Lo escrito a mano se lee mal: no se añade al nombre
+        f.every((p) => p.seguro > 0.9) &&
+        texto(f).length > 4 &&
         f.every((p) => columnaDe(p, cab.cols)?.tipo === 'desc')
       )
         u.descripcion = `${u.descripcion} ${texto(f)}`.trim();

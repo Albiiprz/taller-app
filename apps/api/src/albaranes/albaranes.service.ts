@@ -371,6 +371,12 @@ export class AlbaranesService implements OnModuleInit {
         'UPDATE delivery_notes SET voided_at = NOW(), voided_by = $2 WHERE id = $1 AND voided_at IS NULL RETURNING number, supplier_name',
         [nid, actor.name],
       );
+      // Lo que se aprendió con las piezas que creó este albarán tampoco vale
+      await tx.query(
+        `DELETE FROM supplier_refs r USING delivery_note_lines l
+         WHERE l.note_id = $1 AND l.product_created AND r.product_id = l.product_id`,
+        [nid],
+      );
       if (!n.rows[0])
         throw new BadRequestException(
           'Ese albarán no existe o ya está anulado',
