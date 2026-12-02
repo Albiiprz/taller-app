@@ -14,7 +14,7 @@ import {
   type ProductoCatalogo,
 } from '../orden-import/catalogo';
 import { leerFoto } from './ocr';
-import { parseAlbaran } from './parse-albaran';
+import { igualar, parseAlbaran } from './parse-albaran';
 
 export type Actor = { role: string | null; name: string | null };
 export type LineaNueva = {
@@ -130,14 +130,24 @@ export class AlbaranesService implements OnModuleInit {
     }
     const a = parseAlbaran(hoja);
 
-    // Proveedor ya conocido (por su CIF): se usa el nombre que ya está guardado
-    if (a.proveedor.cif) {
-      const k = await this.db.query<{ supplier_name: string }>(
-        'SELECT supplier_name FROM delivery_notes WHERE supplier_key = $1 ORDER BY id DESC LIMIT 1',
-        [clave(a.proveedor.cif)],
-      );
-      if (k.rows[0]) a.proveedor.nombre = k.rows[0].supplier_name;
-    }
+    // Proveedor ya conocido: por su CIF o, si no se lee, por su nombre en la hoja. Se usa lo que ya está guardado.
+    const conocidos = (
+      await this.db.query<{ supplier_name: string; supplier_cif: string }>(
+        'SELECT DISTINCT ON (supplier_key) supplier_name, supplier_cif FROM delivery_notes WHERE voided_at IS NULL ORDER BY supplier_key, id DESC',
+      )
+    ).rows;
+    const hojaJunta = hoja.palabras.map((w) => igualar(w.t));
+    const conocido = a.proveedor.cif
+      ? conocidos.find((c) => clave(c.supplier_cif) === clave(a.proveedor.cif))
+      : conocidos.find((c) => {
+          const w = igualar(c.supplier_name.split(/[,\s]/)[0]);
+          return w.length >= 5 && hojaJunta.some((h) => h.includes(w));
+        });
+    if (conocido)
+      a.proveedor = {
+        nombre: conocido.supplier_name,
+        cif: conocido.supplier_cif || a.proveedor.cif,
+      };
     const key = this.claveProveedor(a.proveedor);
     const catalogo = await this.catalogo();
     const refs = key

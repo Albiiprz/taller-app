@@ -261,7 +261,11 @@ async function leerCaja(
     let mejor = 0;
     for (let k = 1; k < n; k++) if (d[t * n + k] > d[t * n + mejor]) mejor = k;
     if (mejor !== 0 && mejor !== anterior) {
-      letras.push({ c: m.letras[mejor - 1] ?? '', x: (t + 0.5) / pasos });
+      // NFKC: la coma y los dos puntos «chinos» del modelo pasan a los normales
+      letras.push({
+        c: (m.letras[mejor - 1] ?? '').normalize('NFKC'),
+        x: (t + 0.5) / pasos,
+      });
       suma += d[t * n + mejor];
     }
     anterior = mejor;

@@ -280,6 +280,15 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
     )
       continue;
     if (c && c.tipo === 'ref') continue;
+    // «1.000» como cantidad suele ser 1 con tres decimales: se prueban las dos y decide la cuenta
+    if (v >= 1000 && /^\d{1,3}\.\d{3}$/.test(p.t) && c?.tipo === 'cant')
+      nums.push({
+        p,
+        v: v / 1000,
+        col: 'cant',
+        dec,
+        ent: Number.isInteger(v / 1000),
+      });
     nums.push({ p, v, col: c?.tipo ?? null, dec, ent: Number.isInteger(v) });
   }
   const k = cols.length > 0 && !hayPrecios ? null : cuenta(nums.slice(-9));
@@ -304,6 +313,9 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
     cantidad = en('cant')?.v ?? null;
     precio = en('precio')?.v ?? null;
     importe = en('importe')?.v ?? null;
+    // Importe ilegible: se calcula (la suma con la base dirá si está bien)
+    if (importe === null && cantidad !== null && precio !== null)
+      importe = red(cantidad * precio * (1 - (en('dto')?.v ?? 0) / 100));
     dto = en('dto')?.v ?? null;
     for (const t of ['cant', 'precio', 'importe', 'dto'] as Tipo[]) {
       const n = en(t);
@@ -324,6 +336,15 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
     return p.x0 < finTexto || /[a-z]{3}/i.test(p.t);
   });
   let referencia = '';
+  // Marcas a boli a la izquierda de la columna de referencias
+  if (ref)
+    while (
+      textos.length > 1 &&
+      textos[0].x1 <= ref.x0 &&
+      !/\d/.test(textos[0].t) &&
+      /\d/.test(textos[1].t)
+    )
+      textos.shift();
   const resto: Palabra[] = [];
   // Trozos separados por un hueco grande: cada uno es una columna
   const trozos: Fila[] = [];
@@ -393,12 +414,14 @@ function fechaDe(filas: Fila[]): string {
   const todas: Array<{ d: string; puntos: number }> = [];
   filas.forEach((f, i) => {
     const t = texto(f);
-    for (const m of t.matchAll(
-      /(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](20\d{2}|\d{2})(?!\d)/g,
-    )) {
+    for (const m of t
+      .replace(/\s*([/.-])\s*/g, '$1')
+      .matchAll(
+        /(?<!\d)(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2})|[/.,-](20\d{2}))(?!\d)/g,
+      )) {
       const dia = Number(m[1]);
       const mes = Number(m[2]);
-      const a = m[3].length === 2 ? `20${m[3]}` : m[3];
+      const a = m[4] ?? `20${m[3]}`;
       if (dia < 1 || dia > 31 || mes < 1 || mes > 12 || Number(a) < 2020)
         continue;
       const cerca = limpio(`${t} ${i > 0 ? texto(filas[i - 1]) : ''}`);
@@ -500,8 +523,61 @@ function proveedorDe(filas: Fila[]): { nombre: string; cif: string } {
         break;
       }
     }
-  // El nombre: el primer trozo con forma de empresa que no sea el taller
-  let nombre = '';
+  return { nombre: nombreProveedor(filas), cif };
+}
+
+/** Para comparar palabras leídas de una foto (l, i y 1 se confunden). */
+export const igualar = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[l1|]/g, 'i')
+    .replace(/0/g, 'o')
+    .replace(/[^a-z0-9]/g, '');
+
+const FORMA =
+  /(?:^|[,.\s])(S\.?\s?L\.?(?:\s?U\.?)?|S\.?\s?A\.?(?:\s?U\.?)?|S\.?\s?C\.?(?:\s?A\.?)?|C\.?\s?B\.?)(?![A-Za-z])/;
+const TITULAR =
+  /^(albaran|factura|copia|original|nota|entrega|pedido|cliente|proforma|presupuesto|duplicado)/;
+
+/**
+ * El nombre del proveedor: «Empresa, S.L.» o, si no, el logo. Gana el que más veces sale en la hoja
+ * (el transportista sale una vez; el proveedor, en el logo, el pie, el correo…).
+ */
+function nombreProveedor(filas: Fila[]): string {
+  const palabras = filas.flat();
+  if (!palabras.length) return '';
+  const abajo = Math.max(...palabras.map((p) => p.y1));
+  const altos = palabras.map(alto).sort((a, b) => a - b);
+  const normal = altos[Math.floor(altos.length / 2)];
+  const hoja = palabras.map((p) => igualar(p.t));
+  const veces = (nombre: string) => {
+    const w = nombre
+      .split(/\s+/)
+      .map(igualar)
+      .sort((a, b) => b.length - a.length)[0];
+    return w.length >= 4 ? hoja.filter((h) => h.includes(w)).length : 1;
+  };
+  const logos = palabras.filter(
+    (p) =>
+      p.y0 < abajo * 0.3 &&
+      alto(p) > normal * 1.8 &&
+      /[A-Za-z]{4}/.test(p.t) &&
+      !TITULAR.test(limpio(p.t)),
+  );
+  // «Rigicol» en el logo y FRIGICOLL tres veces en el texto: vale la del texto
+  const masRepetida = (logo: string) => {
+    const n = new Map<string, number>();
+    for (const p of palabras) {
+      const w = p.t.replace(/[^A-Za-zÀ-ÿ]/g, '');
+      if (igualar(w).includes(igualar(logo)) && w.length <= logo.length + 3)
+        n.set(w.toUpperCase(), (n.get(w.toUpperCase()) ?? 0) + 1);
+    }
+    const w = [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? logo.toUpperCase();
+    return w.charAt(0) + w.slice(1).toLowerCase();
+  };
+  const candidatos: Array<{ nombre: string; puntos: number }> = [];
   for (const f of filas) {
     let trozo: Fila = [];
     const trozos: Fila[] = [];
@@ -516,25 +592,94 @@ function proveedorDe(filas: Fila[]): { nombre: string; cif: string } {
     if (trozo.length) trozos.push(trozo);
     for (const t of trozos) {
       const s = texto(t).replace(/\s+/g, ' ').trim();
-      if (/\bMALU\b/i.test(s)) continue;
-      const m =
-        /^(.{2,60}?)(?:[,.]\s*|\s+)(S\.?\s?L\.?\s?U?\.?|S\.?\s?A\.?\s?U?\.?|S\.?\s?C\.?\s?A?\.?|C\.?\s?B\.?)(?![A-Za-z])/.exec(
-          s,
-        );
-      if (m && /[A-Za-z]{3}/.test(m[1]) && !/REG\.?\s*MERC|INSCR/i.test(s)) {
-        const forma =
-          m[2]
-            .replace(/[^A-Z]/gi, '')
-            .toUpperCase()
-            .split('')
-            .join('.') + '.';
-        nombre = `${m[1].replace(/[,.\s]+$/, '')}, ${forma}`;
-        break;
+      const m = FORMA.exec(s);
+      if (!m || /\bMALU\b/i.test(s)) continue;
+      // Hacia atrás desde la forma: solo las palabras del nombre («…contactar con TDN S A» → TDN)
+      const antes = s.slice(0, m.index).split(' ').filter(Boolean);
+      const nombre: string[] = [];
+      while (antes.length && nombre.length < 6) {
+        const w = antes[antes.length - 1];
+        const enlace = /^(y|e|de|del|la|el|los)$/.test(w);
+        if (!/^[A-ZÁÉÍÓÚÑ0-9&(]/.test(w) && !(enlace && nombre.length)) break;
+        nombre.unshift(antes.pop()!);
       }
+      while (nombre.length && /^[a-z]+$/.test(nombre[0])) nombre.shift();
+      const n = nombre.join(' ').replace(/[,.\s]+$/, '');
+      if (!/[A-Za-zÁÉÍÓÚÑ]{3}/.test(n)) continue;
+      let puntos = 3 + Math.min(4, veces(n) - 1);
+      if (t[0].y0 < abajo * 0.3) puntos += 1;
+      if (logos.some((l) => igualar(n).includes(igualar(l.t)))) puntos += 2;
+      if (
+        /contact|transport|agencia|portes|envio/.test(limpio(antes.join(' ')))
+      )
+        puntos -= 4;
+      if (/reg\.? ?merc|inscr|registr/.test(limpio(s))) puntos -= 4;
+      const forma =
+        m[1]
+          .replace(/[^A-Z]/gi, '')
+          .toUpperCase()
+          .split('')
+          .join('.') + '.';
+      candidatos.push({ nombre: `${n}, ${forma}`, puntos });
     }
-    if (nombre) break;
   }
-  return { nombre, cif };
+  for (const l of logos)
+    candidatos.push({
+      nombre: masRepetida(l.t),
+      puntos: 2 + Math.min(3, veces(l.t) - 1),
+    });
+  return (
+    candidatos
+      .filter((c) => c.puntos > 0)
+      .sort((a, b) => b.puntos - a.puntos)[0]?.nombre ?? ''
+  );
+}
+
+/**
+ * Lo escrito a boli junto a la referencia («NO X28999974») se quita: si la mayoría de referencias
+ * del albarán tienen la misma forma (8 cifras, por ejemplo), en las demás se busca esa forma.
+ */
+function limpiarReferencias(lineas: LineaAlbaran[]) {
+  const forma = (r: string) =>
+    r
+      .replace(/\s/g, '')
+      .replace(/\d/g, '9')
+      .replace(/[A-Za-z]/g, 'A');
+  const cuenta = new Map<string, number>();
+  for (const l of lineas)
+    if (l.referencia)
+      cuenta.set(
+        forma(l.referencia),
+        (cuenta.get(forma(l.referencia)) ?? 0) + 1,
+      );
+  const [comun, n] = [...cuenta].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
+  const varias = n >= 3 && n >= lineas.length / 2 && comun.length >= 5;
+  const re = new RegExp(
+    `${comun
+      .replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
+      .replace(/9/g, '\\d')
+      .replace(/A/g, '[A-Za-z]')}$`,
+  );
+  for (const l of lineas) {
+    if (varias && forma(l.referencia) !== comun) {
+      const m = re.exec(l.referencia.replace(/\s/g, ''));
+      if (m) l.referencia = m[0];
+    }
+    // «988185 -* PUERTA…»: el nombre no repite la referencia
+    const [w, ...r] = l.descripcion.split(' ');
+    const pre = /^([A-Z0-9]{4,})[-*.:°]*(.*)$/i.exec(w);
+    if (
+      pre &&
+      /\d/.test(pre[1]) &&
+      r.length &&
+      l.referencia.replace(/\W/g, '').includes(pre[1])
+    )
+      l.descripcion =
+        [pre[2], ...r]
+          .join(' ')
+          .replace(/^[-*.:°"'\s]+/, '')
+          .trim() || l.descripcion;
+  }
 }
 
 function totales(filas: Fila[], desde: number, suma: number) {
@@ -594,6 +739,11 @@ export function parseAlbaran(hoja: Hoja): Albaran {
       fin = i;
       break;
     }
+    // Un hueco grande después de las líneas: se acabó la tabla
+    if (ultima && medio(f[0]) - ultima.y > ultima.alto * 6) {
+      fin = i;
+      break;
+    }
     const l = lineaDe(f, cab?.cols ?? []);
     if (l) {
       lineas.push(l);
@@ -615,6 +765,17 @@ export function parseAlbaran(hoja: Hoja): Albaran {
         u.descripcion = `${u.descripcion} ${texto(f)}`.trim();
     }
   }
+  // Si las cuentas salen, un renglón sin precio ni importe es texto del pie
+  if (lineas.some((l) => l.cuadra)) {
+    const buenas = lineas.filter(
+      (l) =>
+        l.cuadra ||
+        ((l.precio !== null || l.importe !== null) &&
+          /\d{4}/.test(l.referencia)),
+    );
+    lineas.splice(0, lineas.length, ...buenas);
+  }
+  limpiarReferencias(lineas);
   const suma = red(lineas.reduce((s, l) => s + (l.importe ?? 0), 0));
   return {
     proveedor: proveedorDe(filas),
