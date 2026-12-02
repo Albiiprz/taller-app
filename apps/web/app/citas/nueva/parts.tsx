@@ -2,7 +2,8 @@
 
 // Piezas de «Nueva cita» con el diseño claro (las usan /citas/nueva y /citas/asistente).
 
-import { I } from "../../components/ds";
+import { Button, I, Sheet } from "../../components/ds";
+import { searchClients, type ClientSummary } from "../../core/ordersApi";
 import { semaphorePlainLabel } from "../../core/semaphore";
 
 type Status = "GREEN" | "YELLOW" | "RED";
@@ -68,6 +69,42 @@ export function SlotPicker({ morning, afternoon, selected, onPick }: {
         </p>
       )}
     </div>
+  );
+}
+
+const soloLetras = (s: string | null | undefined) => (s ?? "").normalize("NFD").replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+
+/**
+ * Fichas que ya tienen ese teléfono. `mia`: la que se llama igual (se usa sin preguntar).
+ * `otras`: las que tienen otro nombre (hay que preguntar si es la misma persona).
+ */
+export async function fichasConTelefono(phone: string, name: string, menos?: number | null): Promise<{ mia?: ClientSummary; otras: ClientSummary[] }> {
+  const digits = phone.replace(/\D/g, "").replace(/^(0034|34)(?=\d{9}$)/, "");
+  if (digits.length < 9 || /^(\d)\1+$/.test(digits)) return { otras: [] };
+  const found = (await searchClients(digits)).filter((c) => c.id !== menos && (c.phone ?? "").replace(/\D/g, "").includes(digits));
+  const yo = soloLetras(name);
+  const mia = found.find((c) => yo && (soloLetras(c.name) === yo || soloLetras(c.company) === yo));
+  return { mia, otras: mia ? [] : found.slice(0, 5) };
+}
+
+/** «Ese teléfono ya es de…»: se elige la ficha o se dice que es otro cliente. */
+export function AvisoTelefono({ name, otras, otroLabel, onUsar, onOtro, onClose }: {
+  name: string; otras: ClientSummary[]; otroLabel: string; onUsar: (c: ClientSummary) => void; onOtro: () => void; onClose: () => void;
+}) {
+  return (
+    <Sheet open={otras.length > 0} title="Ese teléfono ya está guardado" onClose={onClose}>
+      <p className="text-[17px] text-slate-600">Has escrito <b className="text-[#0f2a44]">{name.trim() || "un cliente sin nombre"}</b>, pero ese teléfono es de:</p>
+      <div className="mt-3 space-y-2">
+        {otras.map((c) => (
+          <button key={c.id} type="button" onClick={() => onUsar(c)} className="w-full rounded-xl border border-slate-300 px-4 py-3 text-left hover:border-[#0f2a44]">
+            <p className="text-[18px] font-extrabold text-[#0f2a44]">{c.name}{c.company ? ` — ${c.company}` : ""}</p>
+            <p className="text-[15px] text-slate-600">{[c.phone, c.city, c.plates.length > 1 ? `${c.plates.length} vehículos` : c.plates[0], c.code ? `nº ${c.code}` : ""].filter(Boolean).join(" · ")}</p>
+            <p className="mt-1 text-[16px] font-bold text-[#0f2a44]">Es este cliente</p>
+          </button>
+        ))}
+        <Button type="button" full kind="outline" onClick={onOtro}>{otroLabel}</Button>
+      </div>
+    </Sheet>
   );
 }
 

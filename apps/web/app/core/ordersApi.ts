@@ -728,7 +728,7 @@ export type AvailabilityDayDetail = {
 };
 
 export type AppointmentCreateInput = {
-  client: { name: string; phone: string; email?: string; company?: string; type?: string };
+  client: { id?: number; newClient?: boolean; name: string; phone: string; email?: string; company?: string; type?: string };
   vehicle?: { plate?: string; vin?: string; model?: string; notes?: string };
   technicianId: string;
   startAt: string;
@@ -767,7 +767,7 @@ export type AppointmentCreateResponse = {
 };
 
 export type AppointmentDraftInput = {
-  client?: { name?: string; phone?: string; email?: string; company?: string; type?: string };
+  client?: { id?: number; newClient?: boolean; name?: string; phone?: string; email?: string; company?: string; type?: string };
   vehicle?: { plate?: string; vin?: string; model?: string; notes?: string };
   workType?: string;
   notes?: string;
@@ -788,6 +788,7 @@ export type AppointmentDetail = {
   workType: string | null;
   notes: string;
   client: {
+    id: number | null;
     name: string | null;
     phone: string | null;
     email: string | null;
@@ -938,7 +939,7 @@ export async function getAppointment(input: { id: string }): Promise<Appointment
 
 export async function updateAppointment(input: {
   id: string;
-  client?: { id?: number; name?: string; phone?: string; email?: string; company?: string; type?: string };
+  client?: { id?: number; newClient?: boolean; name?: string; phone?: string; email?: string; company?: string; type?: string };
   vehicle?: { plate?: string; vin?: string; model?: string; notes?: string };
   technicianId?: string;
   startAt?: string;

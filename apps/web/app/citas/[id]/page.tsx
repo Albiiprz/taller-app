@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Button, Empty, Field, I, inputCls, PageHeader, SectionHeader, Shell } from "../../components/ds";
 import { getAppointment, getClient, listUsers, searchClients, updateAppointment, type ClientSummary } from "../../core/ordersApi";
+import { AvisoTelefono, fichasConTelefono } from "../nueva/parts";
 import { TRABAJOS_ID, TrabajosSugeridos } from "../../components/TrabajosSugeridos";
 
 function toLocalInput(iso: string): string {
@@ -46,6 +47,9 @@ export default function EditarCitaPage() {
   const [status, setStatus] = useState<"ACTIVE" | "CANCELLED" | "DRAFT">("DRAFT");
   // Cliente elegido de la base de datos (si se cambia) y listas que salen al escribir.
   const [clientId, setClientId] = useState<number | undefined>(undefined);
+  // Cliente y teléfono con los que se abrió la cita, para avisar solo si el teléfono cambia o no tenía cliente.
+  const [original, setOriginal] = useState<{ id: number | null; phone: string }>({ id: null, phone: "" });
+  const [otras, setOtras] = useState<ClientSummary[]>([]);
   const [clientSuggestions, setClientSuggestions] = useState<ClientSummary[]>([]);
   const [clientVehicles, setClientVehicles] = useState<Vehiculo[]>([]);
   const [plateSuggestions, setPlateSuggestions] = useState<Array<{ plate: string; client: ClientSummary }>>([]);
@@ -59,6 +63,7 @@ export default function EditarCitaPage() {
     try {
       const appt = await getAppointment({ id });
       setStatus(appt.status);
+      setOriginal({ id: appt.client.id, phone: appt.client.phone ?? "" });
       setName(appt.client.name ?? "");
       setPhone(appt.client.phone ?? "");
       setEmail(appt.client.email ?? "");
@@ -133,16 +138,23 @@ export default function EditarCitaPage() {
     } catch { /* se puede escribir a mano */ }
   }
 
-  async function save() {
+  /** `ficha` viene del aviso «ese teléfono ya está guardado». */
+  async function save(ficha?: { id?: number; newClient?: boolean }) {
     setSaving(true);
     setError("");
     setOkMsg("");
     setLastWhatsappUrl("");
+    if (!ficha && clientId === undefined && phone.trim() && phone.trim() !== original.phone.trim()) {
+      const r = await fichasConTelefono(phone, name, original.id).catch(() => ({ mia: undefined, otras: [] as ClientSummary[] }));
+      if (r.mia) ficha = { id: r.mia.id };
+      if (r.otras.length) { setOtras(r.otras); setSaving(false); return; }
+    }
     try {
       const res = await updateAppointment({
         id,
         client: {
-          id: clientId,
+          id: ficha?.id ?? clientId,
+          newClient: ficha?.newClient,
           name: name || undefined,
           phone: phone || undefined,
           email: email || undefined,
@@ -159,6 +171,7 @@ export default function EditarCitaPage() {
         startAt: startAt ? new Date(startAt).toISOString() : undefined,
         endAt: endAt ? new Date(endAt).toISOString() : undefined,
       });
+      setOriginal({ id: res.appointment.client.id, phone });
       setOkMsg(res.whatsappAutoSent ? "Cita actualizada y WhatsApp enviado automáticamente." : "Cita actualizada.");
       if (res.googleCalendar?.enabled && res.googleCalendar.synced) {
         setOkMsg((prev) => `${prev} Google Calendar sincronizado.`);
@@ -301,6 +314,9 @@ export default function EditarCitaPage() {
         </a>
       )}
 
+      <AvisoTelefono name={name} otras={otras} otroLabel="No, es otro cliente: guardar así" onClose={() => setOtras([])}
+        onUsar={(c) => { setOtras([]); void chooseClient(c); }}
+        onOtro={() => { setOtras([]); void save({ newClient: true }); }} />
       <Button size="lg" full className="mt-6" onClick={() => void save()} disabled={loading || saving} icon="check">
         {saving ? "Guardando..." : "Guardar cambios"}
       </Button>

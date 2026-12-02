@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Button, Field, I, inputCls, PageHeader, SectionHeader, Sheet, Shell } from "../../components/ds";
 import { useSession } from "../../components/useSession";
 import { TRABAJOS_ID, TrabajosSugeridos } from "../../components/TrabajosSugeridos";
-import { ChoiceRow, CloseIcon, Msg, SlotPicker, StatusText } from "./parts";
+import { AvisoTelefono, ChoiceRow, CloseIcon, fichasConTelefono, Msg, SlotPicker, StatusText } from "./parts";
 import {
   createAppointment,
   createAppointmentDraft,
@@ -17,6 +17,7 @@ import {
   type ClientSummary,
 } from "../../core/ordersApi";
 import { trackUxEvent } from "../../core/uxMetrics";
+type Ficha = { id?: number; newClient?: boolean };
 type QuickHistoryItem = { name: string; phone: string; plate: string; email?: string; company?: string };
 const QUICK_HISTORY_KEY = "taller_quick_clients_v1";
 
@@ -62,6 +63,9 @@ function NuevaCitaForm() {
   const [quickHistory, setQuickHistory] = useState<QuickHistoryItem[]>([]);
   const [clientSuggestions, setClientSuggestions] = useState<ClientSummary[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  /** Ficha elegida de la lista. Si después se cambia el nombre o el teléfono a mano, deja de valer. */
+  const [clientId, setClientId] = useState<number | undefined>(undefined);
+  const [aviso, setAviso] = useState<{ otras: ClientSummary[]; seguir: (c: Ficha) => void } | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Vehículos del cliente elegido (puede tener varios): se ofrecen para escoger. */
   const [clientVehicles, setClientVehicles] = useState<Array<{ plate: string; model: string | null }>>([]);
@@ -107,6 +111,7 @@ function NuevaCitaForm() {
 
   function handleNameChange(val: string) {
     setName(val);
+    setClientId(undefined);
     setClientVehicles([]);
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (val.trim().length < 2) { setClientSuggestions([]); setShowSuggestions(false); return; }
@@ -120,6 +125,7 @@ function NuevaCitaForm() {
   }
 
   function fillClient(c: ClientSummary) {
+    setClientId(c.id);
     setName(c.name);
     if (c.phone) setPhone(c.phone);
     if (c.email) setEmail(c.email);
@@ -237,7 +243,17 @@ function NuevaCitaForm() {
     void loadTechDay();
   }, [selectedTechId, date, duration]);
 
-  async function saveAppointment() {
+  /** Antes de guardar: si el teléfono ya es de otra ficha, se pregunta. */
+  async function conFicha(guardar: (c: Ficha) => void) {
+    if (clientId !== undefined) return guardar({ id: clientId });
+    setSaving(true);
+    const { mia, otras } = await fichasConTelefono(phone, name).catch(() => ({ mia: undefined, otras: [] }));
+    setSaving(false);
+    if (otras.length) setAviso({ otras, seguir: guardar });
+    else guardar(mia ? { id: mia.id } : {});
+  }
+
+  async function saveAppointment(ficha: Ficha) {
     if (!canSave || !selectedSlot) return;
     setSaving(true);
     setError("");
@@ -245,7 +261,7 @@ function NuevaCitaForm() {
     setLastWhatsappUrl("");
     try {
       const res = await createAppointment({
-        client: { name: name.trim(), phone: phone.trim(), email: email.trim() || undefined, company: company.trim() || undefined },
+        client: { ...ficha, name: name.trim(), phone: phone.trim(), email: email.trim() || undefined, company: company.trim() || undefined },
         vehicle: { plate: plate.trim() || undefined, vin: vin.trim() || undefined, model: model.trim() || undefined, notes: notes.trim() || undefined },
         technicianId: selectedTechId,
         startAt: selectedSlot.startAt,
@@ -277,14 +293,14 @@ function NuevaCitaForm() {
     }
   }
 
-  async function saveDraft() {
+  async function saveDraft(ficha: Ficha) {
     if (!canDraft) return;
     setSaving(true);
     setError("");
     setOkMsg("");
     try {
       const res = await createAppointmentDraft({
-        client: { name: name.trim() || undefined, phone: phone.trim() || undefined, email: email.trim() || undefined, company: company.trim() || undefined },
+        client: { ...ficha, name: name.trim() || undefined, phone: phone.trim() || undefined, email: email.trim() || undefined, company: company.trim() || undefined },
         vehicle: { plate: plate.trim() || undefined, vin: vin.trim() || undefined, model: model.trim() || undefined, notes: notes.trim() || undefined },
         workType: workType.trim() || undefined,
         notes: notes.trim() || undefined,
@@ -417,7 +433,7 @@ function NuevaCitaForm() {
               )}
             </div>
             <Field label="Teléfono *">
-              <input className={inputCls} placeholder="Número de contacto" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <input className={inputCls} placeholder="Número de contacto" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); setClientId(undefined); }} />
             </Field>
             <Field label="Email (opcional)">
               <input className={inputCls} placeholder="correo@ejemplo.com" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -547,13 +563,13 @@ function NuevaCitaForm() {
               </a>
             ) : null}
 
-            <Button type="button" full size="lg" icon="calendar" onClick={() => void saveAppointment()} disabled={!canSave || saving}>
+            <Button type="button" full size="lg" icon="calendar" onClick={() => void conFicha((c) => void saveAppointment(c))} disabled={!canSave || saving}>
               {saving ? "Guardando…" : "Guardar cita"}
             </Button>
             {!canSave && !saving ? (
               <p className="text-center text-[15px] text-slate-500">Para guardar: nombre, teléfono, trabajo, técnico y hora.</p>
             ) : null}
-            <Button type="button" full kind="outline" onClick={() => void saveDraft()} disabled={!canDraft || saving}>
+            <Button type="button" full kind="outline" onClick={() => void conFicha((c) => void saveDraft(c))} disabled={!canDraft || saving}>
               Guardar borrador (sin hora)
             </Button>
           </div>
@@ -567,6 +583,10 @@ function NuevaCitaForm() {
           <datalist id="plate-suggestions">
             {quickHistory.filter((row) => row.plate).map((row) => <option key={`m_${row.plate}`} value={row.plate} />)}
           </datalist>
+
+          <AvisoTelefono name={name} otras={aviso?.otras ?? []} otroLabel="No, es otro cliente: crear su ficha" onClose={() => setAviso(null)}
+            onUsar={(c) => { const a = aviso; setAviso(null); fillClient(c); a?.seguir({ id: c.id }); }}
+            onOtro={() => { const a = aviso; setAviso(null); a?.seguir({ newClient: true }); }} />
 
           <Sheet open={plateScanOpen} title="Escanear matrícula" onClose={() => { stopPlateScan(); setPlateScanOpen(false); }}>
             <video ref={plateVideoRef} className="h-60 w-full rounded-xl border border-slate-300 bg-black object-cover" muted playsInline />

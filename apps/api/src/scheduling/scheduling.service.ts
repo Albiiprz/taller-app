@@ -305,7 +305,7 @@ export class SchedulingService {
   }
 
   async createAppointment(input: {
-    client: { name: string; phone: string; email?: string; company?: string; type?: string };
+    client: { id?: number; newClient?: boolean; name: string; phone: string; email?: string; company?: string; type?: string };
     vehicle?: { plate?: string; vin?: string; model?: string; notes?: string };
     technicianId: string;
     startAt: string;
@@ -421,7 +421,7 @@ export class SchedulingService {
   }
 
   async createAppointmentDraft(input: {
-    client?: { name?: string; phone?: string; email?: string; company?: string; type?: string };
+    client?: { id?: number; newClient?: boolean; name?: string; phone?: string; email?: string; company?: string; type?: string };
     vehicle?: { plate?: string; vin?: string; model?: string; notes?: string };
     workType?: string;
     notes?: string;
@@ -630,7 +630,7 @@ export class SchedulingService {
   }
 
   async updateAppointment(appointmentId: string, input: {
-    client?: { id?: number; name?: string; phone?: string; email?: string; company?: string; type?: string };
+    client?: { id?: number; newClient?: boolean; name?: string; phone?: string; email?: string; company?: string; type?: string };
     vehicle?: { plate?: string; vin?: string; model?: string; notes?: string };
     technicianId?: string;
     startAt?: string;
@@ -676,13 +676,7 @@ export class SchedulingService {
     }
 
     let clientId = currentDetail.client_id;
-    if (input.client?.id !== undefined && Number(input.client.id) !== clientId) {
-      const chosen = await this.db.query<{ id: number; name: string }>('SELECT id, name FROM clients WHERE id = $1', [
-        this.parseId(String(input.client.id), 'client.id'),
-      ]);
-      if (!chosen.rows[0] || isPlaceholderClient(chosen.rows[0].name)) throw new BadRequestException('Ese cliente no existe');
-      clientId = chosen.rows[0].id;
-    }
+    if (input.client?.id !== undefined && Number(input.client.id) !== clientId) clientId = await this.chosenClient(input.client.id);
     const clientChanged = clientId !== currentDetail.client_id;
     if (input.client) {
       const current = clientId
@@ -704,11 +698,13 @@ export class SchedulingService {
         );
       } else if (input.client.name?.trim() || input.client.phone?.trim()) {
         // La cita tenía el cliente de relleno (compartido): se le pone su cliente de verdad, sin tocar el de relleno.
-        clientId = await findOrCreateClient(this.db, {
-          name: input.client.name,
-          phone: input.client.phone,
-          company: input.client.company,
-        });
+        clientId = input.client.newClient
+          ? await this.insertClient(input.client)
+          : await findOrCreateClient(this.db, {
+              name: input.client.name,
+              phone: input.client.phone,
+              company: input.client.company,
+            });
         if (input.client.email?.trim()) {
           await this.db.query(`UPDATE clients SET email = COALESCE(NULLIF(email, ''), $2) WHERE id = $1`, [clientId, input.client.email.trim()]);
         }
@@ -1181,13 +1177,37 @@ export class SchedulingService {
     return conflict.rowCount === 0;
   }
 
-  private async upsertClient(input: { name: string; phone: string; email?: string; company?: string; type?: string }) {
+  /** Ficha elegida de la lista: tiene que existir y no ser la de relleno. */
+  private async chosenClient(id: number) {
+    const found = await this.db.query<{ id: number; name: string }>('SELECT id, name FROM clients WHERE id = $1', [
+      this.parseId(String(id), 'client.id'),
+    ]);
+    if (!found.rows[0] || isPlaceholderClient(found.rows[0].name)) throw new BadRequestException('Ese cliente no existe');
+    return found.rows[0].id;
+  }
+
+  private async insertClient(input: { name?: string; phone?: string; email?: string; company?: string }) {
+    const created = await this.db.query<{ id: number }>(
+      `INSERT INTO clients (name, phone, email, company) VALUES ($1, $2, $3, $4) RETURNING id`,
+      [input.name?.trim() || 'Cliente', input.phone?.trim() || null, input.email?.trim() || null, input.company?.trim() || null],
+    );
+    return created.rows[0].id;
+  }
+
+  private async upsertClient(input: { id?: number; newClient?: boolean; name: string; phone: string; email?: string; company?: string; type?: string }) {
     if (!input.name?.trim()) throw new BadRequestException('client.name es obligatorio');
     if (!input.phone?.trim()) throw new BadRequestException('client.phone es obligatorio');
+    if (input.id !== undefined) {
+      const id = await this.chosenClient(input.id);
+      if (input.company?.trim()) await this.db.query(`UPDATE clients SET company = COALESCE(company, $2) WHERE id = $1`, [id, input.company.trim()]);
+      return id;
+    }
+    if (input.newClient) return this.insertClient(input);
     const normalizedPhone = input.phone.trim();
     const existing = await this.db.query<{ id: number }>(
-      `SELECT id FROM clients WHERE phone = $1 LIMIT 1`,
-      [normalizedPhone],
+      // Un teléfono de relleno («XXXX», «0000») no identifica a nadie: solo vale con el mismo nombre.
+      `SELECT id FROM clients WHERE phone = $1 AND ($2 OR lower(name) = lower($3)) LIMIT 1`,
+      [normalizedPhone, this.isRealPhone(normalizedPhone), input.name.trim()],
     );
     if (existing.rows[0]) {
       if (input.company?.trim()) {
@@ -1203,7 +1223,12 @@ export class SchedulingService {
     return created.rows[0].id;
   }
 
-  private async upsertClientOptional(input?: { name?: string; phone?: string; email?: string; company?: string; type?: string }) {
+  private isRealPhone(phone: string) {
+    const digits = phone.replace(/\D/g, '');
+    return digits.length >= 9 && !/^(\d)\1+$/.test(digits);
+  }
+
+  private async upsertClientOptional(input?: { id?: number; newClient?: boolean; name?: string; phone?: string; email?: string; company?: string; type?: string }) {
     if (!input) return null;
     const name = input.name?.trim() || '';
     const phone = input.phone?.trim() || '';
@@ -1211,11 +1236,13 @@ export class SchedulingService {
     const company = input.company?.trim() || null;
 
     if (!name && !phone && !email) return null;
+    if (input.id !== undefined) return this.chosenClient(input.id);
+    if (input.newClient) return this.insertClient(input);
 
     if (phone) {
       const existing = await this.db.query<{ id: number }>(
-        `SELECT id FROM clients WHERE phone = $1 LIMIT 1`,
-        [phone],
+        `SELECT id FROM clients WHERE phone = $1 AND ($2 OR lower(name) = lower($3)) LIMIT 1`,
+        [phone, this.isRealPhone(phone), name],
       );
       if (existing.rows[0]) {
         await this.db.query(
@@ -1372,6 +1399,7 @@ export class SchedulingService {
       workType: row.work_type,
       notes: row.notes,
       client: {
+        id: row.client_id,
         name: row.client_name,
         phone: row.client_phone,
         email: row.client_email,
