@@ -121,7 +121,7 @@ function navFor(roles: string[]): { home: string; mobile: NavItem[]; desktop: Ar
     home: hoy.href,
     mobile: [fichaje, hoy, calendario, inventario, perfil],
     desktop: [
-      fichaje, hoy, calendario,
+      hoy, calendario, fichaje,
       { label: "Taller", items: [...(isWorkshop ? [mis] : []), historial, inventario] },
       clientes,
       // Con una sola página no hace falta desplegar nada.
