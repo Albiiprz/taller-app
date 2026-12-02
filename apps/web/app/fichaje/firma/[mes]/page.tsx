@@ -126,6 +126,7 @@ function FirmaMes() {
                   text={`Firma tus fichajes de ${textoMes(mes)}. Solo si todo está bien.`}
                   defaultName={c.persona}
                   confirmLabel="Firmar mis fichajes"
+                  avisoLegal
                   onSave={firmar}
                 />
               </>

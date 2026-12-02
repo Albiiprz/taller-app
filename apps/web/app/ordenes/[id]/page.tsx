@@ -170,7 +170,6 @@ function SignaturePad({ text, defaultName, onSave }: { text: string; defaultName
     <div className="space-y-4">
       <div className="rounded-xl bg-amber-50 px-4 py-3 text-[15px] text-amber-900">
         <p className="font-semibold">{text}</p>
-        <p className="mt-1 text-[13px] text-amber-700">Texto legal pendiente de aprobación por el abogado.</p>
       </div>
       <Field label="Nombre de quien firma"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <div>

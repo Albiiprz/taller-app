@@ -23,8 +23,8 @@ function recortada(c: HTMLCanvasElement) {
 }
 
 /** `grande`: para la pantalla del cliente (otro monitor). */
-export default function SignaturePad({ text, defaultName, onSave, confirmLabel = "Confirmar firma", grande = false }: {
-  text: string; defaultName: string; onSave: (name: string, dataUrl: string) => Promise<void>; confirmLabel?: string; grande?: boolean;
+export default function SignaturePad({ text, defaultName, onSave, confirmLabel = "Confirmar firma", grande = false, avisoLegal = false }: {
+  text: string; defaultName: string; onSave: (name: string, dataUrl: string) => Promise<void>; confirmLabel?: string; grande?: boolean; avisoLegal?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawing = useRef(false);
@@ -88,7 +88,7 @@ export default function SignaturePad({ text, defaultName, onSave, confirmLabel =
     <div className="space-y-4">
       <div className={`rounded-xl bg-amber-50 px-4 py-3 text-amber-900 ${grande ? "text-[18px]" : "text-[15px]"}`}>
         <p className="font-semibold">{text}</p>
-        <p className="mt-1 text-[13px] text-amber-700">Texto legal pendiente de aprobación por el abogado.</p>
+        {avisoLegal && <p className="mt-1 text-[13px] text-amber-700">Texto legal pendiente de aprobación por el abogado.</p>}
       </div>
       <Field label="Nombre de quien firma"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <div>
