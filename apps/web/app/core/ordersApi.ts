@@ -938,7 +938,7 @@ export async function getAppointment(input: { id: string }): Promise<Appointment
 
 export async function updateAppointment(input: {
   id: string;
-  client?: { name?: string; phone?: string; email?: string; company?: string; type?: string };
+  client?: { id?: number; name?: string; phone?: string; email?: string; company?: string; type?: string };
   vehicle?: { plate?: string; vin?: string; model?: string; notes?: string };
   technicianId?: string;
   startAt?: string;

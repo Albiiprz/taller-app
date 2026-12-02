@@ -630,7 +630,7 @@ export class SchedulingService {
   }
 
   async updateAppointment(appointmentId: string, input: {
-    client?: { name?: string; phone?: string; email?: string; company?: string; type?: string };
+    client?: { id?: number; name?: string; phone?: string; email?: string; company?: string; type?: string };
     vehicle?: { plate?: string; vin?: string; model?: string; notes?: string };
     technicianId?: string;
     startAt?: string;
@@ -676,6 +676,14 @@ export class SchedulingService {
     }
 
     let clientId = currentDetail.client_id;
+    if (input.client?.id !== undefined && Number(input.client.id) !== clientId) {
+      const chosen = await this.db.query<{ id: number; name: string }>('SELECT id, name FROM clients WHERE id = $1', [
+        this.parseId(String(input.client.id), 'client.id'),
+      ]);
+      if (!chosen.rows[0] || isPlaceholderClient(chosen.rows[0].name)) throw new BadRequestException('Ese cliente no existe');
+      clientId = chosen.rows[0].id;
+    }
+    const clientChanged = clientId !== currentDetail.client_id;
     if (input.client) {
       const current = clientId
         ? await this.db.query<{ name: string }>('SELECT name FROM clients WHERE id = $1', [clientId])
@@ -726,6 +734,8 @@ export class SchedulingService {
           [plate, vehicleId],
         );
         if (other.rows[0]) vehicleId = other.rows[0].id;
+        // Otro cliente con una matrícula nueva: es otro vehículo, no se renombra el del cliente anterior.
+        else if (clientChanged && plate !== normalizePlate(currentVehicle?.rows[0]?.plate)) vehicleId = await this.upsertVehicle(input.vehicle);
       }
       if (vehicleId && !(wasPlaceholder && (!plate || isPlaceholderPlate(plate)))) {
         await this.db.query(

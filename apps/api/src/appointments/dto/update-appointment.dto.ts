@@ -1,5 +1,7 @@
 export class UpdateAppointmentDto {
   client?: {
+    /** Cliente elegido de la lista: la cita pasa a él, sin tocar la ficha del anterior. */
+    id?: number;
     name?: string;
     phone?: string;
     email?: string;
