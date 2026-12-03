@@ -27,7 +27,13 @@ export type DocumentoOrden = { datos: OrdenImportada; importadaEl: string; impor
 const json = (body: unknown) => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export async function getOrdenImportada(id: string): Promise<DocumentoOrden> {
-  return unwrap(await apiFetch<DocumentoOrden>(`/work-orders/${id}/orden-importada`));
+  try {
+    return unwrap(await apiFetch<DocumentoOrden>(`/work-orders/${id}/orden-importada`));
+  } catch (e) {
+    // Sin orden importada la respuesta viene vacía
+    if (e instanceof SyntaxError) return null;
+    throw e;
+  }
 }
 
 export async function leerOrdenPdf(id: string, pdf: string): Promise<OrdenImportada> {

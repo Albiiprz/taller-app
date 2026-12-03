@@ -25,8 +25,10 @@ function recortada(c: HTMLCanvasElement) {
 }
 
 /** `grande`: para la pantalla del cliente (otro monitor): no se escribe. Con `orden`, el nombre lo pone la oficina y el cliente lo ve al momento. */
-export default function SignaturePad({ text, defaultName, onSave, confirmLabel = "Confirmar firma", grande = false, avisoLegal = false, orden }: {
+export default function SignaturePad({ text, defaultName, onSave, confirmLabel = "Confirmar firma", grande = false, avisoLegal = false, orden, antes }: {
   text: string; defaultName: string; onSave: (name: string, dataUrl: string) => Promise<void>; confirmLabel?: string; grande?: boolean; avisoLegal?: boolean; orden?: string;
+  /** Lo que va encima del texto (en la pantalla del cliente, en la columna de la izquierda). */
+  antes?: React.ReactNode;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawing = useRef(false);
@@ -99,32 +101,39 @@ export default function SignaturePad({ text, defaultName, onSave, confirmLabel =
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
+  const aviso = (
+    <div className={`rounded-xl bg-amber-50 px-4 py-3 text-amber-900 ${grande ? "text-[18px]" : "text-[15px]"}`}>
+      <p className="font-semibold">{text}</p>
+      {avisoLegal && <p className="mt-1 text-[13px] text-amber-700">Texto legal pendiente de aprobación por el abogado.</p>}
+    </div>
+  );
   return (
-    <div className="space-y-4">
-      <div className={`rounded-xl bg-amber-50 px-4 py-3 text-amber-900 ${grande ? "text-[18px]" : "text-[15px]"}`}>
-        <p className="font-semibold">{text}</p>
-        {avisoLegal && <p className="mt-1 text-[13px] text-amber-700">Texto legal pendiente de aprobación por el abogado.</p>}
-      </div>
-      {grande ? (
-        <p className="text-[18px] text-slate-600">Firma: <strong className="text-[20px] text-[#0f2a44]">{name.trim() || "dile tu nombre a la oficina"}</strong></p>
-      ) : (
-        <Field label="Nombre de quien firma"><input className={inputCls} value={name} onChange={(e) => { setName(e.target.value); if (orden) decirFirma({ tipo: "nombre", id: orden, nombre: e.target.value }); }} /></Field>
-      )}
-      <div>
-        <p className="mb-1.5 text-[16px] font-semibold text-slate-700">{grande ? "Firma aquí" : "Firma con el dedo"}</p>
-        <canvas
-          ref={canvasRef}
-          className={`${grande ? "h-64 [@media(max-height:850px)]:h-40" : "h-48"} w-full touch-none rounded-xl border border-dashed border-slate-400 bg-white`}
-          onPointerDown={(e) => { drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const ctx = e.currentTarget.getContext("2d")!; const p = point(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }}
-          onPointerMove={(e) => { if (!drawing.current) return; const ctx = e.currentTarget.getContext("2d")!; const p = point(e); ctx.lineTo(p.x, p.y); ctx.stroke(); setHasInk(true); }}
-          onPointerUp={() => { drawing.current = false; }}
-        />
-      </div>
-      <div className="grid grid-cols-[auto_1fr] gap-3">
-        <Button kind="outline" onClick={reset}>Limpiar</Button>
-        <Button disabled={!hasInk || !name.trim() || busy} onClick={async () => { setBusy(true); try { await onSave(name.trim(), grande ? recortada(canvasRef.current!) : canvasRef.current!.toDataURL("image/png")); } finally { setBusy(false); } }}>
-          {confirmLabel}
-        </Button>
+    // En el otro monitor, en dos columnas: así la firma y su botón se ven sin bajar.
+    <div className={grande ? "grid gap-x-10 gap-y-4 lg:grid-cols-[1fr_1.15fr] lg:items-start" : "space-y-4"}>
+      {grande ? <div>{antes}{aviso}</div> : <>{antes}{aviso}</>}
+      <div className={grande ? "space-y-4" : "contents"}>
+        {grande ? (
+          <p className="text-[18px] text-slate-600">Firma: <strong className="text-[20px] text-[#0f2a44]">{name.trim() || "dile tu nombre a la oficina"}</strong></p>
+        ) : (
+          <Field label="Nombre de quien firma"><input className={inputCls} value={name} onChange={(e) => { setName(e.target.value); if (orden) decirFirma({ tipo: "nombre", id: orden, nombre: e.target.value }); }} /></Field>
+        )}
+        <div>
+          <p className="mb-1.5 text-[16px] font-semibold text-slate-700">{grande ? "Firma aquí" : "Firma con el dedo"}</p>
+          <canvas
+            ref={canvasRef}
+            className={`${grande ? "h-64 [@media(max-height:850px)]:h-44" : "h-48 [@media(max-height:700px)]:h-36"} w-full touch-none rounded-xl border border-dashed border-slate-400 bg-white`}
+            onPointerDown={(e) => { drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const ctx = e.currentTarget.getContext("2d")!; const p = point(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }}
+            onPointerMove={(e) => { if (!drawing.current) return; const ctx = e.currentTarget.getContext("2d")!; const p = point(e); ctx.lineTo(p.x, p.y); ctx.stroke(); setHasInk(true); }}
+            onPointerUp={() => { drawing.current = false; }}
+          />
+        </div>
+        {/* Siempre a la vista, aunque haya que bajar para leer lo de arriba. */}
+        <div className={`sticky z-10 grid grid-cols-[auto_1fr] gap-3 bg-white py-3 ${grande ? "bottom-0" : "-bottom-5"}`}>
+          <Button kind="outline" size={grande ? "lg" : "md"} onClick={reset}>Limpiar</Button>
+          <Button size={grande ? "lg" : "md"} disabled={!hasInk || !name.trim() || busy} onClick={async () => { setBusy(true); try { await onSave(name.trim(), grande ? recortada(canvasRef.current!) : canvasRef.current!.toDataURL("image/png")); } finally { setBusy(false); } }}>
+            {confirmLabel}
+          </Button>
+        </div>
       </div>
     </div>
   );

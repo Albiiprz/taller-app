@@ -59,6 +59,11 @@ export function PieHoja() {
   );
 }
 
+/** Casilla de la hoja, marcada o en blanco. */
+export function Casilla({ si = false }: { si?: boolean }) {
+  return <span className={`oi-check${si ? " oi-check-si" : ""}`}>{si ? "✓" : ""}</span>;
+}
+
 export function EstiloHoja() {
   return (
       <style jsx global>{`
@@ -97,6 +102,7 @@ export function EstiloHoja() {
         .oi-bottom { display: grid; grid-template-columns: 1fr 240px; gap: 14px; margin-top: 10px; break-inside: avoid; }
         .oi-cond p { margin-bottom: 5px !important; }
         .oi-check { display: inline-block; width: 10px; height: 10px; border: 1.3px solid #0f2a44; border-radius: 2px; vertical-align: -1px; margin: 0 3px 0 6px; }
+        .oi-check-si { width: 11px; height: 11px; background: #0f2a44; color: #fff; font-size: 9px; line-height: 11px; font-weight: 900; text-align: center; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
         .oi-totals p { display: flex; justify-content: space-between; padding: 2px 6px; }
         .oi-total { background: #003172; color: #fff; border-radius: 6px; font-size: 14px; font-weight: 900; padding: 6px 8px !important; margin-top: 3px !important; }
         .oi-garantia svg { flex-shrink: 0; margin-top: 2px; }
@@ -138,6 +144,7 @@ export function EstiloHoja() {
 /** La hoja bonita, lista para imprimir o guardar en PDF (A4). */
 export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: OrdenImportada; firmaEntrada?: OrdenSignature; firmaEntrega?: OrdenSignature }) {
   const firmas = [firmaEntrada, firmaEntrega].filter((f): f is OrdenSignature => !!f);
+  const marcado = firmaEntrega?.elecciones;
   const secciones = [...new Set(d.lineas.map((l) => l.seccion))];
   const t = d.totales ?? {};
   return (
@@ -209,9 +216,9 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
 
       <section className="oi-bottom">
         <div className="oi-cond">
-          <p><span className="oi-check" /> Sí <span className="oi-check" /> No &nbsp;Deseo recoger las piezas sustituidas de mi vehículo.</p>
-          <p>En el caso de surgir algún imprevisto: <span className="oi-check" /> Aviso por teléfono <span className="oi-check" /> Proceder</p>
-          <p className="oi-small">Autorizo al taller a realizar estas operaciones y la prueba de mi vehículo fuera del taller por personal del mismo.</p>
+          <p><Casilla si={marcado?.piezas === "SI"} /> Sí <Casilla si={marcado?.piezas === "NO"} /> No &nbsp;Deseo recoger las piezas sustituidas de mi vehículo.</p>
+          <p>En el caso de surgir algún imprevisto: <Casilla si={marcado?.imprevisto === "AVISO"} /> Aviso por teléfono <Casilla si={marcado?.imprevisto === "PROCEDER"} /> Proceder</p>
+          <p className="oi-small">{marcado?.autorizo && <Casilla si />} Autorizo al taller a realizar estas operaciones y la prueba de mi vehículo fuera del taller por personal del mismo.</p>
         </div>
         <div className="oi-totals">
           <p><span>Mano de obra</span><span>{n(t.manoObra)}</span></p>

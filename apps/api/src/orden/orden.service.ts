@@ -61,6 +61,8 @@ function normWork(v: string | null | undefined) {
     .trim();
 }
 
+type Elecciones = { piezas: 'SI' | 'NO'; imprevisto: 'AVISO' | 'PROCEDER'; autorizo: true };
+
 @Injectable()
 export class OrdenService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
@@ -129,6 +131,7 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       ALTER TABLE work_order_signatures ADD COLUMN IF NOT EXISTS accepted_text TEXT;
+      ALTER TABLE work_order_signatures ADD COLUMN IF NOT EXISTS choices JSONB;
       CREATE INDEX IF NOT EXISTS idx_work_order_signatures_wo ON work_order_signatures(work_order_id);
 
       ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS stock_discounted_at TIMESTAMPTZ;
@@ -441,18 +444,28 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
       signerName: s.signer_name,
       dataUrl: s.data_url,
       acceptedText: s.accepted_text ?? null,
+      elecciones: (s.choices ?? null) as Elecciones | null,
       recordedBy: s.recorded_by,
       createdAt: s.created_at,
     }));
   }
 
-  async addSignature(id: string, body: { moment?: string; signerName?: string; dataUrl?: string }, actor: Actor) {
+  /** Lo que marca el cliente antes de firmar la entrega. */
+  private elecciones(v: unknown): Elecciones | null {
+    const e = (v ?? {}) as Partial<Elecciones>;
+    const piezas = e.piezas === 'SI' || e.piezas === 'NO' ? e.piezas : null;
+    const imprevisto = e.imprevisto === 'AVISO' || e.imprevisto === 'PROCEDER' ? e.imprevisto : null;
+    return piezas && imprevisto && e.autorizo === true ? { piezas, imprevisto, autorizo: true } : null;
+  }
+
+  async addSignature(id: string, body: { moment?: string; signerName?: string; dataUrl?: string; elecciones?: unknown }, actor: Actor) {
     this.require(actor, OFFICE_ROLES, 'Las firmas las recoge oficina');
     const wo = await this.workOrder(id);
     const moment = body.moment === 'ENTREGA' ? 'ENTREGA' : body.moment === 'ENTRADA' ? 'ENTRADA' : null;
     if (!moment) throw new BadRequestException('Elige firma de entrada o de salida');
     const signer = this.text(body.signerName, 'Escribe el nombre de quien firma');
     const dataUrl = this.image(body.dataUrl);
+    const marcado = moment === 'ENTREGA' ? this.elecciones(body.elecciones) : null;
     const budget = await this.getBudget(id);
 
     if (moment === 'ENTREGA' && !LISTO.includes(wo.status) && !this.isDelivered(wo.status)) {
@@ -468,9 +481,9 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
         : `Recojo ${vehiculo}. ${GARANTIA}`;
 
     await this.db.query(
-      `INSERT INTO work_order_signatures (work_order_id, moment, signer_name, data_url, accepted_text, recorded_by)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [wo.id, moment, signer, dataUrl, accepted, actor.name],
+      `INSERT INTO work_order_signatures (work_order_id, moment, signer_name, data_url, accepted_text, recorded_by, choices)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+      [wo.id, moment, signer, dataUrl, accepted, actor.name, marcado ? JSON.stringify(marcado) : null],
     );
 
     if (moment === 'ENTRADA') {

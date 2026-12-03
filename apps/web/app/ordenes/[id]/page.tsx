@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "../../components/useSession";
+import CasillasEntrega, { elegidas, SIN_MARCAR, type Marcadas } from "../../components/CasillasEntrega";
 import RevisarOrden from "../../components/RevisarOrden";
 import SignaturePad from "../../components/SignaturePad";
 import FirmarEnOtraPantalla from "../../components/FirmarEnOtraPantalla";
@@ -201,6 +202,7 @@ export default function OrdenPage() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
+  const [marcadas, setMarcadas] = useState<Marcadas>(SIN_MARCAR);
   const [sheet, setSheet] = useState<"" | "entrada" | "entrega" | "linea" | "extra">("");
   const [panel, setPanel] = useState<"" | "fotos" | "historial">("");
   const [via, setVia] = useState<AuthVia>("WhatsApp");
@@ -473,17 +475,20 @@ export default function OrdenPage() {
       {/* Ventanas */}
       <Sheet open={sheet === "entrada"} title="Firma de entrada" onClose={() => setSheet("")}>
         <FirmarEnOtraPantalla id={id} momento="ENTRADA" />
-        <ContactoCliente contacto={contacto} />
-        <SignaturePad orden={id} text={entradaText} defaultName={ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await contacto.guardar(); await addSignature(id, { moment: "ENTRADA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); }, "Entrada firmada.")} />
+        <SignaturePad orden={id} antes={<ContactoCliente contacto={contacto} />} text={entradaText} defaultName={ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await contacto.guardar(); await addSignature(id, { moment: "ENTRADA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); }, "Entrada firmada.")} />
       </Sheet>
       <Sheet open={sheet === "entrega"} title="Firma de entrega" onClose={() => setSheet("")}>
         <FirmarEnOtraPantalla id={id} momento="ENTREGA" />
-        <details className="mb-4 rounded-xl border border-slate-300 px-3.5 py-3">
-          <summary className="cursor-pointer text-[17px] font-bold text-[#0f2a44]">Revisar la orden con el cliente</summary>
-          <div className="mt-3"><RevisarOrden id={id} /></div>
-        </details>
-        <ContactoCliente contacto={contacto} />
-        <SignaturePad orden={id} text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await contacto.guardar(); await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); router.push(`/ordenes/${id}/hoja`); }, "Vehículo entregado.")} />
+        <SignaturePad orden={id} antes={(
+          <>
+            <details className="mb-4 rounded-xl border border-slate-300 px-3.5 py-3">
+              <summary className="cursor-pointer text-[17px] font-bold text-[#0f2a44]">Revisar la orden con el cliente</summary>
+              <div className="mt-3"><RevisarOrden id={id} /></div>
+            </details>
+            <div className="mb-4"><CasillasEntrega valor={marcadas} onChange={setMarcadas} /></div>
+            <ContactoCliente contacto={contacto} />
+          </>
+        )} text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { const elecciones = elegidas(marcadas); if (!elecciones) throw new Error("Marca antes las tres opciones del cliente."); await contacto.guardar(); await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl, elecciones }); decirFirma({ tipo: "quitar", id }); setSheet(""); router.push(`/ordenes/${id}/hoja`); }, "Vehículo entregado.")} />
       </Sheet>
       <Sheet open={sheet === "linea"} title="Añadir al presupuesto" onClose={() => setSheet("")}>
         <CatalogSearch products={products} onPick={(p) => { void saveLines([...budget.lines, { id: `${Date.now()}`, concept: p.name, qty: 1, price: Number(p.price ?? 0), productId: p.id }]); setSheet(""); }} />

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import SignaturePad from "../components/SignaturePad";
 import ContactoCliente, { useContacto } from "../components/ContactoCliente";
 import { Button } from "../components/ds";
+import CasillasEntrega, { elegidas, SIN_MARCAR, type Marcadas } from "../components/CasillasEntrega";
 import RevisarOrden from "../components/RevisarOrden";
 import Comprobar from "./Comprobar";
 import FirmarPresupuesto from "./FirmarPresupuesto";
@@ -50,6 +51,7 @@ export default function FirmarPage() {
   const [comprobar, setComprobar] = useState<{ id: string; via: Via; clave: number } | null>(null);
   const [presupuesto, setPresupuesto] = useState<{ id: string; clave: number } | null>(null);
   const [revisada, setRevisada] = useState(false);
+  const [marcadas, setMarcadas] = useState<Marcadas>(SIN_MARCAR);
   const [oficina, setOficina] = useState<string | null>(null);
   const [gracias, setGracias] = useState("");
   const [error, setError] = useState("");
@@ -75,6 +77,7 @@ export default function FirmarPage() {
       setComprobar(null);
       setPresupuesto(null);
       setRevisada(false);
+      setMarcadas(SIN_MARCAR);
       setFirma({ id, momento, clave: Date.now() });
       window.history.replaceState(null, "", `/firmar?id=${encodeURIComponent(id)}&m=${momento}`);
     };
@@ -170,7 +173,7 @@ export default function FirmarPage() {
     setError("");
     try {
       await contacto.guardar();
-      await addSignature(firma.id, { moment: firma.momento, signerName: name, dataUrl });
+      await addSignature(firma.id, { moment: firma.momento, signerName: name, dataUrl, elecciones: firma.momento === "ENTREGA" ? elegidas(marcadas) : null });
       canal.current?.decir({ tipo: "firmado", id: firma.id, momento: firma.momento });
       limpiar();
       setGracias("Tu firma se ha guardado.");
@@ -181,13 +184,13 @@ export default function FirmarPage() {
 
   return (
     <main className="ds flex min-h-screen flex-col bg-white px-6 py-6 [@media(max-height:850px)]:py-3 text-[#0f2a44]">
-      <header className="mx-auto flex w-full max-w-4xl items-center justify-between">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/hoja/talleres-malu.png" alt="Talleres MALU" className="h-14 w-auto" />
         {!completa && <Button kind="ghost" size="sm" onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}>Pantalla completa</Button>}
       </header>
 
-      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center py-6 [@media(max-height:850px)]:py-2">
+      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center py-6 [@media(max-height:850px)]:py-2">
         {gracias ? (
           <div className="text-center">
             <p className="text-[44px] font-extrabold">Gracias</p>
@@ -210,13 +213,21 @@ export default function FirmarPage() {
         ) : !datos ? (
           <p className="text-center text-[22px] text-slate-500">{error || "Un momento…"}</p>
         ) : firma.momento === "ENTREGA" && !revisada ? (
-          <>
-            <h1 className="text-[32px] font-extrabold tracking-tight">Revisa tu orden</h1>
-            <p className="text-[20px] text-slate-600">{[datos.vehiculo, datos.cliente].filter(Boolean).join(" · ")}</p>
-            <RevisarOrden key={firma.clave} id={firma.id} grande />
-            <button type="button" onClick={() => setRevisada(true)} className="mt-6 h-20 w-full rounded-2xl bg-[#0f2a44] text-[26px] font-bold text-white">Está bien, continuar para firmar</button>
-            <p className="mt-3 text-center text-[18px] text-slate-500">Si algo no está bien, díselo a la oficina antes de firmar.</p>
-          </>
+          <div className="grid gap-x-10 gap-y-5 lg:grid-cols-[1.25fr_1fr] lg:items-start">
+            <div>
+              <h1 className="text-[32px] font-extrabold tracking-tight">Revisa tu orden</h1>
+              <p className="text-[20px] text-slate-600">{[datos.vehiculo, datos.cliente].filter(Boolean).join(" · ")}</p>
+              <RevisarOrden key={firma.clave} id={firma.id} grande />
+            </div>
+            <div>
+              <h2 className="mb-3 text-[24px] font-extrabold tracking-tight">Antes de firmar, marca:</h2>
+              <CasillasEntrega grande valor={marcadas} onChange={setMarcadas} />
+              <div className="sticky bottom-0 z-10 mt-4 bg-white pb-2 pt-2">
+                <button type="button" disabled={!elegidas(marcadas)} onClick={() => setRevisada(true)} className="h-20 w-full rounded-2xl bg-[#0f2a44] px-4 text-[24px] font-bold text-white disabled:opacity-40">Está bien, continuar para firmar</button>
+                <p className="mt-2 text-center text-[17px] text-slate-500">{elegidas(marcadas) ? "Si algo no está bien, díselo a la oficina antes de firmar." : "Marca las tres opciones para continuar."}</p>
+              </div>
+            </div>
+          </div>
         ) : (
           <>
             <div className="flex items-center justify-between gap-4">
@@ -224,16 +235,21 @@ export default function FirmarPage() {
               {firma.momento === "ENTREGA" && <button type="button" onClick={() => setRevisada(false)} className="h-14 shrink-0 rounded-xl border-2 border-slate-300 px-5 text-[19px] font-bold">Ver la orden otra vez</button>}
             </div>
             <p className="mb-5 text-[20px] text-slate-600">{[datos.vehiculo, datos.cliente].filter(Boolean).join(" · ")}</p>
-            {datos.lineas.length > 0 && (
-              <div className="mb-5 rounded-xl border border-slate-200 px-4">
-                {datos.lineas.map((l) => (
-                  <div key={l.id} className="flex justify-between gap-4 border-b border-slate-100 py-2 text-[18px] text-slate-700"><span>{l.concept}</span><span className="shrink-0 tabular-nums">{eur(l.qty * l.price)}</span></div>
-                ))}
-                <div className="flex justify-between py-2 text-[20px] font-extrabold"><span>Total con IVA</span><span className="tabular-nums">{eur(datos.total)}</span></div>
-              </div>
-            )}
-            <ContactoCliente contacto={contacto} enCliente />
-            <SignaturePad key={firma.clave} grande orden={firma.id} text={datos.texto} defaultName={datos.cliente} onSave={guardar} />
+            <SignaturePad key={firma.clave} grande orden={firma.id} text={datos.texto} defaultName={datos.cliente} onSave={guardar} antes={(
+              <>
+                {datos.lineas.length > 0 && (
+                  <div className="mb-4 rounded-xl border border-slate-200 px-4">
+                    <div className="max-h-[30vh] overflow-y-auto">
+                      {datos.lineas.map((l) => (
+                        <div key={l.id} className="flex justify-between gap-4 border-b border-slate-100 py-2 text-[18px] text-slate-700"><span>{l.concept}</span><span className="shrink-0 tabular-nums">{eur(l.qty * l.price)}</span></div>
+                      ))}
+                    </div>
+                    <div className="flex justify-between py-2 text-[20px] font-extrabold"><span>Total con IVA</span><span className="tabular-nums">{eur(datos.total)}</span></div>
+                  </div>
+                )}
+                <ContactoCliente contacto={contacto} enCliente />
+              </>
+            )} />
             {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[18px] font-semibold text-red-600">{error}</p>}
           </>
         )}

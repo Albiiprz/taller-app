@@ -78,7 +78,7 @@ export default function RevisarOrden({ id, grande = false }: { id: string; grand
   return (
     <div className="text-[#0f2a44]">
       <p className={`mb-2 text-slate-600 ${t}`}>Orden nº {orden.numero} · {orden.trabajo}</p>
-      <div ref={caja} className={`overflow-y-auto rounded-xl border border-slate-200 ${grande ? "max-h-[max(150px,min(46vh,calc(100vh-640px)))] px-5" : "max-h-72 px-3"}`}>
+      <div ref={caja} className={`overflow-y-auto rounded-xl border border-slate-200 ${grande ? "max-h-[max(150px,min(46vh,calc(100vh-640px)))] px-5 lg:max-h-[max(180px,calc(100vh-460px))]" : "max-h-72 px-3"}`}>
         {orden.lineas.length === 0 && <p className={`py-3 text-slate-500 ${t}`}>Sin trabajos con precio.</p>}
         {orden.lineas.map((l, i) => (
           <div key={i}>

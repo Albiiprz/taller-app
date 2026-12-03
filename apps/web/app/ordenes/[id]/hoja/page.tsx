@@ -9,7 +9,7 @@ import type { OtItem } from "../../../core/workflow";
 import { I } from "../../../components/ds";
 import { useSession } from "../../../components/useSession";
 import { getOrdenImportada, type DocumentoOrden } from "../../../core/ordenImportApi";
-import { GARANTIA, HojaOrdenImportada, ImportarOrden } from "./OrdenImportada";
+import { Casilla, GARANTIA, HojaOrdenImportada, ImportarOrden } from "./OrdenImportada";
 import EnviarHoja from "./EnviarHoja";
 import HojaRecepcion from "./HojaRecepcion";
 import EstiloPantalla from "./EstiloPantalla";
@@ -135,6 +135,21 @@ export default function HojaOrdenPage() {
             <p className="hoja-total"><span>Total con IVA</span><span>{eur(vat.total)}</span></p>
           </div>
         </section>
+
+        {firma("ENTREGA")?.elecciones && (() => {
+          const e = firma("ENTREGA")!.elecciones!;
+          return (
+            <section className="hoja-box">
+              <p className="hoja-small"><Casilla si={e.piezas === "SI"} /> Sí <Casilla si={e.piezas === "NO"} /> No &nbsp;Deseo recoger las piezas sustituidas de mi vehículo.</p>
+              <p className="hoja-small">En el caso de surgir algún imprevisto: <Casilla si={e.imprevisto === "AVISO"} /> Aviso por teléfono <Casilla si={e.imprevisto === "PROCEDER"} /> Proceder</p>
+              <p className="hoja-small"><Casilla si={e.autorizo} /> Autorizo al taller a realizar estas operaciones y la prueba de mi vehículo fuera del taller por personal del mismo.</p>
+              <style jsx global>{`
+                .hoja .oi-check { display: inline-block; width: 10px; height: 10px; border: 1.3px solid #0f2a44; border-radius: 2px; vertical-align: -1px; margin: 0 3px 0 6px; }
+                .hoja .oi-check-si { width: 11px; height: 11px; background: #0f2a44; color: #fff; font-size: 9px; line-height: 11px; font-weight: 900; text-align: center; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+              `}</style>
+            </section>
+          );
+        })()}
 
         <section className="hoja-signs">
           {(["ENTRADA", "ENTREGA"] as const).map((m) => {

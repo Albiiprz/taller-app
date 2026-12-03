@@ -71,12 +71,15 @@ export type OrdenSummary = {
   garantia: string;
 };
 
+/** Lo que el cliente marca antes de firmar la entrega. */
+export type Elecciones = { piezas: "SI" | "NO"; imprevisto: "AVISO" | "PROCEDER"; autorizo: true };
 export type OrdenSignature = {
   id: string;
   moment: "ENTRADA" | "ENTREGA";
   signerName: string;
   dataUrl: string;
   acceptedText: string | null;
+  elecciones: Elecciones | null;
   recordedBy: string | null;
   createdAt: string;
 };
@@ -130,7 +133,7 @@ export async function decideExtraWork(id: string, extraId: string, input: { stat
 export async function listSignatures(id: string) {
   return unwrap(await apiFetch<OrdenSignature[]>(`/work-orders/${id}/firmas`));
 }
-export async function addSignature(id: string, input: { moment: "ENTRADA" | "ENTREGA"; signerName: string; dataUrl: string }) {
+export async function addSignature(id: string, input: { moment: "ENTRADA" | "ENTREGA"; signerName: string; dataUrl: string; elecciones?: Elecciones | null }) {
   return unwrap(await apiFetch<OrdenSignature[]>(`/work-orders/${id}/firmas`, { method: "POST", ...json(input) }));
 }
 
