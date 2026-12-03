@@ -65,6 +65,12 @@ export class AlbaranesController {
     return this.svc.avisos(body ?? {});
   }
 
+  /** Qué pieza del inventario es cada línea, mientras se escribe. */
+  @Post('casar')
+  casar(@Body() body: NuevoAlbaran) {
+    return this.svc.casar(body ?? {});
+  }
+
   @Post()
   guardar(@Body() body: NuevoAlbaran, @Req() req: Request) {
     return this.svc.guardar(body ?? {}, actor(req));

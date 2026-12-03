@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Empty, Field, I, inputCls, PageHeader, Sheet, Shell, TextLink } from "../../../components/ds";
 import { useEscaner } from "../../../components/EscanerFoto";
-import { encogerFoto, euros, fechaCorta, guardarAlbaran, leerAlbaran, proveedoresAlbaran, proveedorPorCif, repetidosAlbaran, type AvisosRepetido, type Parecido, type PedidoDelAlbaran, type ProveedorAlbaran } from "../../../core/albaranesApi";
+import { casarLineas, encogerFoto, euros, fechaCorta, guardarAlbaran, leerAlbaran, proveedoresAlbaran, proveedorPorCif, repetidosAlbaran, type AvisosRepetido, type Parecido, type PiezaParecida, type PedidoDelAlbaran, type ProveedorAlbaran } from "../../../core/albaranesApi";
 import { ParaChip } from "../../../components/ParaQuien";
 import { fotoMaterial, getMaterial, mismaLinea, porLlegar, type Para } from "../../../core/materialApi";
 import { listInventoryProducts, type InventoryProduct } from "../../../core/ordersApi";
@@ -12,6 +12,8 @@ import { listInventoryProducts, type InventoryProduct } from "../../../core/orde
 type Linea = {
   key: number; referencia: string; descripcion: string; cantidad: string; precio: string; dto: string; importe: string;
   productId: string | null; fuera: boolean;
+  /** Se ha dicho a mano qué es: ya no se cambia sola. */
+  elegida: boolean; parecidas: PiezaParecida[]; nombreNuevo: string;
 };
 type Datos = { proveedor: string; cif: string; numero: string; fecha: string; base: string; iva: string; total: string };
 
@@ -22,7 +24,7 @@ const eur2 = (n: number | null | undefined) => (n === null || n === undefined ? 
 const plano = (v: string) => v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const red = (n: number) => Math.round(n * 100) / 100;
 let siguiente = 1;
-const lineaVacia = (): Linea => ({ key: siguiente++, referencia: "", descripcion: "", cantidad: "1", precio: "", dto: "", importe: "", productId: null, fuera: false });
+const lineaVacia = (): Linea => ({ key: siguiente++, referencia: "", descripcion: "", cantidad: "1", precio: "", dto: "", importe: "", productId: null, fuera: false, elegida: false, parecidas: [], nombreNuevo: "" });
 
 /** ¿Sale la cuenta de la línea? null = faltan números para saberlo. */
 function cuadra(l: Linea): boolean | null {
@@ -191,6 +193,7 @@ export default function NuevoAlbaranPage() {
           const nuevas = a.lineas.map((l): Linea => ({
             key: siguiente++, referencia: l.referencia, descripcion: l.descripcion, cantidad: txt(l.cantidad), precio: txt(l.precio),
             dto: l.dto ? txt(l.dto) : "", importe: eur2(l.importe), productId: l.productId, fuera: l.fuera,
+            elegida: false, parecidas: l.parecidas ?? [], nombreNuevo: l.nombreNuevo ?? "",
           }));
           setLineas((v) => [...v, ...nuevas]);
           if (!nuevas.length) setError("No he encontrado piezas en la foto. Prueba con otra más cerca y con luz, o añádelas a mano.");
@@ -219,6 +222,24 @@ export default function NuevoAlbaranPage() {
     if (recibir) setPedido({ id: recibir.id, proveedor: recibir.proveedor, numero: recibir.numero, coincideNumero: recibir.numero, coincideProveedor: true, lineas: recibir.lineas });
   }
 
+  // Cada línea busca sola su pieza del inventario (también si se corrige o se escribe a mano), salvo que ya se haya dicho cuál es
+  const porCasar = datos ? JSON.stringify([datos.proveedor, datos.cif, lineas.filter((l) => !l.elegida && !l.fuera).map((l) => [l.key, l.referencia.trim(), l.descripcion.trim()])]) : "";
+  useEffect(() => {
+    if (!porCasar || leyendo) return;
+    const [nombre, cif, ls] = JSON.parse(porCasar) as [string, string, Array<[number, string, string]>];
+    const llenas = ls.filter(([, r, d]) => r || d);
+    if (!llenas.length) return;
+    let vivo = true;
+    const t = setTimeout(() => {
+      casarLineas({ nombre, cif }, llenas.map(([, referencia, descripcion]) => ({ referencia, descripcion }))).then((res) => {
+        if (!vivo) return;
+        const de = new Map(llenas.map(([k], i) => [k, res[i]]));
+        setLineas((v) => v.map((l) => { const c = de.get(l.key); return c && !l.elegida && !l.fuera ? { ...l, productId: c.productId, parecidas: c.parecidas, nombreNuevo: c.nombreNuevo } : l; }));
+      }).catch(() => undefined);
+    }, 500);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [porCasar, leyendo]);
+
   const cambia = (key: number, c: Partial<Linea>) => setLineas((v) => v.map((l) => (l.key === key ? { ...l, ...c } : l)));
   /** Al cambiar cantidad, precio o descuento, el importe se calcula solo. */
   const cambiaNumero = (l: Linea, c: Partial<Linea>) => {
@@ -242,6 +263,8 @@ export default function NuevoAlbaranPage() {
     if (mala >= 0) return setError(`Línea ${mala + 1}: la cantidad tiene que ser un número entero.`);
     const invalido = lineas.findIndex((l) => [l.precio, l.dto, l.importe].some((v) => Number.isNaN(num(v))));
     if (invalido >= 0) return setError(`Línea ${invalido + 1}: hay un número mal escrito.`);
+    const duda = lineas.findIndex((l) => !l.fuera && !l.elegida && !l.productId && l.parecidas.length > 0);
+    if (duda >= 0) return setError(`Línea ${duda + 1}: di si «${lineas[duda].descripcion || lineas[duda].referencia}» es una de las piezas que ya tienes o es nueva.`);
     if (!fotos.length && !window.confirm("No has añadido la foto del albarán. ¿Guardarlo sin foto?")) return;
     setGuardando(true);
     try {
@@ -250,7 +273,7 @@ export default function NuevoAlbaranPage() {
         base: num(datos.base), iva: num(datos.iva), total: num(datos.total), fotos, marcas, pedidoId: pedido?.id ?? null, aunqueParezcaRepetido: avisos.parecidos.length > 0,
         lineas: lineas.map((l) => ({
           referencia: l.referencia.trim(), descripcion: l.descripcion.trim(), cantidad: num(l.cantidad)!, precio: num(l.precio),
-          dto: num(l.dto), importe: num(l.importe), productId: l.productId, fuera: l.fuera,
+          dto: num(l.dto), importe: num(l.importe), productId: l.productId, nueva: l.elegida && !l.productId, fuera: l.fuera,
         })),
       });
       router.replace(`/inventario/albaranes/${a.id}?nuevo=1`);
@@ -359,9 +382,20 @@ export default function NuevoAlbaranPage() {
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                       {l.fuera ? <span className="text-[16px] text-slate-500">No va al inventario</span>
                         : p ? <span className="text-[16px] text-slate-700">Se suma a <b className="text-[#0f2a44]">{p.name}</b> <span className="text-slate-500">({p.stock} → {p.stock + (q !== null && Number.isInteger(q) ? q : 0)})</span></span>
-                          : <span className="text-[16px] font-semibold text-green-700">Pieza nueva en el inventario</span>}
-                      <TextLink onClick={() => { setBusca(""); setEligiendo(l.key); }}>Cambiar</TextLink>
+                          : l.parecidas.length > 0 && !l.elegida ? null
+                            : <span className="text-[16px] font-semibold text-green-700">Pieza nueva{l.nombreNuevo && l.nombreNuevo !== l.descripcion ? <>: <b>{l.nombreNuevo}</b></> : " en el inventario"}</span>}
+                      {!(l.parecidas.length > 0 && !l.elegida && !p && !l.fuera) && <TextLink onClick={() => { setBusca(""); setEligiendo(l.key); }}>Cambiar</TextLink>}
                     </div>
+                    {l.parecidas.length > 0 && !l.elegida && !p && !l.fuera && (
+                      <div className="rounded-xl border border-amber-400 bg-amber-50 p-3">
+                        <p className="text-[16px] font-bold text-amber-900">¿Es alguna de estas, que ya tienes?</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {l.parecidas.map((x) => <button key={x.id} type="button" onClick={() => cambia(l.key, { productId: x.id, elegida: true })} className="rounded-lg border border-amber-500 bg-white px-3 py-2 text-left text-[16px] font-bold text-[#0f2a44]">{x.name}</button>)}
+                          <button type="button" onClick={() => cambia(l.key, { productId: null, elegida: true })} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-[16px] font-semibold text-slate-700">No, es nueva</button>
+                          <button type="button" onClick={() => { setBusca(""); setEligiendo(l.key); }} className="px-2 py-2 text-[16px] font-semibold text-slate-700 underline underline-offset-4">Buscar otra</button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -428,13 +462,13 @@ export default function NuevoAlbaranPage() {
         {lineaEligiendo && (
           <>
             <div className="grid grid-cols-2 gap-2">
-              <Button kind="outline" size="sm" onClick={() => { cambia(lineaEligiendo.key, { productId: null, fuera: false }); setEligiendo(null); }}>Pieza nueva</Button>
-              <Button kind="outline" size="sm" onClick={() => { cambia(lineaEligiendo.key, { productId: null, fuera: true }); setEligiendo(null); }}>No va al inventario</Button>
+              <Button kind="outline" size="sm" onClick={() => { cambia(lineaEligiendo.key, { productId: null, fuera: false, elegida: true }); setEligiendo(null); }}>Pieza nueva</Button>
+              <Button kind="outline" size="sm" onClick={() => { cambia(lineaEligiendo.key, { productId: null, fuera: true, elegida: true }); setEligiendo(null); }}>No va al inventario</Button>
             </div>
             <input className={`${inputCls} mt-3`} placeholder="Buscar en el inventario" value={busca} onChange={(e) => setBusca(e.target.value)} />
             <div className="mt-2 max-h-[45vh] overflow-y-auto">
               {candidatas.map((p) => (
-                <button key={p.id} type="button" onClick={() => { cambia(lineaEligiendo.key, { productId: p.id, fuera: false }); setEligiendo(null); }} className="flex w-full items-center justify-between gap-3 border-b border-slate-200 py-3 text-left">
+                <button key={p.id} type="button" onClick={() => { cambia(lineaEligiendo.key, { productId: p.id, fuera: false, elegida: true }); setEligiendo(null); }} className="flex w-full items-center justify-between gap-3 border-b border-slate-200 py-3 text-left">
                   <span className="min-w-0"><span className="block truncate text-[17px] font-bold text-[#0f2a44]">{p.name}</span><span className="block truncate text-[14px] text-slate-500">{p.id}</span></span>
                   <span className="shrink-0 text-[15px] text-slate-600">Stock {p.stock}</span>
                 </button>

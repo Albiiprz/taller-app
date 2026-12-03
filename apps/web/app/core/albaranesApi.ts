@@ -3,8 +3,10 @@ import { apiFetch, unwrap } from "./ordersApi";
 
 export type LineaLeida = {
   referencia: string; descripcion: string; cantidad: number | null; precio: number | null; dto: number | null; importe: number | null;
-  cuadra: boolean; productId: string | null; productName: string | null; fuera: boolean;
+  cuadra: boolean; productId: string | null; productName: string | null; fuera: boolean; parecidas?: PiezaParecida[]; nombreNuevo?: string;
 };
+export type PiezaParecida = { id: string; name: string };
+export type Casada = { productId: string | null; parecidas: PiezaParecida[]; nombreNuevo: string };
 export type Parecido = {
   id: string; proveedor: string; numero: string; fecha: string; total: number | null; guardadoEl: string; guardadoPor: string | null;
   /** Por qué puede ser el mismo. */
@@ -41,11 +43,15 @@ export type AlbaranGuardado = {
 export type NuevoAlbaran = {
   proveedor: { nombre: string; cif: string }; numero: string; fecha: string;
   base: number | null; iva: number | null; total: number | null; fotos: string[]; marcas: string[]; aunqueParezcaRepetido: boolean; pedidoId: string | null;
-  lineas: Array<{ referencia: string; descripcion: string; cantidad: number; precio: number | null; dto: number | null; importe: number | null; productId: string | null; fuera: boolean }>;
+  lineas: Array<{ referencia: string; descripcion: string; cantidad: number; precio: number | null; dto: number | null; importe: number | null; productId: string | null; nueva: boolean; fuera: boolean }>;
 };
 
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
+/** Qué pieza del inventario es cada línea, mientras se escribe. */
+export async function casarLineas(proveedor: { nombre: string; cif: string }, lineas: Array<{ referencia: string; descripcion: string }>) {
+  return unwrap(await apiFetch<Casada[]>("/albaranes/casar", post({ proveedor, lineas })));
+}
 export async function listarAlbaranes() {
   return unwrap(await apiFetch<AlbaranResumen[]>("/albaranes"));
 }

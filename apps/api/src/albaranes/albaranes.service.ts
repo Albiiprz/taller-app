@@ -8,12 +8,12 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import {
-  buscarEnCatalogo,
   CATALOGO_SQL,
   nombreCatalogo,
   nuevoId,
   type ProductoCatalogo,
 } from '../orden-import/catalogo';
+import { aprender, nombreLimpio, reconocer } from '../orden-import/reconocer';
 import { esVale } from '../pedidos/leer-vale';
 import {
   coincidencias,
@@ -46,6 +46,8 @@ export type LineaNueva = {
   importe?: number | null;
   /** Pieza del inventario a la que se suma; null = pieza nueva. */
   productId?: string | null;
+  /** Dicho a mano: es una pieza nueva. */
+  nueva?: boolean;
   /** No va al inventario (portes, envases…): solo queda apuntada en el albarán. */
   fuera?: boolean;
 };
@@ -227,38 +229,14 @@ export class AlbaranesService implements OnModuleInit {
         cif: a.proveedor.cif || casado.p.cif,
       };
     const key = this.claveProveedor(a.proveedor);
-    const catalogo = await this.catalogo();
-    const refs = key
-      ? (
-          await this.db.query<{ ref_key: string; product_id: string }>(
-            'SELECT ref_key, product_id FROM supplier_refs WHERE supplier_key = $1',
-            [key],
-          )
-        ).rows
-      : [];
-    const lineas = a.lineas.map((l) => {
-      const parecidas = refs.filter(
-        (r) => !!l.referencia && dudosa(r.ref_key) === dudosa(l.referencia),
-      );
-      const sabida =
-        refs.find((r) => !!l.referencia && r.ref_key === clave(l.referencia)) ??
-        (parecidas.length === 1 ? parecidas[0] : undefined);
-      const p = sabida
-        ? catalogo.find((c) => c.id === sabida.product_id)
-        : buscarEnCatalogo(
-            catalogo,
-            { codigo: l.referencia, descripcion: l.descripcion },
-            'pieza',
-          );
-      return {
-        ...l,
-        descripcion: nombreCatalogo(l.descripcion),
-        productId: p?.id ?? null,
-        productName: p?.name ?? null,
-        // Portes y envases no son piezas
-        fuera: noEsPieza(l.descripcion),
-      };
-    });
+    const unidas = await this.unir(key, a.lineas);
+    const lineas = a.lineas.map((l, i) => ({
+      ...l,
+      descripcion: nombreCatalogo(l.descripcion),
+      ...unidas[i],
+      // Portes y envases no son piezas
+      fuera: noEsPieza(l.descripcion),
+    }));
     return {
       ...a,
       lineas,
@@ -274,6 +252,67 @@ export class AlbaranesService implements OnModuleInit {
       },
       ...(await this.avisos({ ...a, lineas })),
     };
+  }
+
+  /** Qué pieza del inventario es cada línea: por la referencia de ese proveedor o reconociéndola por su nombre. */
+  private async unir(
+    key: string,
+    lineas: Array<{ referencia?: string; descripcion?: string }>,
+  ) {
+    const catalogo = await this.catalogo();
+    const refs = key
+      ? (
+          await this.db.query<{ ref_key: string; product_id: string }>(
+            'SELECT ref_key, product_id FROM supplier_refs WHERE supplier_key = $1',
+            [key],
+          )
+        ).rows
+      : [];
+    const suyas = new Set<string>(refs.map((r) => r.product_id));
+    return lineas.map((l) => {
+      const parecidas = refs.filter(
+        (r) => !!l.referencia && dudosa(r.ref_key) === dudosa(l.referencia),
+      );
+      const sabida =
+        refs.find((r) => !!l.referencia && r.ref_key === clave(l.referencia)) ??
+        (parecidas.length === 1 ? parecidas[0] : undefined);
+      const p = sabida && catalogo.find((c) => c.id === sabida.product_id);
+      const rec = p
+        ? { seguro: p, parecidas: [] }
+        : reconocer(
+            catalogo,
+            { codigo: l.referencia, descripcion: l.descripcion },
+            // Con otra referencia del mismo proveedor, es otra pieza aunque se llame igual
+            clave(l.referencia) ? suyas : undefined,
+          );
+      return {
+        productId: rec.seguro?.id ?? null,
+        productName: rec.seguro?.name ?? null,
+        parecidas: rec.parecidas.map(({ id, name }) => ({ id, name })),
+        /** Cómo se llamará si es nueva. */
+        nombreNuevo: nombreLimpio(
+          l.descripcion || l.referencia || '',
+          l.referencia,
+        ),
+      };
+    });
+  }
+
+  /** Lo mismo mientras se escribe o se corrige una línea. */
+  async casar(body: NuevoAlbaran) {
+    const lineas = (Array.isArray(body.lineas) ? body.lineas : []).slice(
+      0,
+      200,
+    );
+    const texto = (v: unknown) =>
+      typeof v === 'string' ? v.slice(0, 300) : '';
+    return this.unir(
+      this.claveProveedor(body.proveedor),
+      lineas.map((l) => ({
+        referencia: texto(l?.referencia),
+        descripcion: texto(l?.descripcion),
+      })),
+    );
   }
 
   async catalogo() {
@@ -486,6 +525,9 @@ export class AlbaranesService implements OnModuleInit {
       .filter((m) => typeof m === 'string' && /^[\w.-]{5,80}$/.test(m))
       .slice(0, 30);
 
+    // Lo que no se ha elegido a mano se vuelve a mirar, para no crear una pieza que ya está
+    const unidas = await this.unir(key, lineas);
+
     const id = await this.db
       .transaction(async (tx) => {
         const note = await tx.query<{ id: string }>(
@@ -530,16 +572,23 @@ export class AlbaranesService implements OnModuleInit {
           let creada = false;
           if (!l.fuera) {
             productId =
-              l.productId || creadas.get(clave(ref) || clave(desc)) || null;
+              l.productId ||
+              (l.nueva ? null : unidas[i].productId) ||
+              creadas.get(clave(ref) || clave(desc)) ||
+              null;
             if (!productId) {
-              const nombreP = nombreCatalogo(desc) || ref;
+              const nombreP = nombreLimpio(desc || ref, ref);
               productId = nuevoId(ids, 'pieza', ref, nombreP);
               creada = true;
               // El precio del inventario es el de venta: el del albarán es coste y queda en el albarán.
               await tx.query(
                 `INSERT INTO products (id, name, description, stock, min_stock, unit, location, price, kind, updated_at)
                VALUES ($1, $2, $3, 0, 0, 'ud', '', NULL, 'pieza', NOW())`,
-                [productId, nombreP, ref ? `Ref. ${ref}` : ''],
+                [
+                  productId,
+                  nombreP,
+                  ref && ref.toUpperCase() !== productId ? `Ref. ${ref}` : '',
+                ],
               );
               creadas.set(clave(ref) || clave(desc), productId);
             }
@@ -559,6 +608,7 @@ export class AlbaranesService implements OnModuleInit {
               `Albarán ${numero} · ${nombre}`,
               actor,
             );
+            await aprender(tx, productId, desc, creada ? null : noteId);
             if (clave(ref))
               await tx.query(
                 `INSERT INTO supplier_refs (supplier_key, ref_key, product_id) VALUES ($1, $2, $3)
@@ -686,6 +736,7 @@ export class AlbaranesService implements OnModuleInit {
          WHERE l.note_id = $1 AND l.product_created AND r.product_id = l.product_id`,
         [nid],
       );
+      await tx.query('DELETE FROM product_aliases WHERE note_id = $1', [nid]);
       if (!n.rows[0])
         throw new BadRequestException(
           'Ese albarán no existe o ya está anulado',

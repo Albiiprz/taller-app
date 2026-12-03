@@ -281,6 +281,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         alias TEXT NOT NULL,
         PRIMARY KEY (product_id, alias)
       );
+      -- De qué albarán se aprendió: si se anula, se olvida.
+      ALTER TABLE product_aliases ADD COLUMN IF NOT EXISTS note_id BIGINT;
       CREATE OR REPLACE FUNCTION guardar_nombre_viejo() RETURNS trigger AS $fn$
       BEGIN
         INSERT INTO product_aliases (product_id, alias) VALUES (OLD.id, OLD.name) ON CONFLICT DO NOTHING;

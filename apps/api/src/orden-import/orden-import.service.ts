@@ -8,7 +8,6 @@ import {
 import { DatabaseService } from '../database/database.service';
 import { findOrCreateVehicle, normalizePlate } from '../datos/datos.helpers';
 import {
-  buscarEnCatalogo,
   CATALOGO_SQL,
   hayGenerico,
   nombreCatalogo,
@@ -17,6 +16,7 @@ import {
   tipoDeLinea,
   type ProductoCatalogo,
 } from './catalogo';
+import { aprender, nombreLimpio, unirLinea } from './reconocer';
 import { clienteDeLaOrden } from './cliente';
 import { horasDeLinea, minutosDeLinea } from './tiempos';
 import { parseOrden, type OrdenImportada, type TextoPdf } from './parse-orden';
@@ -190,21 +190,18 @@ export class OrdenImportService implements OnModuleInit {
     // Propuesta: con qué servicio o recambio del inventario se une cada línea (se puede cambiar al revisar)
     const catalogo = await this.catalogo();
     for (const l of datos.lineas) {
-      const m = buscarEnCatalogo(catalogo, l, tipoDeLinea(l.seccion));
+      const m = unirLinea(catalogo, l, tipoDeLinea(l.seccion));
       l.catalogo = m
         ? { id: m.id, nombre: m.name, nuevo: false }
         : { id: null, nuevo: true };
     }
     for (const l of datos.lineas)
-      if (tipoDeLinea(l.seccion) === 'servicio')
-        l.horas = horasDeLinea(l);
+      if (tipoDeLinea(l.seccion) === 'servicio') l.horas = horasDeLinea(l);
     return datos;
   }
 
   private async catalogo() {
-    const res = await this.db.query<ProductoCatalogo>(
-      CATALOGO_SQL,
-    );
+    const res = await this.db.query<ProductoCatalogo>(CATALOGO_SQL);
     return res.rows;
   }
 
@@ -233,13 +230,16 @@ export class OrdenImportService implements OnModuleInit {
         ? { id: elegido.id }
         : l.catalogo?.nuevo
           ? null
-          : buscarEnCatalogo(catalogo, l, kind);
+          : unirLinea(catalogo, l, kind);
       if (match) {
         if (unit > 0)
           await this.db.query(
             'UPDATE products SET price = $2, updated_at = NOW() WHERE id = $1 AND (price IS NULL OR price = 0)',
             [match.id, unit],
           );
+        // La próxima vez que venga con este nombre, ya se sabe cuál es
+        if (elegido && !servicioGenerico(l.descripcion))
+          await aprender(this.db, match.id, l.descripcion ?? '');
         out.push(match.id);
         continue;
       }
@@ -247,10 +247,11 @@ export class OrdenImportService implements OnModuleInit {
       const generico =
         kind === 'servicio' ? servicioGenerico(l.descripcion) : null;
       const nombre =
-        generico &&
-        !hayGenerico(catalogo, kind, generico)
+        generico && !hayGenerico(catalogo, kind, generico)
           ? generico
-          : nombreCatalogo(l.descripcion || l.codigo || '');
+          : kind === 'pieza'
+            ? nombreLimpio(l.descripcion || l.codigo || '', l.codigo)
+            : nombreCatalogo(l.descripcion || l.codigo || '');
       if (!nombre) {
         out.push(null);
         continue;
@@ -262,12 +263,15 @@ export class OrdenImportService implements OnModuleInit {
         [
           id,
           nombre,
-          kind === 'pieza' && l.codigo ? `Ref. ${l.codigo.trim()}` : '',
+          kind === 'pieza' && l.codigo && l.codigo.trim().toUpperCase() !== id
+            ? `Ref. ${l.codigo.trim()}`
+            : '',
           'ud',
           unit > 0 ? unit : null,
           kind,
         ],
       );
+      if (kind === 'pieza') await aprender(this.db, id, l.descripcion ?? '');
       catalogo.push({ id, name: nombre, kind, barcode: null, price: unit });
       out.push(id);
     }
