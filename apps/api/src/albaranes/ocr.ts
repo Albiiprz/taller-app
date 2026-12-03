@@ -232,6 +232,39 @@ function huecosDe(r: Imagen): Hueco[] {
   return tramos.map((t) => ({ x: t.c, largo: t.l }));
 }
 
+/** Los renglones muy largos (letra pequeña de borde a borde) se leen a trozos, cortando en los espacios. */
+async function enTrozos(img: Imagen, c: Caja): Promise<Caja[]> {
+  const ancho = c.x1 - c.x0;
+  const alto = c.y1 - c.y0;
+  if (ancho < alto * 24) return [c];
+  const left = Math.max(0, Math.floor(c.x0));
+  const top = Math.max(0, Math.floor(c.y0));
+  const width = Math.min(img.w - left, Math.ceil(ancho));
+  const height = Math.min(img.h - top, Math.ceil(alto));
+  const w = Math.round((width * 48) / height);
+  const r = await aImagen(
+    deImagen(img)
+      .extract({ left, top, width, height })
+      .resize(w, 48, { fit: 'fill' }),
+  );
+  const huecos = huecosDe(r);
+  const partes = Math.ceil(ancho / (alto * 16));
+  const cortes: number[] = [];
+  for (let i = 1; i < partes; i++) {
+    const ideal = i / partes;
+    const mejor = huecos
+      .filter((h) => Math.abs(h.x - ideal) < 0.35 / partes)
+      .sort((a, b) => b.largo - a.largo)[0];
+    if (mejor) cortes.push(mejor.x);
+  }
+  const bordes = [0, ...cortes, 1];
+  return bordes.slice(1).map((b, i) => ({
+    ...c,
+    x0: c.x0 + bordes[i] * ancho,
+    x1: c.x0 + b * ancho,
+  }));
+}
+
 /** Lee un renglón; cada letra lleva su posición (0–1 a lo ancho del recorte). */
 async function leerCaja(
   m: Modelos,
@@ -407,10 +440,11 @@ export async function leerFoto(foto: Buffer): Promise<Hoja> {
 
   const palabras: Palabra[] = [];
   const leidos: Array<{ l: Leido; c: Caja }> = [];
-  for (const c of cajas) {
-    const l = await leerCaja(m, img, c);
-    if (l.seguro >= 0.5) leidos.push({ l, c });
-  }
+  for (const larga of cajas)
+    for (const c of await enTrozos(img, larga)) {
+      const l = await leerCaja(m, img, c);
+      if (l.seguro >= 0.5) leidos.push({ l, c });
+    }
   // Hueco normal entre dos letras en esta hoja (en letra de impresora de agujas es mucho mayor)
   const normal = mediana(
     leidos.flatMap(({ l }) => l.huecos.map((h) => h.largo)),

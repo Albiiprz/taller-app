@@ -38,6 +38,11 @@ export class AlbaranesController {
     return this.svc.lista();
   }
 
+  @Get('proveedores')
+  proveedores() {
+    return this.svc.proveedores();
+  }
+
   @Get(':id')
   uno(@Param('id') id: string) {
     return this.svc.uno(id);
@@ -52,6 +57,12 @@ export class AlbaranesController {
   @Post('leer')
   leer(@Body() body: { foto?: string }) {
     return this.svc.leer(body?.foto);
+  }
+
+  /** ¿Puede estar ya guardado? Se comprueba mientras se rellena. */
+  @Post('repetidos')
+  repetidos(@Body() body: NuevoAlbaran) {
+    return this.svc.avisos(body ?? {});
   }
 
   @Post()

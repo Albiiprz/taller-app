@@ -523,7 +523,77 @@ function proveedorDe(filas: Fila[]): { nombre: string; cif: string } {
         break;
       }
     }
-  return { nombre: nombreProveedor(filas), cif };
+  const nombre = conCorreo(filas, nombreProveedor(filas));
+  return { nombre, cif: cif || cifSinLetra(filas, nombre) };
+}
+
+/** Palabras que llevan muchos proveedores: no sirven para distinguirlos. */
+export const GENERICAS =
+  /^(comercial|recambios?|suministros|talleres|taller|distribuciones|distribucion|distribuidora|grupo|electro|auto|autos|automocion|hermanos|hnos|industrial|industriales|industria|accesorios|repuestos|almacenes|servicios|sociedad|limitada|anonima|espana|iberica|talavera|toledo|madrid)$/;
+
+/** Logo «BOYBOR, S.L.» y correo «info@comercialboybor.com» → COMERCIAL BOYBOR, S.L. */
+function conCorreo(filas: Fila[], nombre: string): string {
+  const w = igualar(nombre.split(/[,\s]/)[0]);
+  if (w.length < 4) return nombre;
+  for (const p of filas.flat()) {
+    const dominio = /(?:@|www\.)([a-z0-9-]+)\./i.exec(p.t)?.[1];
+    const d = dominio ? igualar(dominio) : '';
+    if (!dominio || !d.endsWith(w) || d === w) continue;
+    const antes = dominio.slice(0, d.length - w.length).toLowerCase();
+    if (GENERICAS.test(antes)) return `${antes.toUpperCase()} ${nombre}`;
+  }
+  return nombre;
+}
+
+/** El dígito de control de un CIF de empresa (los 7 primeros números dan el 8.º). */
+export function cifValido(n: string) {
+  let s = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = Number(n[i]);
+    const x = i % 2 === 0 ? d * 2 : d;
+    s += x > 9 ? x - 9 : x;
+  }
+  return (10 - (s % 10)) % 10 === Number(n[7]);
+}
+
+/** «C.I.F. nº 45017845»: si la letra no se lee, sale del tipo de empresa (S.L. → B, S.A. → A). */
+function cifSinLetra(filas: Fila[], nombre: string): string {
+  const letra = /, S\.A\./.test(nombre)
+    ? 'A'
+    : /, S\.L\./.test(nombre)
+      ? 'B'
+      : '';
+  for (const f of filas) {
+    const t = texto(f).toUpperCase();
+    const m = /C\.?\s?[I1L]\.?\s?F\D{0,12}?(?:[A-Z8]?\s?)?(\d{8})(?!\d)/.exec(
+      t,
+    );
+    if (m && cifValido(m[1]) && `B${m[1]}` !== CIF_MALU) return letra + m[1];
+  }
+  return '';
+}
+
+/** Teléfonos y correos de la hoja (menos los del taller): sirven para reconocer al proveedor la próxima vez. */
+export function marcas(hoja: Hoja): string[] {
+  const out = new Set<string>();
+  for (const f of enFilas(hoja.palabras)) {
+    const t = texto(f);
+    for (const m of t.matchAll(/[\w.-]+@([\w-]+\.[a-z.]{2,})/gi))
+      out.add(m[1].toLowerCase());
+    for (const m of t
+      .replace(/(\d)[ .](?=\d)/g, '$1')
+      .matchAll(/(?<!\d)([6789]\d{8})(?!\d)/g))
+      out.add(m[1]);
+  }
+  for (const m of [
+    '925826518',
+    '925851017',
+    '671509340',
+    'hotmail.com',
+    'gmail.com',
+  ])
+    out.delete(m);
+  return [...out].slice(0, 30);
 }
 
 /** Para comparar palabras leídas de una foto (l, i y 1 se confunden). */
@@ -537,7 +607,7 @@ export const igualar = (s: string) =>
     .replace(/[^a-z0-9]/g, '');
 
 const FORMA =
-  /(?:^|[,.\s])(S\.?\s?L\.?(?:\s?U\.?)?|S\.?\s?A\.?(?:\s?U\.?)?|S\.?\s?C\.?(?:\s?A\.?)?|C\.?\s?B\.?)(?![A-Za-z])/;
+  /(?:^|[,.\s])(S\.?\s?L\.?(?:\s?U\.?)?|S\.?\s?A\.?(?:\s?U\.?)?|S\.?\s?C\.?(?:\s?A\.?)?|C\.?\s?B\.?|s\.\s?l\.(?:\s?u\.)?|s\.\s?a\.(?:\s?u\.)?|s\.l|s\.a|(?<=,\s?)(?:sl|sa|slu|sau))(?![A-Za-z])/;
 const TITULAR =
   /^(albaran|factura|copia|original|nota|entrega|pedido|cliente|proforma|presupuesto|duplicado)/;
 
@@ -622,6 +692,26 @@ function nombreProveedor(filas: Fila[]): string {
           .join('.') + '.';
       candidatos.push({ nombre: `${n}, ${forma}`, puntos });
     }
+  }
+  // Si no hay otra cosa, el nombre del correo o la web
+  for (const p of palabras) {
+    const d = /(?:@|www\.)([a-z0-9-]{4,})\./i.exec(p.t)?.[1]?.toLowerCase();
+    if (
+      !d ||
+      /^(gmail|hotmail|yahoo|outlook|telefonica|aepd)$/.test(d) ||
+      /malu/.test(d)
+    )
+      continue;
+    const g = [
+      'comercial',
+      'recambios',
+      'suministros',
+      'distribuciones',
+      'grupo',
+      'electro',
+    ].find((x) => d.startsWith(x) && d.length > x.length + 2);
+    const n = g ? `${g} ${d.slice(g.length)}` : d;
+    candidatos.push({ nombre: n.toUpperCase().replace(/-/g, ' '), puntos: 1 });
   }
   for (const l of logos)
     candidatos.push({

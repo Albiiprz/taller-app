@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Empty, Field, I, inputCls, PageHeader, Sheet, Shell, TextLink } from "../../../components/ds";
-import { encogerFoto, euros, guardarAlbaran, leerAlbaran, type Repetido } from "../../../core/albaranesApi";
+import { encogerFoto, euros, fechaCorta, guardarAlbaran, leerAlbaran, proveedoresAlbaran, repetidosAlbaran, type AvisosRepetido, type Parecido, type ProveedorAlbaran } from "../../../core/albaranesApi";
 import { listInventoryProducts, type InventoryProduct } from "../../../core/ordersApi";
 
 type Linea = {
@@ -28,13 +28,32 @@ function cuadra(l: Linea): boolean | null {
   return Math.abs(q * p * (1 - d / 100) - i) <= Math.max(0.011, Math.abs(q) * 0.0051);
 }
 
+function AvisoRepetido({ titulo, lista, rojo = false }: { titulo: string; lista: Parecido[]; rojo?: boolean }) {
+  return (
+    <div role="alert" className={`rounded-2xl border px-4 py-3 ${rojo ? "border-red-300 bg-red-50 text-red-700" : "border-amber-400 bg-amber-50 text-amber-900"}`}>
+      <p className="flex items-center gap-2 text-[17px] font-extrabold"><I name="alert" className="h-6 w-6 shrink-0" />{titulo}</p>
+      {lista.map((p) => (
+        <div key={p.id} className="mt-2 flex items-center justify-between gap-3 text-[16px]">
+          <span>
+            <b>{p.proveedor}</b> · nº {p.numero} · {fechaCorta(p.fecha)}{p.total !== null ? ` · ${euros(p.total)}` : ""}
+            <span className="block text-[15px]">{p.motivo}{p.guardadoPor ? `. Lo guardó ${p.guardadoPor}` : ""}.</span>
+          </span>
+          <a href={`/inventario/albaranes/${p.id}`} target="_blank" rel="noopener" className="shrink-0 font-bold underline underline-offset-4">Verlo</a>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function NuevoAlbaranPage() {
   const router = useRouter();
   const [piezas, setPiezas] = useState<InventoryProduct[]>([]);
   const [fotos, setFotos] = useState<string[]>([]);
   const [datos, setDatos] = useState<Datos | null>(null);
   const [lineas, setLineas] = useState<Linea[]>([]);
-  const [repetido, setRepetido] = useState<Repetido>(null);
+  const [avisos, setAvisos] = useState<AvisosRepetido>({ repetido: null, parecidos: [] });
+  const [marcas, setMarcas] = useState<string[]>([]);
+  const [proveedores, setProveedores] = useState<ProveedorAlbaran[]>([]);
   const [leyendo, setLeyendo] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
@@ -46,7 +65,22 @@ export default function NuevoAlbaranPage() {
 
   useEffect(() => {
     listInventoryProducts().then((p) => setPiezas(p.filter((x) => x.kind === "pieza"))).catch(() => undefined);
+    proveedoresAlbaran().then(setProveedores).catch(() => undefined);
   }, []);
+
+  // Mientras se rellena, se mira si puede estar ya guardado
+  useEffect(() => {
+    if (!datos || leyendo || guardando) return;
+    let vivo = true;
+    const t = setTimeout(() => {
+      repetidosAlbaran({
+        proveedor: { nombre: datos.proveedor, cif: datos.cif }, numero: datos.numero, fecha: datos.fecha,
+        base: num(datos.base) || null, total: num(datos.total) || null,
+        lineas: lineas.map((l) => ({ referencia: l.referencia, descripcion: l.descripcion, cantidad: num(l.cantidad) || null })),
+      }).then((r) => vivo && setAvisos(r)).catch(() => undefined);
+    }, 500);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [datos, lineas, leyendo, guardando]);
 
   async function leer(files: FileList | null) {
     const lista = [...(files ?? [])];
@@ -76,7 +110,7 @@ export default function NuevoAlbaranPage() {
             iva: eur2(a.iva) || d?.iva || "",
             total: eur2(a.total) || d?.total || "",
           }));
-          setRepetido((r) => r ?? a.repetido);
+          setMarcas((m) => [...new Set([...m, ...a.marcas])]);
           const nuevas = a.lineas.map((l): Linea => ({
             key: siguiente++, referencia: l.referencia, descripcion: l.descripcion, cantidad: txt(l.cantidad), precio: txt(l.precio),
             dto: l.dto ? txt(l.dto) : "", importe: eur2(l.importe), productId: l.productId, fuera: l.fuera,
@@ -123,7 +157,7 @@ export default function NuevoAlbaranPage() {
     try {
       const a = await guardarAlbaran({
         proveedor: { nombre: datos.proveedor.trim(), cif: datos.cif.trim() }, numero: datos.numero.trim(), fecha: datos.fecha,
-        base: num(datos.base), iva: num(datos.iva), total: num(datos.total), fotos,
+        base: num(datos.base), iva: num(datos.iva), total: num(datos.total), fotos, marcas, aunqueParezcaRepetido: avisos.parecidos.length > 0,
         lineas: lineas.map((l) => ({
           referencia: l.referencia.trim(), descripcion: l.descripcion.trim(), cantidad: num(l.cantidad)!, precio: num(l.precio),
           dto: num(l.dto), importe: num(l.importe), productId: l.productId, fuera: l.fuera,
@@ -169,7 +203,11 @@ export default function NuevoAlbaranPage() {
   }
 
   const campo = (k: keyof Datos, c: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <input className={inputCls} value={datos[k]} onChange={(e) => { setDatos({ ...datos, [k]: e.target.value }); if (k === "numero" || k === "cif") setRepetido(null); }} {...c} />
+    <input className={inputCls} value={datos[k]} onChange={(e) => {
+      // Al elegir un proveedor que ya tenemos, su CIF se pone solo
+      const p = k === "proveedor" ? proveedores.find((x) => x.nombre.toLowerCase() === e.target.value.trim().toLowerCase()) : undefined;
+      setDatos({ ...datos, [k]: e.target.value, ...(p?.cif ? { cif: p.cif } : {}) });
+    }} {...c} />
   );
 
   return (
@@ -178,13 +216,11 @@ export default function NuevoAlbaranPage() {
       {fotosInputs}
       <div className="lg:grid lg:grid-cols-[1fr_300px] lg:items-start lg:gap-8">
         <div className="space-y-5">
-          {repetido && (
-            <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">
-              Este albarán ya está guardado{repetido.guardadoPor ? ` (lo guardó ${repetido.guardadoPor})` : ""}. <a className="underline" href={`/inventario/albaranes/${repetido.id}`}>Verlo</a>
-            </p>
-          )}
+          <datalist id="proveedores-albaran">{proveedores.map((p) => <option key={p.carpeta} value={p.nombre} />)}</datalist>
+          {avisos.repetido ? <AvisoRepetido titulo="Este albarán ya está guardado" lista={[avisos.repetido]} rojo />
+            : avisos.parecidos.length > 0 && <AvisoRepetido titulo="Posible duplicado: puede que ya esté guardado" lista={avisos.parecidos} />}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Proveedor">{campo("proveedor", { placeholder: "Nombre del proveedor" })}</Field>
+            <Field label="Proveedor">{campo("proveedor", { placeholder: "Nombre del proveedor", list: "proveedores-albaran" })}</Field>
             <Field label="CIF">{campo("cif")}</Field>
             <Field label="Nº de albarán">{campo("numero")}</Field>
             <Field label="Fecha">{campo("fecha", { type: "date" })}</Field>
@@ -235,8 +271,15 @@ export default function NuevoAlbaranPage() {
             </p>
           </div>
 
+          {(avisos.repetido || avisos.parecidos.length > 0) && (
+            <p className={`text-[16px] font-semibold ${avisos.repetido ? "text-red-600" : "text-amber-800"}`}>
+              {avisos.repetido ? "No se puede guardar: ya está guardado." : "Posible duplicado: mira el aviso de arriba antes de guardar."}
+            </p>
+          )}
           {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
-          <Button full size="lg" disabled={guardando || leyendo || !!repetido} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar y sumar al inventario"}</Button>
+          <Button full size="lg" disabled={guardando || leyendo || !!avisos.repetido} onClick={() => void guardar()}>
+            {guardando ? "Guardando…" : avisos.repetido ? "Ya está guardado" : avisos.parecidos.length ? "Es otro: guardar de todas formas" : "Guardar y sumar al inventario"}
+          </Button>
         </div>
 
         <aside className="mt-6 lg:sticky lg:top-24 lg:mt-0">

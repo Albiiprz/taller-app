@@ -51,10 +51,11 @@ export default function AlbaranPage() {
   }
 
   return (
-    <Shell back="/inventario/albaranes" wide>
+    <Shell back={a ? `/inventario/albaranes/carpeta/${encodeURIComponent(a.carpeta)}` : "/inventario/albaranes"} wide>
       {error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
       {!a ? !error && <Empty>Cargando…</Empty> : (
         <>
+          <p className="mb-2 hidden lg:block"><TextLink href={`/inventario/albaranes/carpeta/${encodeURIComponent(a.carpeta)}`}>‹ Albaranes de {a.proveedor.nombre}</TextLink></p>
           <PageHeader title={a.proveedor.nombre} subtitle={`Albarán nº ${a.numero} · ${fechaCorta(a.fecha)}${a.proveedor.cif ? ` · CIF ${a.proveedor.cif}` : ""}`} />
           {a.anuladoEl && <p className="mb-4 rounded-xl bg-slate-100 px-4 py-3 text-[16px] font-semibold text-slate-700">Anulado el {cuando(a.anuladoEl)}{a.anuladoPor ? ` por ${a.anuladoPor}` : ""}.</p>}
           <div className="lg:grid lg:grid-cols-[1fr_300px] lg:items-start lg:gap-8">

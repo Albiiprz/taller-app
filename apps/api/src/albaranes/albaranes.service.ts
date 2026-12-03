@@ -14,13 +14,13 @@ import {
   type ProductoCatalogo,
 } from '../orden-import/catalogo';
 import { leerFoto } from './ocr';
-import { igualar, parseAlbaran } from './parse-albaran';
+import { GENERICAS, igualar, marcas, parseAlbaran } from './parse-albaran';
 
 export type Actor = { role: string | null; name: string | null };
 export type LineaNueva = {
   referencia?: string;
   descripcion?: string;
-  cantidad?: number;
+  cantidad?: number | null;
   precio?: number | null;
   dto?: number | null;
   importe?: number | null;
@@ -38,12 +38,25 @@ export type NuevoAlbaran = {
   total?: number | null;
   lineas?: LineaNueva[];
   fotos?: string[];
+  /** Teléfonos y correos leídos en la hoja. */
+  marcas?: string[];
+  /** Ya se ha avisado de que puede estar repetido y se guarda igual. */
+  aunqueParezcaRepetido?: boolean;
 };
 
 const FOTO = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/;
 const MAX_FOTO = 2_500_000;
 const clave = (s: string | null | undefined) =>
   (s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** Sin tildes y en minúsculas. */
+const igualarTexto = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+/** Cuántas cifras o letras cambian entre dos números de albarán igual de largos. */
+const cambios = (a: string, b: string) =>
+  a.length !== b.length ? 99 : [...a].filter((c, i) => c !== b[i]).length;
 const num = (v: unknown) =>
   v === null || v === undefined || v === '' || !Number.isFinite(Number(v))
     ? null
@@ -104,6 +117,12 @@ export class AlbaranesService implements OnModuleInit {
         product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
         PRIMARY KEY (supplier_key, ref_key)
       );
+      -- Teléfonos y correos de cada proveedor, para reconocerlo aunque no se lea su nombre.
+      CREATE TABLE IF NOT EXISTS supplier_marks (
+        supplier_key TEXT NOT NULL,
+        mark TEXT NOT NULL,
+        PRIMARY KEY (supplier_key, mark)
+      );
     `);
   }
 
@@ -130,23 +149,16 @@ export class AlbaranesService implements OnModuleInit {
     }
     const a = parseAlbaran(hoja);
 
-    // Proveedor ya conocido: por su CIF o, si no se lee, por su nombre en la hoja. Se usa lo que ya está guardado.
-    const conocidos = (
-      await this.db.query<{ supplier_name: string; supplier_cif: string }>(
-        'SELECT DISTINCT ON (supplier_key) supplier_name, supplier_cif FROM delivery_notes WHERE voided_at IS NULL ORDER BY supplier_key, id DESC',
-      )
-    ).rows;
-    const hojaJunta = hoja.palabras.map((w) => igualar(w.t));
-    const conocido = a.proveedor.cif
-      ? conocidos.find((c) => clave(c.supplier_cif) === clave(a.proveedor.cif))
-      : conocidos.find((c) => {
-          const w = igualar(c.supplier_name.split(/[,\s]/)[0]);
-          return w.length >= 5 && hojaJunta.some((h) => h.includes(w));
-        });
+    const huellas = marcas(hoja);
+    const conocido = await this.conocido(
+      a.proveedor,
+      hoja.palabras.map((w) => igualar(w.t)),
+      huellas,
+    );
     if (conocido)
       a.proveedor = {
-        nombre: conocido.supplier_name,
-        cif: conocido.supplier_cif || a.proveedor.cif,
+        nombre: conocido.nombre,
+        cif: conocido.cif || a.proveedor.cif,
       };
     const key = this.claveProveedor(a.proveedor);
     const catalogo = await this.catalogo();
@@ -183,7 +195,8 @@ export class AlbaranesService implements OnModuleInit {
       ...a,
       lineas,
       giro: hoja.giro,
-      repetido: await this.repetido(key, a.numero),
+      marcas: huellas,
+      ...(await this.avisos({ ...a, lineas })),
     };
   }
 
@@ -194,25 +207,140 @@ export class AlbaranesService implements OnModuleInit {
     return res.rows;
   }
 
-  /** El mismo albarán ya guardado (o null). */
-  private async repetido(supplierKey: string, numero: string | undefined) {
-    if (!supplierKey || !clave(numero)) return null;
+  /** Proveedores con albaranes, el más reciente primero. */
+  async proveedores() {
+    const res = await this.db.query<{
+      supplier_key: string;
+      supplier_name: string;
+      supplier_cif: string;
+    }>(
+      `SELECT DISTINCT ON (supplier_key) supplier_key, supplier_name, supplier_cif
+       FROM delivery_notes WHERE voided_at IS NULL ORDER BY supplier_key, id DESC`,
+    );
+    return res.rows.map((r) => ({
+      carpeta: r.supplier_key,
+      nombre: r.supplier_name,
+      cif: r.supplier_cif,
+    }));
+  }
+
+  /** ¿Es un proveedor que ya tenemos? Por su CIF, por su nombre en la hoja o por sus teléfonos y correos. */
+  private async conocido(
+    leido: { nombre: string; cif: string },
+    hoja: string[],
+    huellas: string[],
+  ) {
+    const todos = await this.proveedores();
+    const porCif =
+      leido.cif && todos.find((p) => clave(p.cif) === clave(leido.cif));
+    if (porCif) return porCif;
+    const porNombre = todos.filter((p) => {
+      const ws = p.nombre
+        .split(/[^A-Za-zÀ-ÿ0-9]+/)
+        .filter((w) => w.length >= 4 && !GENERICAS.test(igualarTexto(w)))
+        .map(igualar);
+      return ws.length > 0 && ws.every((w) => hoja.some((h) => h.includes(w)));
+    });
+    // Con otro CIF a la vista no puede ser el mismo
+    if (porNombre.length === 1 && (!leido.cif || !porNombre[0].cif))
+      return porNombre[0];
+    if (leido.cif || !huellas.length) return null;
+    // Una marca que comparten dos proveedores (el transportista) no vale
+    const res = await this.db.query<{ supplier_key: string; n: number }>(
+      `SELECT supplier_key, COUNT(*)::int AS n FROM supplier_marks m
+       WHERE mark = ANY($1) AND NOT EXISTS (SELECT 1 FROM supplier_marks o WHERE o.mark = m.mark AND o.supplier_key <> m.supplier_key)
+       GROUP BY supplier_key ORDER BY n DESC`,
+      [huellas],
+    );
+    const [uno, dos] = res.rows;
+    if (!uno || (dos && dos.n === uno.n)) return null;
+    return todos.find((p) => p.carpeta === uno.supplier_key) ?? null;
+  }
+
+  /**
+   * ¿Ya está guardado? «repetido» = el mismo proveedor y número (no se deja guardar).
+   * «parecidos» = puede ser el mismo (se avisa y se puede guardar).
+   */
+  async avisos(b: NuevoAlbaran) {
+    const key = this.claveProveedor(b.proveedor);
+    const numero = clave(b.numero);
+    const total = num(b.total) ?? num(b.base);
+    const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha ?? '') ? b.fecha! : null;
+    const lineas = (Array.isArray(b.lineas) ? b.lineas : [])
+      .map(
+        (l) =>
+          `${clave(l.referencia) || clave(l.descripcion)}x${Number(l.cantidad)}`,
+      )
+      .sort();
     const res = await this.db.query<{
       id: string;
+      supplier_key: string;
+      supplier_name: string;
+      number: string;
+      number_key: string;
+      fecha: string;
+      total: string | null;
+      base: string | null;
       created_at: string;
       created_by: string | null;
+      lineas: string[] | null;
     }>(
-      'SELECT id, created_at, created_by FROM delivery_notes WHERE supplier_key = $1 AND number_key = $2 AND voided_at IS NULL',
-      [supplierKey, clave(numero)],
+      `SELECT n.id, n.supplier_key, n.supplier_name, n.number, n.number_key, to_char(n.note_date, 'YYYY-MM-DD') AS fecha, n.total, n.base, n.created_at, n.created_by,
+              (SELECT array_agg(COALESCE(NULLIF(regexp_replace(upper(l.ref), '[^A-Z0-9]', '', 'g'), ''), regexp_replace(upper(l.description), '[^A-Z0-9]', '', 'g')) || 'x' || l.qty)
+               FROM delivery_note_lines l WHERE l.note_id = n.id) AS lineas
+       FROM delivery_notes n
+       WHERE n.voided_at IS NULL AND (n.number_key = $1 OR n.supplier_key = $2 OR (n.note_date = $3::date AND (n.total = $4::numeric OR n.base = $4::numeric)))`,
+      [numero, key, fecha, total],
     );
-    const r = res.rows[0];
-    return r
-      ? {
-          id: String(r.id),
-          guardadoEl: r.created_at,
-          guardadoPor: r.created_by,
-        }
-      : null;
+    const dato = (r: (typeof res.rows)[number], motivo: string) => ({
+      id: String(r.id),
+      proveedor: r.supplier_name,
+      numero: r.number,
+      fecha: r.fecha,
+      total: num(r.total) ?? num(r.base),
+      guardadoEl: r.created_at,
+      guardadoPor: r.created_by,
+      motivo,
+    });
+    const igual =
+      numero && key
+        ? res.rows.find(
+            (r) => r.supplier_key === key && r.number_key === numero,
+          )
+        : undefined;
+    const parecidos = res.rows
+      .filter((r) => r !== igual)
+      .map((r) => {
+        const mismoProv = !!key && r.supplier_key === key;
+        const mismoTotal =
+          total !== null && (num(r.total) === total || num(r.base) === total);
+        const mismaFecha = !!fecha && r.fecha === fecha;
+        const mismas =
+          lineas.length > 0 &&
+          [...(r.lineas ?? [])].sort().join('|') === lineas.join('|');
+        if (numero.length >= 4 && r.number_key === numero && !mismoProv)
+          return dato(r, 'Tiene el mismo número, con otro proveedor');
+        if (
+          mismoProv &&
+          numero &&
+          cambios(r.number_key, numero) <= 1 &&
+          (mismoTotal || (mismaFecha && mismas))
+        )
+          return dato(r, 'El número solo cambia en una cifra');
+        if (mismoProv && mismaFecha && mismoTotal)
+          return dato(r, 'Mismo proveedor, fecha y total');
+        if (mismoProv && mismaFecha && mismas)
+          return dato(r, 'Mismo proveedor, fecha y piezas');
+        if (mismaFecha && mismoTotal && mismas)
+          return dato(r, 'Misma fecha, total y piezas');
+        return null;
+      })
+      .filter((x) => x !== null)
+      .slice(0, 3);
+    return {
+      repetido: igual ? dato(igual, 'Es el mismo albarán') : null,
+      parecidos,
+    };
   }
 
   async guardar(body: NuevoAlbaran, actor: Actor) {
@@ -248,11 +376,18 @@ export class AlbaranesService implements OnModuleInit {
     });
 
     const key = this.claveProveedor({ nombre, cif });
-    const rep = await this.repetido(key, numero);
-    if (rep)
+    const aviso = await this.avisos({ ...body, proveedor: { nombre, cif } });
+    if (aviso.repetido)
       throw new ConflictException(
         `El albarán ${numero} de ${nombre} ya está guardado`,
       );
+    if (aviso.parecidos.length && !body.aunqueParezcaRepetido)
+      throw new ConflictException(
+        'Puede que este albarán ya esté guardado. Míralo y, si es otro, guárdalo de todas formas.',
+      );
+    const huellas = (Array.isArray(body.marcas) ? body.marcas : [])
+      .filter((m) => typeof m === 'string' && /^[\w.-]{5,80}$/.test(m))
+      .slice(0, 30);
 
     const id = await this.db
       .transaction(async (tx) => {
@@ -279,6 +414,11 @@ export class AlbaranesService implements OnModuleInit {
             [noteId, n + 1, f],
           );
 
+        for (const m of huellas)
+          await tx.query(
+            'INSERT INTO supplier_marks (supplier_key, mark) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [key, m],
+          );
         const ids = new Set<string>(
           (await tx.query<{ id: string }>('SELECT id FROM products')).rows.map(
             (r) => r.id.toUpperCase(),
@@ -415,14 +555,15 @@ export class AlbaranesService implements OnModuleInit {
 
   async lista() {
     const res = await this.db.query(
-      `SELECT n.id, n.supplier_name, n.number, to_char(n.note_date, 'YYYY-MM-DD') AS note_date, n.total, n.base, n.created_by, n.created_at, n.voided_at,
+      `SELECT n.id, n.supplier_key, n.supplier_name, n.number, to_char(n.note_date, 'YYYY-MM-DD') AS note_date, n.total, n.base, n.created_by, n.created_at, n.voided_at,
               COALESCE(l.lineas, 0)::int AS lineas, COALESCE(l.texto, '') AS texto
        FROM delivery_notes n
        LEFT JOIN (SELECT note_id, COUNT(*) AS lineas, string_agg(ref || ' ' || description, ' ') AS texto FROM delivery_note_lines GROUP BY note_id) l ON l.note_id = n.id
-       ORDER BY n.note_date DESC, n.id DESC LIMIT 500`,
+       ORDER BY n.note_date DESC, n.id DESC LIMIT 5000`,
     );
     return res.rows.map((r) => ({
       id: String(r.id),
+      carpeta: r.supplier_key,
       proveedor: r.supplier_name,
       numero: r.number,
       fecha: r.note_date,
@@ -453,6 +594,7 @@ export class AlbaranesService implements OnModuleInit {
     );
     return {
       id: String(n.id),
+      carpeta: n.supplier_key,
       proveedor: { nombre: n.supplier_name, cif: n.supplier_cif },
       numero: n.number,
       fecha: n.fecha,
