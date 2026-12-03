@@ -467,7 +467,7 @@ export default function OrdenPage() {
             ))}
           </div>
         )}
-        <LinkRow icon="doc" label="Hoja para el cliente (PDF)" href={`/ordenes/${id}/hoja`} />
+        <LinkRow icon="doc" label={step === "citado" ? "Hoja de recepción (PDF)" : "Hoja para el cliente (PDF)"} href={`/ordenes/${id}/hoja`} />
       </div>
 
       {/* Ventanas */}

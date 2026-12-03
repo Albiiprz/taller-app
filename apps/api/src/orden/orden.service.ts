@@ -32,8 +32,8 @@ const VIAS = ['Firma', 'Teléfono', 'WhatsApp', 'Email'];
 const PHOTO_TAGS = ['Recepción', 'Avería', 'Reparación', 'Entrega', 'Material'];
 const MAX_IMAGE_CHARS = 3_000_000; // ~2,2 MB de imagen
 
-const CITADO = ['PROGRAMADA', 'PRE_ENTRADA'];
-const EN_TALLER = ['RECEPCION', 'DIAGNOSTICO', 'PRESUPUESTO_ENVIADO', 'APROBADO', 'REPARACION', 'QC'];
+export const CITADO = ['PROGRAMADA', 'PRE_ENTRADA'];
+export const EN_TALLER = ['RECEPCION', 'DIAGNOSTICO', 'PRESUPUESTO_ENVIADO', 'APROBADO', 'REPARACION', 'QC'];
 const LISTO = ['LISTO_ENTREGA'];
 
 export const GARANTIA =

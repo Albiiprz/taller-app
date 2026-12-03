@@ -4,7 +4,7 @@ const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export type DatosEmail = {
-  tipo: 'ORDEN' | 'PRESUPUESTO';
+  tipo: 'ORDEN' | 'PRESUPUESTO' | 'RECEPCION';
   orden: string;
   matricula: string; // '' si no hay
   conLogo: boolean;
@@ -14,6 +14,8 @@ export type DatosEmail = {
 const que = (d: DatosEmail) =>
   d.tipo === 'PRESUPUESTO'
     ? { el: 'el presupuesto', tu: 'Tu presupuesto', datos: 'DATOS DEL PRESUPUESTO', fila: 'Presupuesto', adjunta: 'adjunto', lo: 'Lo', duda: '¿Te parece bien? Responde a este correo o llámanos para darte cita. Si tienes alguna duda, también.' }
+    : d.tipo === 'RECEPCION'
+      ? { el: 'la hoja de recepción', tu: 'Tu hoja de recepción', datos: 'DATOS DE LA RECEPCIÓN', fila: 'Orden', adjunta: 'adjunta', lo: 'La', duda: '¿Alguna duda? Responde a este correo o llámanos.' }
     : { el: 'la orden de reparación', tu: 'Tu orden de reparación', datos: 'DATOS DE LA ORDEN', fila: 'Orden', adjunta: 'adjunta', lo: 'La', duda: '¿Alguna duda? Responde a este correo o llámanos.' };
 
 const AZUL = '#003172';

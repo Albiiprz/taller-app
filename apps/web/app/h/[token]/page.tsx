@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
-const titulo = (tipo?: string) => (tipo === "PRESUPUESTO" ? "Tu presupuesto" : "Tu orden de reparación");
+const titulo = (tipo?: string) => (tipo === "PRESUPUESTO" ? "Tu presupuesto" : tipo === "RECEPCION" ? "Tu hoja de recepción" : "Tu orden de reparación");
 
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
   const t = titulo((await leer((await params).token))?.tipo);

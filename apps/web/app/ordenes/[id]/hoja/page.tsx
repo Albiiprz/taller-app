@@ -11,6 +11,7 @@ import { useSession } from "../../../components/useSession";
 import { getOrdenImportada, type DocumentoOrden } from "../../../core/ordenImportApi";
 import { GARANTIA, HojaOrdenImportada, ImportarOrden } from "./OrdenImportada";
 import EnviarHoja from "./EnviarHoja";
+import HojaRecepcion from "./HojaRecepcion";
 import EstiloPantalla from "./EstiloPantalla";
 import Sello from "./Sello";
 
@@ -57,6 +58,8 @@ export default function HojaOrdenPage() {
   const extrasTotal = aceptados.reduce((sum, e) => sum + (e.amount ?? 0), 0);
   const firma = (m: "ENTRADA" | "ENTREGA") => signatures.filter((x) => x.moment === m).at(-1);
   const vat = conIva(budget.totalWithExtras);
+  // Hasta que se termina el trabajo es la hoja de recepción.
+  const recepcion = !doc && (summary.step === "citado" || summary.step === "en_taller");
   const hoy = new Date().toLocaleDateString("es-ES");
 
   return (
@@ -65,7 +68,7 @@ export default function HojaOrdenPage() {
         <div className="hoja-barra">
           <Link href={`/ordenes/${id}`} className="hoja-volver" aria-label="Volver a la orden"><I name="back" className="h-6 w-6" /></Link>
           <div className="hoja-titulo">
-            <p>Hoja para el cliente</p>
+            <p>{recepcion ? "Hoja de recepción" : "Hoja para el cliente"}</p>
             <span>{[`Orden ${doc?.datos.numero || ot.id}`, hasNoPlate(ot.plate) ? "" : ot.plate, cleanClientName(ot.clientName) ?? ""].filter(Boolean).join(" · ")}</span>
           </div>
           <div className={`hoja-acciones${esOficina ? "" : " hoja-acciones1"}`}>
@@ -78,7 +81,7 @@ export default function HojaOrdenPage() {
         </div>
       </div>
 
-      {doc ? <HojaOrdenImportada d={doc.datos} firmaEntrada={firma("ENTRADA")} firmaEntrega={firma("ENTREGA")} /> : (
+      {doc ? <HojaOrdenImportada d={doc.datos} firmaEntrada={firma("ENTRADA")} firmaEntrega={firma("ENTREGA")} /> : recepcion ? <HojaRecepcion ot={ot} budget={budget} firma={firma("ENTRADA")} /> : (
       <article className="hoja">
         <header className="hoja-head">
           <div>

@@ -8,6 +8,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { CITADO, EN_TALLER } from '../orden/orden.service';
 import { isPlaceholderClient, isPlaceholderPlate } from '../datos/datos.helpers';
 import {
   emailLimpio,
@@ -21,10 +22,13 @@ import { emailHtml, emailTexto } from './plantilla';
 import { PresupuestoService } from '../presupuesto/presupuesto.service';
 
 export type Tipo = 'ORDEN' | 'PRESUPUESTO';
+/** Hasta que se termina el trabajo, la hoja es la de recepción. */
+type Documento = Tipo | 'RECEPCION';
 export type Actor = { roles: string[]; name: string | null; token: string };
 const OFICINA = ['Administración', 'Oficina', 'Jefe de Taller', 'Contabilidad'];
-const NOMBRE: Record<Tipo, string> = {
+const NOMBRE: Record<Documento, string> = {
   ORDEN: 'Orden de reparación',
+  RECEPCION: 'Hoja de recepción',
   PRESUPUESTO: 'Presupuesto',
 };
 const DIAS = 30; // lo que dura el enlace que recibe el cliente
@@ -38,6 +42,8 @@ type Fila = {
   mobile: string | null;
   email: string | null;
   numero: string | null;
+  status: string;
+  importada: boolean;
 };
 
 /** Mandar la hoja al cliente por WhatsApp o por correo, y tener al día su móvil y su correo. */
@@ -79,7 +85,8 @@ export class HojaEnvioService implements OnModuleInit {
     if (!Number.isInteger(n) || n <= 0)
       throw new BadRequestException('Orden no válida');
     const res = await this.db.query<Fila>(
-      `SELECT w.id, w.plate, w.client_id, c.name, c.phone, c.mobile, c.email, d.data->>'numero' AS numero
+      `SELECT w.id, w.plate, w.client_id, c.name, c.phone, c.mobile, c.email, d.data->>'numero' AS numero,
+              w.status, d.work_order_id IS NOT NULL AS importada
        FROM work_orders w
        LEFT JOIN clients c ON c.id = w.client_id
        LEFT JOIN work_order_documents d ON d.work_order_id = w.id
@@ -88,6 +95,14 @@ export class HojaEnvioService implements OnModuleInit {
     );
     if (!res.rows[0]) throw new NotFoundException('Orden no encontrada');
     return res.rows[0];
+  }
+
+  private que(o: Fila, tipo: Tipo): Documento {
+    return tipo === 'ORDEN' &&
+      !o.importada &&
+      [...CITADO, ...EN_TALLER].includes(o.status)
+      ? 'RECEPCION'
+      : tipo;
   }
 
   private movil = (o: Fila) => movilLimpio(o.mobile) || movilLimpio(o.phone);
@@ -162,7 +177,7 @@ export class HojaEnvioService implements OnModuleInit {
       created_at: string;
     }>(
       'SELECT channel, recipient, sent_by, created_at FROM sheet_deliveries WHERE work_order_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 10',
-      [o.id, tipo],
+      [o.id, this.que(o, tipo)],
     );
     return res.rows.map((r) => ({
       canal: r.channel,
@@ -201,7 +216,9 @@ export class HojaEnvioService implements OnModuleInit {
   private nombreArchivo(o: Fila, tipo: Tipo) {
     const trozos = [
       'Talleres-MALU',
-      tipo === 'PRESUPUESTO' ? 'presupuesto' : 'orden',
+      { PRESUPUESTO: 'presupuesto', RECEPCION: 'recepcion', ORDEN: 'orden' }[
+        this.que(o, tipo)
+      ],
       o.numero || String(o.id),
       isPlaceholderPlate(o.plate) ? '' : (o.plate ?? ''),
     ];
@@ -232,15 +249,16 @@ export class HojaEnvioService implements OnModuleInit {
     if (!email) throw new BadRequestException('Escribe un correo válido');
     const o = await this.documento(id, tipo);
     const { pdf, nombre } = await this.pdf(o, a, tipo);
+    const doc = this.que(o, tipo);
     const datos = {
-      tipo,
+      tipo: doc,
       orden: o.numero || String(o.id),
       matricula: isPlaceholderPlate(o.plate) ? '' : (o.plate ?? ''),
     };
     try {
       await mandarCorreo({
         para: email,
-        asunto: `${NOMBRE[tipo]} ${o.numero || o.id}${isPlaceholderPlate(o.plate) ? '' : ` · ${o.plate}`} · Talleres MALU`,
+        asunto: `${NOMBRE[doc]} ${o.numero || o.id}${isPlaceholderPlate(o.plate) ? '' : ` · ${o.plate}`} · Talleres MALU`,
         texto: emailTexto({ ...datos, conLogo: false }),
         html: (conLogo) => emailHtml({ ...datos, conLogo }),
         adjunto: { nombre, pdf },
@@ -256,7 +274,7 @@ export class HojaEnvioService implements OnModuleInit {
     await this.guardarContacto(id, { email }, a);
     await this.db.query(
       `INSERT INTO sheet_deliveries (work_order_id, channel, recipient, filename, sent_by, kind) VALUES ($1, 'EMAIL', $2, $3, $4, $5)`,
-      [o.id, email, nombre, a.name, tipo],
+      [o.id, email, nombre, a.name, doc],
     );
     await this.auditar(o.id, 'hoja-enviada', `${tipo === 'PRESUPUESTO' ? 'Presupuesto enviado' : 'Hoja enviada'} por correo a ${email}`, a);
     return this.envios(id, a, tipo);
@@ -282,13 +300,13 @@ export class HojaEnvioService implements OnModuleInit {
     await this.db.query(
       `INSERT INTO sheet_deliveries (work_order_id, channel, recipient, token, filename, pdf, image, expires_at, sent_by, kind)
        VALUES ($1, 'WHATSAPP', $2, $3, $4, $5, $6, NOW() + ($7 || ' days')::interval, $8, $9)`,
-      [o.id, movil, token, nombre, pdf, imagen, String(DIAS), a.name, tipo],
+      [o.id, movil, token, nombre, pdf, imagen, String(DIAS), a.name, this.que(o, tipo)],
     );
     await this.auditar(o.id, 'hoja-enviada', `${tipo === 'PRESUPUESTO' ? 'Presupuesto preparado' : 'Hoja preparada'} para WhatsApp al ${movil}`, a);
     const base = (
       process.env.PUBLIC_WEB_URL || 'https://taller-app.duckdns.org'
     ).replace(/\/$/, '');
-    const texto = `Hola, ${tipo === 'PRESUPUESTO' ? `te enviamos el presupuesto de ${this.vehiculo(o)}. Puedes verlo y guardarlo` : `te enviamos la orden de reparación de ${this.vehiculo(o)}. Puedes verla y guardarla`} aquí: ${base}/h/${token} (disponible ${DIAS} días).${tipo === 'PRESUPUESTO' ? ' Si te parece bien, contéstanos a este mensaje.' : ''} Un saludo, Talleres MALU.`;
+    const texto = `Hola, ${tipo === 'PRESUPUESTO' ? `te enviamos el presupuesto de ${this.vehiculo(o)}. Puedes verlo y guardarlo` : `te enviamos ${this.que(o, tipo) === 'RECEPCION' ? 'la hoja de recepción' : 'la orden de reparación'} de ${this.vehiculo(o)}. Puedes verla y guardarla`} aquí: ${base}/h/${token} (disponible ${DIAS} días).${tipo === 'PRESUPUESTO' ? ' Si te parece bien, contéstanos a este mensaje.' : ''} Un saludo, Talleres MALU.`;
     return {
       numero: numeroWhatsapp(movil),
       texto,
@@ -305,7 +323,7 @@ export class HojaEnvioService implements OnModuleInit {
       image: Buffer | null;
       filename: string;
       expires_at: string;
-      kind: Tipo;
+      kind: Documento;
     }>(
       'SELECT pdf, image, filename, expires_at, kind FROM sheet_deliveries WHERE token = $1 AND pdf IS NOT NULL AND expires_at > NOW()',
       [token],
