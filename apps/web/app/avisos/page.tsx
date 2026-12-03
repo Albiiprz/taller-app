@@ -82,7 +82,7 @@ export default function AvisosPage() {
                 {!a.read && <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-red-600" aria-label="Nuevo" />}
                 <span className="min-w-0 flex-1">
                   <span className={`block text-[17px] text-[#0f2a44] ${a.read ? "font-semibold" : "font-extrabold"}`}>{a.title}</span>
-                  {a.body && <span className="mt-0.5 block text-[16px] text-slate-600">{a.body}</span>}
+                  {a.body && <span className="mt-0.5 block whitespace-pre-line text-[16px] text-slate-600">{a.body}</span>}
                   <span className="mt-1 block text-[14px] text-slate-500">{hace(a.createdAt)}</span>
                 </span>
               </span>

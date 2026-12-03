@@ -7,7 +7,8 @@ import { Button, Field, I, inputCls } from "./ds";
 import { Hojas } from "./MaterialPedido";
 import { encogerFoto, euros } from "../core/albaranesApi";
 import { leerVale } from "../core/pedidosApi";
-import { guardarMaterial, type MaterialLeido } from "../core/materialApi";
+import ParaQuien from "./ParaQuien";
+import { guardarMaterial, type MaterialLeido, type Para } from "../core/materialApi";
 
 type Linea = { key: number; referencia: string; descripcion: string; cantidad: string; precio: string; importe: string };
 const num = (v: string) => (v.trim() === "" ? null : Number(v.trim().replace(/\s|€/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")));
@@ -26,6 +27,9 @@ export default function MaterialForm({ leido, foto }: { leido: MaterialLeido | n
   });
   const [lineas, setLineas] = useState<Linea[]>(() => (leido?.lineas.length ? leido.lineas.map(aLinea) : [vacia()]));
   const [fotos, setFotos] = useState<string[]>(foto ? [foto] : []);
+  const [para, setPara] = useState<Para | null>(leido?.para ?? null);
+  const [faltaPara, setFaltaPara] = useState(false);
+  const arriba = useRef<HTMLDivElement>(null);
   const [repetido, setRepetido] = useState(leido?.repetido ?? null);
   const [leyendo, setLeyendo] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -68,6 +72,11 @@ export default function MaterialForm({ leido, foto }: { leido: MaterialLeido | n
 
   async function guardar() {
     setError("");
+    if (!para) {
+      setFaltaPara(true);
+      arriba.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     const falta = [!d.proveedor.trim() && "proveedor", !d.numero.trim() && "número de pedido"].filter(Boolean).join(", ");
     if (falta) return setError(`Falta: ${falta}.`);
     if (!lineas.length) return setError("Añade al menos una pieza.");
@@ -78,7 +87,7 @@ export default function MaterialForm({ leido, foto }: { leido: MaterialLeido | n
     try {
       const m = await guardarMaterial({
         proveedor: d.proveedor, cif: d.cif, numero: d.numero, otros: d.otros.split(/[,;]/).map((x) => x.trim()).filter(Boolean), nuestra: d.nuestra, fecha: d.fecha, entrega: d.entrega,
-        base: num(d.base), iva: num(d.iva), total: num(d.total), fotos,
+        base: num(d.base), iva: num(d.iva), total: num(d.total), fotos, para,
         lineas: lineas.map((l) => ({ referencia: l.referencia, descripcion: l.descripcion, cantidad: num(l.cantidad), precio: num(l.precio), importe: num(l.importe) })),
       });
       router.replace(`/inventario/pedidos/material/${m.id}?nuevo=1`);
@@ -104,6 +113,7 @@ export default function MaterialForm({ leido, foto }: { leido: MaterialLeido | n
             <Link href={`/inventario/pedidos/material/${repetido}`} className="underline underline-offset-4">Verlo</Link>
           </p>
         )}
+        <div ref={arriba} className="scroll-mt-24"><ParaQuien value={para} onChange={setPara} leido={!!para && para === leido?.para} falta={faltaPara} /></div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Proveedor">{campo("proveedor", { placeholder: "Nombre del proveedor" })}</Field>
           <Field label="CIF">{campo("cif")}</Field>

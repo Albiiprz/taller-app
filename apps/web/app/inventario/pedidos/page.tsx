@@ -41,7 +41,7 @@ export default function PedidosPage() {
   const pendientes = (material ?? []).filter(porLlegar);
   const t = plano(q.trim());
   const vistos = (parte === "llegar" ? pendientes : (material ?? []).filter((m) => !porLlegar(m)).reverse())
-    .filter((m) => !t || plano([m.proveedor, m.numero, ...m.otros, m.nuestra, ...m.albaranes.map((a) => a.numero), ...m.lineas.flatMap((l) => [l.referencia, l.descripcion])].join(" ")).includes(t));
+    .filter((m) => !t || plano([m.proveedor, m.numero, ...m.otros, m.nuestra, m.para?.tipo === "cliente" ? m.para.nombre : "", ...m.albaranes.map((a) => a.numero), ...m.lineas.flatMap((l) => [l.referencia, l.descripcion])].join(" ")).includes(t));
 
   return (
     <Shell wide>
@@ -49,7 +49,7 @@ export default function PedidosPage() {
       <AlmacenTabs />
       <Button full size="lg" icon="camera" onClick={() => router.push("/inventario/pedidos/nuevo")}>Añadir pedido</Button>
       <div className="mt-5"><Segmented value={parte} onChange={setParte} options={[{ value: "llegar", label: `Por llegar${pendientes.length ? ` (${pendientes.length})` : ""}` }, { value: "recibidos", label: "Recibidos" }, { value: "gasolina", label: "Gasolina" }]} /></div>
-      <div className="mt-3"><SearchBox value={q} onChange={setQ} placeholder={parte === "gasolina" ? "Buscar: número, vehículo, importe o quién firma" : "Buscar: proveedor, número o pieza"} /></div>
+      <div className="mt-3"><SearchBox value={q} onChange={setQ} placeholder={parte === "gasolina" ? "Buscar: número, vehículo, importe o quién firma" : "Buscar: cliente, proveedor, número o pieza"} /></div>
       {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
       {parte !== "gasolina" && (
         <div className="mt-3">

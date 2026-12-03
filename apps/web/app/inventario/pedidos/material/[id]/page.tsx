@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Button, Empty, PageHeader, Shell, TextLink, Toast } from "../../../../components/ds";
+import ParaQuien, { ParaChip } from "../../../../components/ParaQuien";
 import { EstadoPedido, Hojas } from "../../../../components/MaterialPedido";
 import { euros, fechaCorta, fotoAlbaran } from "../../../../core/albaranesApi";
-import { anularMaterial, cerrarMaterial, fotoMaterial, getMaterial, porLlegar, type Material } from "../../../../core/materialApi";
+import { anularMaterial, cambiarPara, cerrarMaterial, fotoMaterial, getMaterial, porLlegar, type Material, type Para } from "../../../../core/materialApi";
 
 const cuando = (iso: string) => new Date(iso).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
 
@@ -20,6 +21,7 @@ export default function MaterialPage() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cambiando, setCambiando] = useState(false);
 
   const decir = (t: string) => { setToast(t); setTimeout(() => setToast(""), 4000); };
 
@@ -53,6 +55,13 @@ export default function MaterialPage() {
     try { setM(await f()); decir(hecho); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo hacer."); } finally { setBusy(false); }
   }
 
+  async function guardarPara(p: Para | null) {
+    if (!p || busy) return;
+    setBusy(true);
+    setError("");
+    try { setM(await cambiarPara(id, p)); setCambiando(false); decir("Guardado para quién es."); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); } finally { setBusy(false); }
+  }
+
   return (
     <Shell back="/inventario/pedidos" wide>
       <p className="mb-2 hidden lg:block"><TextLink href="/inventario/pedidos">‹ Pedidos</TextLink></p>
@@ -61,6 +70,9 @@ export default function MaterialPage() {
         <>
           <PageHeader title={m.proveedor} subtitle={`Pedido nº ${m.numero}${m.entrega ? ` · entrega prevista ${fechaCorta(m.entrega)}` : ""}`} />
           <p className="mb-4"><EstadoPedido m={m} /></p>
+          {m.estado !== "anulado" && (cambiando || (!m.para && porLlegar(m))
+            ? <div className="mb-5"><ParaQuien value={cambiando ? null : m.para} onChange={(p) => void guardarPara(p)} />{cambiando && <p className="mt-2"><TextLink onClick={() => setCambiando(false)}>Dejarlo como estaba</TextLink></p>}</div>
+            : m.para && <p className="mb-5 flex flex-wrap items-center gap-4"><ParaChip para={m.para} grande /><TextLink onClick={() => setCambiando(true)}>Cambiar</TextLink></p>)}
           {porLlegar(m) && <Button full size="lg" kind="success" icon="check" onClick={() => router.push(`/inventario/albaranes/nuevo?pedido=${m.id}`)}>Recibido</Button>}
           {porLlegar(m) && <p className="mt-2 text-center text-[15px] text-slate-500">Pulsa cuando llegue: se pide la foto del albarán y se comprueba solo.</p>}
           <div className="mt-5 lg:grid lg:grid-cols-[1fr_1fr] lg:items-start lg:gap-8">

@@ -62,6 +62,10 @@ export const TABLAS_PEDIDOS = `
     FOREIGN KEY (order_id, line_no) REFERENCES supplier_order_lines(order_id, line_no) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_supplier_order_receipts_note ON supplier_order_receipts(note_id);
+  -- Para quién es: un cliente (de la ficha o solo su nombre) o el taller. Si no se ha dicho, todo vacío.
+  ALTER TABLE supplier_orders ADD COLUMN IF NOT EXISTS for_client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL;
+  ALTER TABLE supplier_orders ADD COLUMN IF NOT EXISTS for_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE supplier_orders ADD COLUMN IF NOT EXISTS for_stock BOOLEAN NOT NULL DEFAULT FALSE;
 `;
 
 /** Unidades ya recibidas de una línea del pedido (alias l). */

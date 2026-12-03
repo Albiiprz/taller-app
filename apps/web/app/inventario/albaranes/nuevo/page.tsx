@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Empty, Field, I, inputCls, PageHeader, Sheet, Shell, TextLink } from "../../../components/ds";
 import { encogerFoto, euros, fechaCorta, guardarAlbaran, leerAlbaran, proveedoresAlbaran, repetidosAlbaran, type AvisosRepetido, type Parecido, type PedidoDelAlbaran, type ProveedorAlbaran } from "../../../core/albaranesApi";
-import { fotoMaterial, getMaterial, mismaLinea, porLlegar } from "../../../core/materialApi";
+import { ParaChip } from "../../../components/ParaQuien";
+import { fotoMaterial, getMaterial, mismaLinea, porLlegar, type Para } from "../../../core/materialApi";
 import { listInventoryProducts, type InventoryProduct } from "../../../core/ordersApi";
 
 type Linea = {
@@ -85,6 +86,7 @@ export default function NuevoAlbaranPage() {
   /** Pedido que se está recibiendo: el que se abrió con «Recibido» o el que se reconoce en la foto. */
   const [pedido, setPedido] = useState<PedidoDelAlbaran | null>(null);
   const [recibir, setRecibir] = useState<{ id: string; numero: string; proveedor: string } | null>(null);
+  const [para, setPara] = useState<Para | null>(null);
   const [fotosPedido, setFotosPedido] = useState<string[]>([]);
   const [leyendo, setLeyendo] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -100,6 +102,7 @@ export default function NuevoAlbaranPage() {
     proveedoresAlbaran().then(setProveedores).catch(() => undefined);
     const id = new URLSearchParams(window.location.search).get("pedido");
     if (id) getMaterial(id).then((m) => {
+      setPara(m.para);
       if (porLlegar(m)) setRecibir({ id: m.id, numero: m.numero, proveedor: m.proveedor });
       else setError(`El pedido ${m.numero} ya no está por llegar.`);
     }).catch(() => setError("No se pudo abrir el pedido."));
@@ -111,6 +114,7 @@ export default function NuevoAlbaranPage() {
     if (!pedidoId) return;
     let vivo = true;
     getMaterial(pedidoId).then(async (m) => {
+      if (vivo) setPara(m.para);
       const f: string[] = [];
       for (let n = 1; n <= m.fotos; n++) f.push(await fotoMaterial(pedidoId, n));
       if (vivo) setFotosPedido(f);
@@ -240,6 +244,7 @@ export default function NuevoAlbaranPage() {
         {recibir
           ? <PageHeader title={`Recibir el pedido ${recibir.numero}`} subtitle={`${recibir.proveedor} · haz una foto del albarán que ha llegado`} />
           : <PageHeader title="Añadir albarán" subtitle="Haz una foto y se rellena solo" />}
+        {recibir && para && <p className="mb-5 text-center"><ParaChip para={para} grande /></p>}
         {fotosInputs}
         <div className="mx-auto max-w-md space-y-3">
           {leyendo ? <Empty>Leyendo la foto…</Empty> : (
@@ -272,6 +277,7 @@ export default function NuevoAlbaranPage() {
           <datalist id="proveedores-albaran">{proveedores.map((p) => <option key={p.carpeta} value={p.nombre} />)}</datalist>
           {avisos.repetido ? <AvisoRepetido titulo="Este albarán ya está guardado" lista={[avisos.repetido]} rojo />
             : avisos.parecidos.length > 0 && <AvisoRepetido titulo="Posible duplicado: puede que ya esté guardado" lista={avisos.parecidos} />}
+          {pedido && para && <p><ParaChip para={para} grande /></p>}
           {pedido && <Comprobacion pedido={pedido} lineas={lineas} onQuitar={() => { setPedido(null); setRecibir(null); }} />}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Proveedor">{campo("proveedor", { placeholder: "Nombre del proveedor", list: "proveedores-albaran" })}</Field>

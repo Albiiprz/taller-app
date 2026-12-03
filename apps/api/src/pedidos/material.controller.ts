@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -34,6 +35,12 @@ export class MaterialController {
     return this.svc.misPendientes(Number(usuario(req)?.sub ?? 0));
   }
 
+  /** Para elegir para quién es (los de Almacén no entran en Clientes). */
+  @Get('clientes')
+  clientes(@Query('q') q?: string) {
+    return this.svc.buscarClientes(q ?? '');
+  }
+
   @Get(':id')
   uno(@Param('id') id: string) {
     return this.svc.uno(id);
@@ -47,6 +54,11 @@ export class MaterialController {
   @Post()
   guardar(@Body() b: NuevoMaterial, @Req() req: Request) {
     return this.svc.guardar(b ?? {}, actor(req));
+  }
+
+  @Post(':id/para')
+  para(@Param('id') id: string, @Body() b: { para?: unknown }) {
+    return this.svc.cambiarPara(id, b?.para);
   }
 
   @Post(':id/anular')

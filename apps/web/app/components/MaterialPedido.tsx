@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { I } from "./ds";
 import { fechaCorta } from "../core/albaranesApi";
+import { ParaChip } from "./ParaQuien";
 import { porLlegar, type Material } from "../core/materialApi";
 
 const ESTADOS: Record<Material["estado"], { t: string; c: string }> = {
@@ -26,6 +27,7 @@ export function FilaMaterial({ m }: { m: Material }) {
     <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 py-3.5 ${m.estado === "anulado" ? "opacity-50" : ""}`}>
       <Link href={`/inventario/pedidos/material/${m.id}`} className="min-w-0 flex-1 basis-60 hover:opacity-80">
         <span className="flex flex-wrap items-center gap-2"><b className="truncate text-[18px] font-extrabold tracking-tight text-[#0f2a44]">{m.proveedor}</b><EstadoPedido m={m} /></span>
+        {m.para ? <span className="my-1 block"><ParaChip para={m.para} /></span> : porLlegar(m) && <span className="my-1 block text-[15px] font-bold text-amber-700">Falta decir para quién es</span>}
         <span className="block truncate text-[15px] text-slate-600">{piezas}</span>
         <span className="block truncate text-[15px] text-slate-500">Pedido {m.numero}{m.entrega ? ` · llega el ${fechaCorta(m.entrega)}` : ""}{m.nuestra ? ` · ${m.nuestra}` : ""}</span>
       </Link>

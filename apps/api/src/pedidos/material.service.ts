@@ -10,8 +10,15 @@ import type { Hoja } from '../albaranes/ocr';
 import { igualar, marcas } from '../albaranes/parse-albaran';
 import { AlbaranesService } from '../albaranes/albaranes.service';
 import { AvisosService } from '../avisos/avisos.service';
+import { ClientsService } from '../clients/clients.service';
 import { DatabaseService } from '../database/database.service';
 import { nombreCatalogo } from '../orden-import/catalogo';
+import {
+  clienteEnHoja,
+  matriculasEn,
+  nombreLimpio,
+  type Para,
+} from './para-quien';
 import { clave, parsePedido, pedidoDe, tipoHoja } from './parse-pedido';
 import { pedidosPendientes, RECIBIDAS } from './pendientes';
 
@@ -35,6 +42,7 @@ export type NuevoMaterial = {
     importe?: number | null;
   }>;
   fotos?: string[];
+  para?: unknown;
 };
 
 const TZ = 'Europe/Madrid';
@@ -62,6 +70,7 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
     private readonly db: DatabaseService,
     private readonly albaranes: AlbaranesService,
     private readonly avisos: AvisosService,
+    private readonly clients: ClientsService,
   ) {}
 
   onModuleInit() {
@@ -111,6 +120,7 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
         ...l,
         descripcion: nombreCatalogo(l.descripcion),
       })),
+      para: await this.paraEnFoto(hoja, p.proveedor.nombre),
       esAlbaran: tipoHoja(hoja) === 'albaran',
       /** Es el albarán de un pedido pendiente. */
       albaranDe: casado && { id: casado.p.id, numero: casado.p.numero },
@@ -120,6 +130,124 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
         p.numero,
       ),
     };
+  }
+
+  /** El cliente que se reconoce en la foto, por la matrícula de su vehículo o por su nombre. */
+  private async paraEnFoto(
+    hoja: Hoja,
+    proveedor: string,
+  ): Promise<Para | null> {
+    const matriculas = matriculasEn(hoja);
+    const porMatricula = matriculas.length
+      ? (
+          await this.db.query<{ id: string; name: string }>(
+            `SELECT DISTINCT c.id, c.name FROM vehicles v JOIN clients c ON c.id = v.client_id
+             WHERE regexp_replace(upper(v.plate), '[^A-Z0-9]', '', 'g') = ANY($1::text[]) AND LOWER(c.name) <> 'cliente google'`,
+            [matriculas],
+          )
+        ).rows
+      : [];
+    const c =
+      porMatricula.length === 1
+        ? porMatricula[0]
+        : clienteEnHoja(
+            hoja,
+            (
+              await this.db.query<{ id: string; name: string }>(
+                'SELECT id, name FROM clients',
+              )
+            ).rows,
+            proveedor,
+          );
+    return c && { tipo: 'cliente', clienteId: String(c.id), nombre: c.name };
+  }
+
+  async buscarClientes(q: string) {
+    return (await this.clients.search(q, 8)).map((c) => ({
+      id: String(c.id),
+      nombre: c.name,
+      poblacion: c.city ?? '',
+      matriculas: c.plates.slice(0, 4),
+    }));
+  }
+
+  /** Lo que llega del formulario, comprobado: un cliente de la ficha (o solo su nombre), el taller o sin decir. */
+  private async validarPara(v: unknown): Promise<Para | null> {
+    if (!v) return null;
+    const p = v as { tipo?: string; clienteId?: unknown; nombre?: unknown };
+    if (p.tipo === 'taller') return { tipo: 'taller' };
+    const nombre = (typeof p.nombre === 'string' ? p.nombre : '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+    const id = Number(p.clienteId ?? 0);
+    if (Number.isInteger(id) && id > 0) {
+      const r = await this.db.query<{ name: string }>(
+        'SELECT name FROM clients WHERE id = $1',
+        [id],
+      );
+      if (!r.rows[0]) throw new BadRequestException('Ese cliente ya no está');
+      return { tipo: 'cliente', clienteId: String(id), nombre: r.rows[0].name };
+    }
+    if (p.tipo !== 'cliente' || !nombre)
+      throw new BadRequestException('Di para quién es el pedido');
+    // Escrito a mano, pero está en la ficha: se une si no hay duda
+    const limpio = nombreLimpio(nombre).join(' ');
+    const iguales = limpio
+      ? (await this.clients.search(nombreLimpio(nombre).join(' '), 10)).filter(
+          (c) => nombreLimpio(c.name).join(' ') === limpio,
+        )
+      : [];
+    return iguales.length === 1
+      ? {
+          tipo: 'cliente',
+          clienteId: String(iguales[0].id),
+          nombre: iguales[0].name,
+        }
+      : { tipo: 'cliente', clienteId: null, nombre };
+  }
+
+  private columnasPara(p: Para | null) {
+    return p?.tipo === 'cliente'
+      ? [p.clienteId, p.nombre, false]
+      : [null, '', p?.tipo === 'taller'];
+  }
+
+  /** El aviso de que hay un pedido nuevo: lo primero, para quién es. */
+  private textoAviso(p: {
+    proveedor: string;
+    numero: string;
+    entrega: string | null;
+    para: Para | null;
+  }) {
+    const cliente = p.para?.tipo === 'cliente' ? p.para.nombre : '';
+    return {
+      title: cliente
+        ? `👤 Pedido para ${cliente}`
+        : `Pedido nuevo: ${p.proveedor}`,
+      body: `${cliente ? `${p.proveedor}, nº` : p.para ? '🏠 Para el taller. Nº' : 'Nº'} ${p.numero}${p.entrega ? `, llega el ${p.entrega.split('-').reverse().join('/')}` : ''}. Cuando llegue, ábrelo y pulsa «Recibido».`,
+    };
+  }
+
+  async cambiarPara(id: string, v: unknown) {
+    const p = await this.validarPara(v);
+    if (!p) throw new BadRequestException('Di para quién es el pedido');
+    await this.db.query(
+      'UPDATE supplier_orders SET for_client_id = $2, for_name = $3, for_stock = $4 WHERE id = $1 AND voided_at IS NULL',
+      [this.id(id), ...this.columnasPara(p)],
+    );
+    // El aviso de la campana, también al día
+    const pedido = await this.uno(id);
+    const { title, body } = this.textoAviso(pedido);
+    await this.db.query(
+      `UPDATE user_notifications SET title = $2, body = $3 WHERE type = 'PEDIDO_LLEGAR' AND url = $1`,
+      [
+        `/inventario/pedidos/material/${pedido.id}`,
+        title.slice(0, 120),
+        body.slice(0, 300),
+      ],
+    );
+    return pedido;
   }
 
   private async repetido(nombre: string, cif: string, numero: string) {
@@ -192,11 +320,13 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
     if (await this.repetido(proveedor, cif, numero))
       throw new ConflictException(`El pedido ${numero} ya está guardado`);
 
+    const para = await this.validarPara(b.para);
+
     const id = await this.db
       .transaction(async (tx) => {
         const r = await tx.query<{ id: string }>(
-          `INSERT INTO supplier_orders (supplier_name, supplier_cif, supplier_key, number, number_key, other_numbers, our_ref, order_date, due_date, base, tax, total, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+          `INSERT INTO supplier_orders (supplier_name, supplier_cif, supplier_key, number, number_key, other_numbers, our_ref, order_date, due_date, base, tax, total, created_by, for_client_id, for_name, for_stock)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
           [
             proveedor,
             cif,
@@ -211,6 +341,7 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
             num(b.iva),
             num(b.total),
             a.name,
+            ...this.columnasPara(para),
           ],
         );
         const oid = r.rows[0].id;
@@ -235,8 +366,7 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
       tipo: 'PEDIDO_LLEGAR',
       userIds: await this.avisos.almacen(),
       exceptName: a.name,
-      title: `Pedido nuevo: ${proveedor}`,
-      body: `Nº ${numero}${entrega ? `, llega el ${entrega.split('-').reverse().join('/')}` : ''}. Cuando llegue, ábrelo y pulsa «Recibido».`,
+      ...this.textoAviso({ proveedor, numero, entrega, para }),
       url: `/inventario/pedidos/material/${id}`,
     });
     return this.uno(id);
@@ -244,7 +374,7 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
 
   private async ver(id?: number) {
     const res = await this.db.query(
-      `SELECT o.*, to_char(o.order_date, 'YYYY-MM-DD') AS fecha, to_char(o.due_date, 'YYYY-MM-DD') AS entrega,
+      `SELECT o.*, c.name AS cliente, to_char(o.order_date, 'YYYY-MM-DD') AS fecha, to_char(o.due_date, 'YYYY-MM-DD') AS entrega,
               (SELECT COUNT(*)::int FROM supplier_order_photos f WHERE f.order_id = o.id) AS fotos,
               (SELECT json_agg(json_build_object('n', l.line_no, 'referencia', l.ref, 'descripcion', l.description, 'cantidad', l.qty,
                  'precio', l.price, 'importe', l.amount, 'recibidas', ${RECIBIDAS}) ORDER BY l.line_no)
@@ -252,7 +382,7 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
               (SELECT json_agg(json_build_object('id', d.id::text, 'numero', d.number, 'fecha', to_char(d.note_date, 'YYYY-MM-DD'),
                  'fotos', (SELECT COUNT(*)::int FROM delivery_note_photos p WHERE p.note_id = d.id)) ORDER BY d.id)
                FROM delivery_notes d WHERE d.voided_at IS NULL AND d.id IN (SELECT note_id FROM supplier_order_receipts r WHERE r.order_id = o.id)) AS albaranes
-       FROM supplier_orders o ${id ? 'WHERE o.id = $1' : ''} ORDER BY o.due_date NULLS LAST, o.id LIMIT 3000`,
+       FROM supplier_orders o LEFT JOIN clients c ON c.id = o.for_client_id ${id ? 'WHERE o.id = $1' : ''} ORDER BY o.due_date NULLS LAST, o.id LIMIT 3000`,
       id ? [id] : [],
     );
     const dia = hoy();
@@ -284,6 +414,15 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
         numero: r.number as string,
         otros: r.other_numbers as string[],
         nuestra: r.our_ref as string,
+        para: (r.for_stock
+          ? { tipo: 'taller' }
+          : r.cliente || r.for_name
+            ? {
+                tipo: 'cliente',
+                clienteId: r.for_client_id ? String(r.for_client_id) : null,
+                nombre: (r.cliente ?? r.for_name) as string,
+              }
+            : null) as Para | null,
         fecha: r.fecha as string | null,
         entrega: r.entrega as string | null,
         base: num(r.base),
@@ -414,18 +553,34 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
     if (!ps.length) return;
     const tarde = ps.filter((p) => p.retraso).length;
     const uno = ps.length === 1;
+    const quien = (p: (typeof ps)[number]) =>
+      p.para?.tipo === 'cliente'
+        ? `👤 Para ${p.para.nombre}. `
+        : p.para
+          ? '🏠 Para el taller. '
+          : '';
+    // Primero los que espera un cliente
+    const lineas = [...ps]
+      .sort(
+        (x, y) =>
+          Number(y.para?.tipo === 'cliente') -
+          Number(x.para?.tipo === 'cliente'),
+      )
+      .slice(0, 4)
+      .map((p) =>
+        p.para?.tipo === 'cliente'
+          ? `👤 ${p.para.nombre.slice(0, 30)}: ${p.proveedor.slice(0, 20)} (${p.numero})`
+          : `${p.proveedor.slice(0, 30)} (${p.numero})`,
+      );
     await this.avisos.notify({
       tipo: 'PEDIDO_LLEGAR',
       userIds: await this.avisos.almacen(),
       title: uno
         ? `Por llegar: ${ps[0].proveedor}`
         : `${ps.length} pedidos por llegar`,
-      body: `${ps
-        .slice(0, 5)
-        .map((p) => (uno ? `Nº ${p.numero}` : `${p.proveedor} (${p.numero})`))
-        .join(', ')}${ps.length > 5 ? '…' : ''}${
-        tarde ? (uno ? ', con retraso' : `. Con retraso: ${tarde}`) : ''
-      }.`,
+      body: `${uno ? `${quien(ps[0])}Nº ${ps[0].numero}${tarde ? ', con retraso' : ''}.` : lineas.join('\n')}${
+        !uno && ps.length > 4 ? '\n…' : ''
+      }${!uno && tarde ? `\nCon retraso: ${tarde}` : ''}`,
       url: '/inventario/pedidos',
     });
   }
