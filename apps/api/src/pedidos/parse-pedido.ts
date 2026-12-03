@@ -47,7 +47,9 @@ export function tipoHoja(hoja: Hoja): 'albaran' | 'pedido' | 'otro' {
   const arriba = enFilas(hoja.palabras).filter(
     (f) => f[0].y0 < hoja.alto * 0.45,
   );
-  if (arriba.some((f) => f.some((p) => /^albaran/.test(llano(p.t)))))
+  if (
+    arriba.some((f) => f.some((p) => /^(n[.º°]{0,2})?albaran/.test(llano(p.t))))
+  )
     return 'albaran';
   const titulo =
     /(desglose|confirmacion|nota|hoja|orden|resumen|justificante)\b.{0,25}\bpedido|^(su |nuestro )?pedido\b.{0,12}\d|\bpedido (de compra|a proveedor)/;

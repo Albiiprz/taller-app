@@ -13,6 +13,8 @@ export type Palabra = {
   y0: number;
   y1: number;
   seguro: number;
+  /** Lo seguras que son sus propias letras (lo escrito a boli junto a lo impreso sale bajo). */
+  propio?: number;
 };
 export type Hoja = {
   ancho: number;
@@ -175,7 +177,7 @@ async function detectar(
 
 type Hueco = { x: number; largo: number };
 type Leido = {
-  letras: Array<{ c: string; x: number }>;
+  letras: Array<{ c: string; x: number; p: number }>;
   huecos: Hueco[];
   seguro: number;
 };
@@ -298,6 +300,7 @@ async function leerCaja(
       letras.push({
         c: (m.letras[mejor - 1] ?? '').normalize('NFKC'),
         x: (t + 0.5) / pasos,
+        p: d[t * n + mejor],
       });
       suma += d[t * n + mejor];
     }
@@ -361,6 +364,7 @@ function enPalabras(l: Leido, c: Caja, normal: number): Palabra[] {
         y0: c.y0,
         y1: c.y1,
         seguro: l.seguro,
+        propio: act.reduce((s, a) => s + a.p, 0) / act.length,
       });
     act = [];
   };

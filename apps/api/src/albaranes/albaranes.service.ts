@@ -63,6 +63,8 @@ const FOTO = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/;
 const MAX_FOTO = 2_500_000;
 const clave = (s: string | null | undefined) =>
   (s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** Referencia sin las letras que la foto confunde con cifras (TRI162815 y TR1162815). */
+const dudosa = (s: string) => clave(s).replace(/[IL]/g, '1').replace(/O/g, '0');
 /** Sin tildes y en minúsculas. */
 const igualarTexto = (s: string) =>
   s
@@ -213,8 +215,12 @@ export class AlbaranesService implements OnModuleInit {
         ).rows
       : [];
     const lineas = a.lineas.map((l) => {
+      const parecidas = refs.filter(
+        (r) => !!l.referencia && dudosa(r.ref_key) === dudosa(l.referencia),
+      );
       const sabida =
-        l.referencia && refs.find((r) => r.ref_key === clave(l.referencia));
+        refs.find((r) => !!l.referencia && r.ref_key === clave(l.referencia)) ??
+        (parecidas.length === 1 ? parecidas[0] : undefined);
       const p = sabida
         ? catalogo.find((c) => c.id === sabida.product_id)
         : buscarEnCatalogo(

@@ -79,6 +79,73 @@ export function numero(raw: string): number | null {
   return Number.isFinite(n) ? neg * n : null;
 }
 
+const pegadas = (a: Palabra, b: Palabra, hueco: number) =>
+  Math.abs(medio(a) - medio(b)) < alto(a) * 0.4 &&
+  b.x0 - a.x1 < alto(a) * hueco;
+const unir = (a: Palabra, b: Palabra): Palabra => ({
+  ...a,
+  t: a.t + b.t,
+  x1: b.x1,
+  propio: Math.min(a.propio ?? 1, b.propio ?? 1),
+});
+
+/** Junta lo que la foto parte: «0,» «12» → 0,12 · «T» «I» «PO» → TIPO · «AL» «BARAN» → ALBARAN · «T A L AV E R A». */
+function juntar(f: Fila): Fila {
+  const letras = (p: Palabra) => /^[A-ZÁÉÍÓÚÑ]{1,2}$/.test(p.t);
+  // Rótulo con las letras separadas
+  const sin: Fila = [];
+  for (let i = 0; i < f.length; i++) {
+    let j = i;
+    while (
+      j + 1 < f.length &&
+      letras(f[j]) &&
+      letras(f[j + 1]) &&
+      pegadas(f[j], f[j + 1], 0.6)
+    )
+      j++;
+    if (j - i >= 3) {
+      sin.push(f.slice(i, j + 1).reduce(unir));
+      i = j;
+    } else sin.push(f[i]);
+  }
+  const out: Fila = [];
+  for (const p of sin) {
+    const u = out[out.length - 1];
+    const decimales =
+      u &&
+      /^[-\dhlI|]{1,6}[.,]$/.test(u.t) &&
+      /^\d{2,4}$/.test(p.t) &&
+      pegadas(u, p, 0.4);
+    const letrasSueltas =
+      u &&
+      /^[A-ZÑ]+$/.test(u.t) &&
+      /^[A-ZÑ]+[.,]?$/.test(p.t) &&
+      (u.t.length <= 2 || p.t.length <= 2) &&
+      pegadas(u, p, 0.06);
+    const titulo =
+      u && /^n?\.?albaran$/.test(limpio(u.t + p.t)) && pegadas(u, p, 0.6);
+    // «h» «o,» «00» → 10,00 · «28/09/202» «6»
+    const cifras =
+      u &&
+      pegadas(u, p, 0.06) &&
+      ((/^[\dhH|lI][\doO]{0,4}[.,]?[\doOpb]{0,3}$/.test(u.t + p.t) &&
+        /\d|^[hH|][oO][.,]?$/.test(u.t + p.t)) ||
+        (/^\d{1,2}\/\d{1,2}\/\d{1,3}$/.test(u.t) && /^\d{1,2}$/.test(p.t)));
+    if (decimales || cifras || letrasSueltas || titulo)
+      out[out.length - 1] = unir(u, p);
+    else out.push(p);
+  }
+  // «h0,00», «20,po»: números pisados por la raya de la tabla
+  return out.map((p) =>
+    /^[\dhH|][\doO]{0,4}[.,][\doOpb]{2}$/.test(p.t) && !/^\d+[.,]\d+$/.test(p.t)
+      ? {
+          ...p,
+          t: p.t.replace(/^[hH|]/, '1').replace(/[oOpb]/g, '0'),
+        }
+      : p,
+  );
+}
+
 /** Palabras → renglones, siguiendo la pendiente si la foto está algo torcida. */
 export function enFilas(palabras: Palabra[]): Fila[] {
   const filas: Fila[] = [];
@@ -97,7 +164,7 @@ export function enFilas(palabras: Palabra[]): Fila[] {
     if (mejor) mejor.push(p);
     else filas.push([p]);
   }
-  return filas.sort((a, b) => medio(a[0]) - medio(b[0]));
+  return filas.map(juntar).sort((a, b) => medio(a[0]) - medio(b[0]));
 }
 
 const TITULOS: Array<[Tipo, RegExp]> = [
@@ -231,7 +298,7 @@ function cuenta(nums: Num[]): Cuenta | null {
           const f = dtos.reduce((x, d) => x * (1 - d.v / 100), 1);
           for (const div of [1, 100]) {
             const r = (q.v * pr.v * f) / div;
-            const margen = Math.max(0.011, Math.abs(q.v) * 0.0051);
+            const margen = Math.max(0.011, (Math.abs(q.v) * 0.0051) / div);
             if (Math.abs(r - a.v) > margen || a.v === 0) continue;
             let s = 4 + pts(a, 'importe') + pts(q, 'cant') + pts(pr, 'precio');
             for (const d of dtos) s += d.col === 'dto' ? 2 : -2;
@@ -394,6 +461,20 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
     resto.push(...textos.filter((_, j) => !(i >= 0 && !antes && j <= i)));
   }
   resto.sort((a, b) => a.x0 - b.x0);
+  // Lo escrito a boli detrás del nombre se lee mal: fuera
+  const boli = resto.findIndex((p, i) => {
+    const cola = resto.slice(i);
+    return (
+      i >= 2 &&
+      cola[0].propio !== undefined &&
+      cola[0].propio < 0.9 &&
+      // Un paréntesis impreso se lee flojo y no es boli
+      !resto.slice(0, i + 1).some((x) => x.t.includes('(')) &&
+      cola.reduce((s, x) => s + (x.propio ?? 1), 0) / cola.length < 0.8 &&
+      resto.slice(0, i).every((x) => (x.propio ?? 1) >= 0.9)
+    );
+  });
+  if (boli > 0) resto.splice(boli);
   const descripcion = texto(resto)
     .replace(/^[-.·:|]+\s*/, '')
     .trim();
@@ -580,10 +661,13 @@ function cifSinLetra(filas: Fila[], nombre: string): string {
       : '';
   for (const f of filas) {
     const t = texto(f).toUpperCase();
-    const m = /C\.?\s?[I1L]\.?\s?F\D{0,12}?(?:[A-Z8]?\s?)?(\d{8})(?!\d)/.exec(
-      t,
-    );
-    if (m && cifValido(m[1]) && `B${m[1]}` !== CIF_MALU) return letra + m[1];
+    // «C.I.F. nº 45017845» o, sin título, «B - 45023074» (la B a veces se lee 8)
+    const m =
+      /C\.?\s?[I1L]\.?\s?F\D{0,12}?(?:[A-Z8]?\s?)?(\d{8})(?!\d)/.exec(t) ??
+      /(?<![A-Z0-9])[AB8] ?- ?(\d{8})(?!\d)/.exec(t);
+    const suelta = /(?<![A-Z0-9])([AB8]) ?- ?\d{8}(?!\d)/.exec(t)?.[1];
+    if (m && cifValido(m[1]) && `B${m[1]}` !== CIF_MALU)
+      return (letra || (suelta === '8' ? 'B' : (suelta ?? ''))) + m[1];
   }
   return '';
 }
@@ -676,7 +760,11 @@ function nombreProveedor(filas: Fila[]): string {
     }
     if (trozo.length) trozos.push(trozo);
     for (const t of trozos) {
-      const s = texto(t).replace(/\s+/g, ' ').trim();
+      // «S.1.» es S.L. mal leído
+      const s = texto(t)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/ S\.1\.?$/, ' S.L.');
       const m = FORMA.exec(s);
       if (!m || /\bMALU\b/i.test(s)) continue;
       // Hacia atrás desde la forma: solo las palabras del nombre («…contactar con TDN S A» → TDN)
@@ -689,7 +777,21 @@ function nombreProveedor(filas: Fila[]): string {
         nombre.unshift(antes.pop()!);
       }
       while (nombre.length && /^[a-z]+$/.test(nombre[0])) nombre.shift();
-      const n = nombre.join(' ').replace(/[,.\s]+$/, '');
+      let n = nombre.join(' ').replace(/[,.\s]+$/, '');
+      // «TALAVERA, S.L.» solo dice la ciudad: el nombre empieza en el renglón de encima
+      if (n && n.split(' ').every((w) => GENERICAS.test(limpio(w)))) {
+        const encima = palabras
+          .filter(
+            (p) =>
+              /^[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ.]{3,}$/.test(p.t) &&
+              p.y0 < t[0].y0 &&
+              t[0].y0 - p.y1 < alto(t[0]) * 0.8 &&
+              p.x0 < t[t.length - 1].x1 &&
+              p.x1 > t[0].x0 - alto(t[0]) * 3,
+          )
+          .sort((a, b) => a.x0 - b.x0);
+        n = [...encima.map((p) => p.t), n].join(' ');
+      }
       if (!/[A-Za-zÁÉÍÓÚÑ]{3}/.test(n)) continue;
       let puntos = 3 + Math.min(4, veces(n) - 1);
       if (t[0].y0 < abajo * 0.3) puntos += 1;
