@@ -6,6 +6,7 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { I } from "../../../components/ds";
+import Paginas, { type Fila } from "./Paginas";
 import Sello from "./Sello";
 import { eur, type OrdenSignature } from "../../../core/ordenApi";
 import { aplicarOrden, leerOrdenPdf, trabajadorDe, type DocumentoOrden, type OrdenImportada } from "../../../core/ordenImportApi";
@@ -123,15 +124,15 @@ export function EstiloHoja() {
         .oi-l-vdo small { font-size: 7px; line-height: 1.1; color: #475569; font-weight: 600; text-align: right; letter-spacing: 0; border-right: 1.5px solid #94a3b8; padding-right: 6px; }
         .oi-l-vdo img { height: 15px; }
         @media (max-width: 640px) {
-          .oi { padding: 16px; width: auto; min-height: 0; }
-          .oi-head, .oi-grid2, .oi-bottom, .oi-signs { display: block; }
-          .oi-ref { text-align: left; margin-top: 8px; }
-          .oi-tk { margin-left: 0; }
-          .oi-logo { height: 44px; }
-          .oi-logos { flex-wrap: wrap; justify-content: center; }
-          .oi-grid2 .oi-box { margin-bottom: 8px; }
-          .oi-meta { flex-wrap: wrap; gap: 6px 16px; }
-          .oi-table th:nth-child(1), .oi-table th:nth-child(5), .oi-table td.oi-code, .oi-table td:nth-child(5) { display: none; } .oi-quien-movil { display: inline; }
+          .oi:not(.oi-medir) { padding: 16px; width: auto; min-height: 0; }
+          .oi:not(.oi-medir) :is(.oi-head, .oi-grid2, .oi-bottom, .oi-signs) { display: block; }
+          .oi:not(.oi-medir) .oi-ref { text-align: left; margin-top: 8px; }
+          .oi:not(.oi-medir) .oi-tk { margin-left: 0; }
+          .oi:not(.oi-medir) .oi-logo { height: 44px; }
+          .oi:not(.oi-medir) .oi-logos { flex-wrap: wrap; justify-content: center; }
+          .oi:not(.oi-medir) .oi-grid2 .oi-box { margin-bottom: 8px; }
+          .oi:not(.oi-medir) .oi-meta { flex-wrap: wrap; gap: 6px 16px; }
+          .oi:not(.oi-medir) .oi-table th:nth-child(1), .oi:not(.oi-medir) .oi-table th:nth-child(5), .oi:not(.oi-medir) .oi-table td.oi-code, .oi:not(.oi-medir) .oi-table td:nth-child(5) { display: none; } .oi:not(.oi-medir) .oi-quien-movil { display: inline; }
         }
         @media print {
           .oi { padding: 0 1.5mm; width: auto; max-width: none; min-height: 272mm; box-shadow: none; overflow: visible; }
@@ -147,8 +148,30 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
   const marcado = firmaEntrega?.elecciones;
   const secciones = [...new Set(d.lineas.map((l) => l.seccion))];
   const t = d.totales ?? {};
+  const filas: Fila[] = secciones.flatMap((s) => [
+    { key: s, titulo: s, nodo: <tr className="oi-sec"><td colSpan={6}>{s}</td></tr> },
+    ...d.lineas.filter((l) => l.seccion === s).map((l, i) => ({
+      key: `${s}-${i}`,
+      importe: Number(l.importe) || 0,
+      nodo: (
+        <tr>
+          <td className="oi-code">{l.codigo}{trabajadorDe(l) && <span className="oi-quien">{trabajadorDe(l)}</span>}</td>
+          <td>{l.descripcion}{trabajadorDe(l) && <span className="oi-quien-movil"> · {trabajadorDe(l)}</span>}</td>
+          <td className="num">{l.unidades.toLocaleString("es-ES", { minimumFractionDigits: 2 })}</td>
+          <td className="num">{eur(l.precio)}</td>
+          <td className="num">{l.dto ? `${l.dto} %` : "0"}</td>
+          <td className="num oi-strong">{eur(l.importe)}</td>
+        </tr>
+      ),
+    })),
+  ]);
   return (
-    <article className="oi">
+    <>
+    <Paginas
+      columnas={6}
+      filas={filas}
+      cabecera={<tr><th>Código</th><th>Descripción</th><th className="num">Ud.</th><th className="num">Precio</th><th className="num">Dto.</th><th className="num">Importe</th></tr>}
+      arriba={(p) => (<>
       <header className="oi-head">
         <DatosTaller iri={d.iri} />
         <div className="oi-ref">
@@ -156,7 +179,7 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
           <img src="/brand/hoja/thermo-king.svg" alt="Thermo King" className="oi-tk" />
           <p className="oi-doc">Orden de reparación</p>
           <p className="oi-num">Nº <b>{d.numero || "—"}</b>{d.serie ? <span> · Serie {d.serie}</span> : null}</p>
-          <p className="oi-small">Fecha de salida: <b>{d.fecha || "—"}</b></p>
+          <p className="oi-small">Fecha de salida: <b>{d.fecha || "—"}</b>{p.total > 1 && <> · <span className="oi-hoja">Hoja {p.n} de {p.total}</span></>}</p>
           <p className="oi-badge">Servicio Oficial THERMO KING</p>
         </div>
       </header>
@@ -193,33 +216,20 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
 
       <p className="oi-deposito">Este documento sirve como resguardo de depósito</p>
 
-      <table className="oi-table">
-        <thead>
-          <tr><th>Código</th><th>Descripción</th><th className="num">Ud.</th><th className="num">Precio</th><th className="num">Dto.</th><th className="num">Importe</th></tr>
-        </thead>
-        {secciones.map((s) => (
-          <tbody key={s}>
-            <tr className="oi-sec"><td colSpan={6}>{s}</td></tr>
-            {d.lineas.filter((l) => l.seccion === s).map((l, i) => (
-              <tr key={`${s}-${i}`}>
-                <td className="oi-code">{l.codigo}{trabajadorDe(l) && <span className="oi-quien">{trabajadorDe(l)}</span>}</td>
-                <td>{l.descripcion}{trabajadorDe(l) && <span className="oi-quien-movil"> · {trabajadorDe(l)}</span>}</td>
-                <td className="num">{l.unidades.toLocaleString("es-ES", { minimumFractionDigits: 2 })}</td>
-                <td className="num">{eur(l.precio)}</td>
-                <td className="num">{l.dto ? `${l.dto} %` : "0"}</td>
-                <td className="num oi-strong">{eur(l.importe)}</td>
-              </tr>
-            ))}
-          </tbody>
-        ))}
-      </table>
-
+      </>)}
+      fin={(p) => (<>
       <section className="oi-bottom">
-        <div className="oi-cond">
+        {!p.ultima ? <div /> : <div className="oi-cond">
           <p><Casilla si={marcado?.piezas === "SI"} /> Sí <Casilla si={marcado?.piezas === "NO"} /> No &nbsp;Deseo recoger las piezas sustituidas de mi vehículo.</p>
           <p>En el caso de surgir algún imprevisto: <Casilla si={marcado?.imprevisto === "AVISO"} /> Aviso por teléfono <Casilla si={marcado?.imprevisto === "PROCEDER"} /> Proceder</p>
           <p className="oi-small">Autorizo al taller a realizar estas operaciones y la prueba de mi vehículo fuera del taller por personal del mismo.</p>
-        </div>
+        </div>}
+        {!p.ultima ? (
+          <div className="oi-totals">
+            <p><span>Sigue en la hoja {p.n + 1} de {p.total}</span></p>
+            <p className="oi-total"><span>Suma y sigue</span><span>{eur(p.suma)}</span></p>
+          </div>
+        ) : (
         <div className="oi-totals">
           <p><span>Mano de obra</span><span>{n(t.manoObra)}</span></p>
           <p><span>Recambios</span><span>{n(t.recambios)}</span></p>
@@ -229,9 +239,10 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
           <p><span>IVA {t.ivaPct ?? 21} %</span><span>{n(t.iva)}</span></p>
           <p className="oi-total"><span>Total orden</span><span>{n(t.total)}</span></p>
         </div>
+        )}
       </section>
 
-      <section className="oi-garantia">
+      {p.ultima && <section className="oi-garantia">
         <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#003172" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" />
         </svg>
@@ -239,7 +250,7 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
           <p className="oi-k">Garantía de la reparación</p>
           <p>{GARANTIA}</p>
         </div>
-      </section>
+      </section>}
 
       <section className={`oi-signs${firmas.length > 1 ? " oi-signs3" : ""}`}>
         {firmas.length === 0 && (
@@ -264,9 +275,10 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
       </section>
 
       <PieHoja />
-
-      <EstiloHoja />
-    </article>
+      </>)}
+    />
+    <EstiloHoja />
+    </>
   );
 }
 

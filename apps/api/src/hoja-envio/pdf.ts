@@ -75,7 +75,7 @@ async function hacer(
       content:
         '.hoja-toolbar, body > aside, [role="dialog"] { display: none !important } article { box-shadow: none !important }',
     });
-    const articulo = await page.$('article.oi, article.hoja');
+    const articulo = await page.$('.oi-paginas, article.oi, article.hoja');
     const imagen = await articulo!.screenshot({ type: 'jpeg', quality: 85 });
     const pdf = await page.pdf({
       printBackground: true,
