@@ -235,15 +235,19 @@ function huecosDe(r: Imagen): Hueco[] {
 }
 
 /** Los renglones muy largos (letra pequeña de borde a borde) se leen a trozos, cortando en los espacios. */
-async function enTrozos(img: Imagen, c: Caja): Promise<Caja[]> {
+async function enTrozos(
+  img: Imagen,
+  c: Caja,
+  inclinados: boolean,
+): Promise<Caja[]> {
   const ancho = c.x1 - c.x0;
   const alto = c.y1 - c.y0;
   // Renglón inclinado: la caja sale más alta que la letra y se lee mal. Se corta siguiendo su pendiente.
   const pend =
     Math.abs(c.angulo) < 8 ? Math.tan((c.angulo * Math.PI) / 180) : 0;
   const caida = Math.abs(pend) * ancho;
-  const letra = Math.max(alto * 0.35, alto - caida);
-  const inclinado = caida > letra * 0.5 && ancho > letra * 16;
+  const letra = inclinados ? Math.max(alto * 0.35, alto - caida) : alto;
+  const inclinado = inclinados && caida > letra * 0.5 && ancho > letra * 16;
   if (ancho < letra * (inclinado ? 16 : 24)) return [c];
   const left = Math.max(0, Math.floor(c.x0));
   const top = Math.max(0, Math.floor(c.y0));
@@ -405,12 +409,16 @@ const mediana = (v: number[]) =>
   [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? 0;
 
 export async function leerFoto(foto: Buffer): Promise<Hoja> {
-  return (await leerHoja(foto)).hoja;
+  return (await leerHoja(foto, true)).hoja;
 }
 
-/** Lo mismo, con la imagen ya enderezada (la usan los vales, que leen casilla a casilla). */
+/**
+ * Lo mismo, con la imagen ya enderezada (la usan los vales, que leen casilla a casilla).
+ * «inclinados»: los renglones torcidos se cortan siguiendo su pendiente; los vales no, que usan las palabras impresas de guía.
+ */
 export async function leerHoja(
   foto: Buffer,
+  inclinados = false,
 ): Promise<{ hoja: Hoja; img: Imagen }> {
   const m = await cargar();
   let img = await aImagen(
@@ -471,7 +479,7 @@ export async function leerHoja(
   const palabras: Palabra[] = [];
   const leidos: Array<{ l: Leido; c: Caja }> = [];
   for (const larga of cajas)
-    for (const c of await enTrozos(img, larga)) {
+    for (const c of await enTrozos(img, larga, inclinados)) {
       const l = await leerCaja(m, img, c);
       if (l.seguro >= 0.5) leidos.push({ l, c });
     }
