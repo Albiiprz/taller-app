@@ -233,6 +233,16 @@ export default function PerfilPage() {
 
       <FichajeCard />
 
+      {/* En el ordenador están en el menú de arriba; en el móvil no caben abajo. */}
+      {me.roles.includes("Administración") && (
+        <div className="mt-4 border-t border-slate-200 lg:hidden">
+          <LinkRow icon="user" label="Clientes" href="/clientes" />
+          <LinkRow icon="clipboard" label="Historial" href="/ordenes" />
+          <LinkRow icon="settings" label="Usuarios" href="/ajustes/usuarios" />
+          <LinkRow icon="download" label="Exportar datos" href="/exportar" />
+        </div>
+      )}
+
       <div className="mt-4 border-t border-slate-200">
         <LinkRow icon="settings" label="Cambiar PIN" onClick={() => { setPinMessage(null); setSheet("pin"); }} />
         <div className="flex items-center gap-4 border-b border-slate-200 py-4 text-[18px] text-[#0f2a44]">
