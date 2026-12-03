@@ -6,9 +6,9 @@ import { canalFirma, decirFirma, mostrarFirma, ponerPantallaCompleta, type Momen
 
 // Botón para enseñar la firma en el monitor del cliente. Solo en ordenador: en el móvil se firma ahí mismo.
 /** La app instalada (ventana propia) no tiene barra de dirección: los permisos se cambian en el navegador. */
-const instalada = () => typeof window !== "undefined" && ["standalone", "minimal-ui", "window-controls-overlay"].some((m) => window.matchMedia(`(display-mode: ${m})`).matches);
+export const instalada = () => typeof window !== "undefined" && ["standalone", "minimal-ui", "window-controls-overlay"].some((m) => window.matchMedia(`(display-mode: ${m})`).matches);
 
-function consejoDe(r: Resultado): string {
+export function consejoDe(r: Resultado): string {
   if (r === "sin-permiso") return instalada()
     ? "La app no tiene permiso para usar el otro monitor. Abre taller-app.duckdns.org en el Chrome o Edge con el que la instalaste, pulsa el icono a la izquierda de la dirección, permite «Administración de ventanas», vuelve aquí y pulsa otra vez."
     : "El navegador no tiene permiso para usar el otro monitor. Pulsa el icono a la izquierda de la dirección, permite «Administración de ventanas» y vuelve a pulsar.";

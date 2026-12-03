@@ -1,19 +1,28 @@
 'use client';
 
-// Pantalla del cliente: se deja abierta en el otro monitor. Solo enseña la firma, sin menús ni avisos del taller.
+// Pantalla del cliente: se deja abierta en el otro monitor. Enseña la firma o su móvil/correo para comprobarlo, sin menús ni avisos del taller.
 
 import { useEffect, useRef, useState } from "react";
 import SignaturePad from "../components/SignaturePad";
 import ContactoCliente, { useContacto } from "../components/ContactoCliente";
 import { Button } from "../components/ds";
+import Comprobar from "./Comprobar";
 import { addSignature, conIva, eur, getBudget, getSummary, listSignatures, type OrdenBudget } from "../core/ordenApi";
 import { cleanClientName, getWorkOrderById, hasNoPlate, vehicleText } from "../core/ordersApi";
-import { canalFirma, PANTALLA_COMPLETA, type MensajeFirma, type Momento } from "../core/pantallaCliente";
+import { canalFirma, esVia, PANTALLA_COMPLETA, type MensajeFirma, type Momento, type Via } from "../core/pantallaCliente";
 
 type Firma = { id: string; momento: Momento; clave: number };
 type Datos = { cliente: string; vehiculo: string; texto: string; lineas: OrdenBudget["lines"]; total: number };
 
 const SIN_USAR_MS = 10 * 60_000; // si nadie firma, se quita solo
+const VERSION_MS = 3 * 60_000;
+
+/** Los archivos de la página publicada: si cambian, hay versión nueva. */
+async function versionPublicada(): Promise<string> {
+  const r = await fetch("/firmar", { cache: "no-store" });
+  if (!r.ok) throw new Error();
+  return [...new Set((await r.text()).match(/\/_next\/static\/[^"'\\?]+\.js/g) ?? [])].sort().join();
+}
 
 async function cargar(id: string, momento: Momento): Promise<Datos | null> {
   const [ot, budget, summary, firmas] = await Promise.all([getWorkOrderById(id), getBudget(id), getSummary(id), listSignatures(id)]);
@@ -36,14 +45,18 @@ async function cargar(id: string, momento: Momento): Promise<Datos | null> {
 export default function FirmarPage() {
   const [firma, setFirma] = useState<Firma | null>(null);
   const [datos, setDatos] = useState<Datos | null>(null);
-  const [gracias, setGracias] = useState(false);
+  const [comprobar, setComprobar] = useState<{ id: string; via: Via; clave: number } | null>(null);
+  const [oficina, setOficina] = useState<string | null>(null);
+  const [gracias, setGracias] = useState("");
   const [error, setError] = useState("");
   const [completa, setCompleta] = useState(true);
   const canal = useRef<ReturnType<typeof canalFirma> | null>(null);
+  const version = useRef("");
   const contacto = useContacto(firma?.id ?? null);
 
   function limpiar() {
     setFirma(null);
+    setComprobar(null);
     setDatos(null);
     setError("");
     window.history.replaceState(null, "", "/firmar");
@@ -51,21 +64,36 @@ export default function FirmarPage() {
 
   useEffect(() => {
     const mostrar = (id: string, momento: Momento) => {
-      setGracias(false);
+      setGracias("");
       setError("");
       setDatos(null);
+      setComprobar(null);
       setFirma({ id, momento, clave: Date.now() });
       window.history.replaceState(null, "", `/firmar?id=${encodeURIComponent(id)}&m=${momento}`);
     };
+    const pedirDato = (id: string, via: Via) => {
+      setGracias("");
+      setError("");
+      setDatos(null);
+      setFirma(null);
+      setOficina(null);
+      setComprobar({ id, via, clave: Date.now() });
+      window.history.replaceState(null, "", `/firmar?id=${encodeURIComponent(id)}&m=${via}`);
+    };
+    const esEsta = (id: string) => new URLSearchParams(window.location.search).get("id") === id;
     const c = canalFirma((m: MensajeFirma) => {
-      if (m.tipo === "hay-alguien") c.decir({ tipo: "aqui-estoy", ref: m.ref, completa: !!document.fullscreenElement, x: window.screenX });
+      if (m.tipo === "hay-alguien") c.decir({ tipo: "aqui-estoy", ref: m.ref, completa: !!document.fullscreenElement, x: window.screenX, comprueba: true });
       if (m.tipo === "mostrar") mostrar(m.id, m.momento);
-      if (m.tipo === "quitar" && new URLSearchParams(window.location.search).get("id") === m.id) limpiar();
+      if (m.tipo === "comprobar") pedirDato(m.id, m.via);
+      if (m.tipo === "valor" && esEsta(m.id)) setOficina(m.valor);
+      if (m.tipo === "quitar" && esEsta(m.id)) limpiar();
     });
     canal.current = c;
     const q = new URLSearchParams(window.location.search);
     const id = q.get("id");
-    if (id) mostrar(id, q.get("m") === "ENTREGA" ? "ENTREGA" : "ENTRADA");
+    const que = q.get("m");
+    if (id && esVia(que)) pedirDato(id, que);
+    else if (id) mostrar(id, que === "ENTREGA" ? "ENTREGA" : "ENTRADA");
     const pant = () => {
       setCompleta(!!document.fullscreenElement || !document.fullscreenEnabled);
       c.decir({ tipo: "completa", si: !!document.fullscreenElement });
@@ -90,10 +118,33 @@ export default function FirmarPage() {
   }, [firma]);
 
   useEffect(() => {
+    if (!comprobar) return;
+    const t = setTimeout(() => limpiar(), SIN_USAR_MS);
+    return () => clearTimeout(t);
+  }, [comprobar]);
+
+  useEffect(() => {
     if (!gracias) return;
-    const t = setTimeout(() => setGracias(false), 8000);
+    const t = setTimeout(() => setGracias(""), 8000);
     return () => clearTimeout(t);
   }, [gracias]);
+
+  // La ventana se queda abierta días: con una versión nueva se recarga sola, solo si no se está usando.
+  const libre = !firma && !comprobar && !gracias;
+  useEffect(() => {
+    if (!libre) return;
+    let vivo = true;
+    const mirar = () => versionPublicada()
+      .then((v) => {
+        if (!vivo) return;
+        if (version.current && version.current !== v) window.location.reload();
+        version.current = v;
+      })
+      .catch(() => undefined);
+    if (!version.current) void mirar();
+    const t = setInterval(() => void mirar(), VERSION_MS);
+    return () => { vivo = false; clearInterval(t); };
+  }, [libre]);
 
   async function guardar(name: string, dataUrl: string) {
     if (!firma) return;
@@ -103,14 +154,14 @@ export default function FirmarPage() {
       await addSignature(firma.id, { moment: firma.momento, signerName: name, dataUrl });
       canal.current?.decir({ tipo: "firmado", id: firma.id, momento: firma.momento });
       limpiar();
-      setGracias(true);
+      setGracias("Tu firma se ha guardado.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se ha podido guardar la firma. Avisa a la oficina.");
     }
   }
 
   return (
-    <main className="flex min-h-screen flex-col bg-white px-6 py-6 text-[#0f2a44]">
+    <main className="ds flex min-h-screen flex-col bg-white px-6 py-6 text-[#0f2a44]">
       <header className="mx-auto flex w-full max-w-4xl items-center justify-between">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/hoja/talleres-malu.png" alt="Talleres MALU" className="h-14 w-auto" />
@@ -121,8 +172,14 @@ export default function FirmarPage() {
         {gracias ? (
           <div className="text-center">
             <p className="text-[44px] font-extrabold">Gracias</p>
-            <p className="mt-2 text-[22px] text-slate-600">Tu firma se ha guardado.</p>
+            <p className="mt-2 text-[22px] text-slate-600">{gracias}</p>
           </div>
+        ) : comprobar ? (
+          <Comprobar key={comprobar.clave} id={comprobar.id} via={comprobar.via} oficina={oficina} onSi={(valor) => {
+            canal.current?.decir({ tipo: "comprobado", id: comprobar.id, via: comprobar.via, valor });
+            limpiar();
+            setGracias(`Te mandamos la hoja a ${valor}`);
+          }} />
         ) : !firma ? (
           <p className="text-center text-[26px] text-slate-500">Bienvenido</p>
         ) : !datos ? (

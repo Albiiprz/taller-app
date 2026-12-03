@@ -5,9 +5,10 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconoCorreo, IconoWhatsapp } from "../../../components/ContactoCliente";
+import ComprobarEnPantalla, { useComprobar } from "../../../components/ComprobarEnPantalla";
 import { enviarPorCorreo, getContacto, getEnvios, prepararWhatsapp, verMovil, type Contacto, type Envio, type Whatsapp } from "../../../core/hojaEnvioApi";
+import type { Via } from "../../../core/pantallaCliente";
 
-type Via = "WHATSAPP" | "EMAIL";
 /** En el ordenador, directo a WhatsApp Web (sin la página intermedia); en el móvil, la app. */
 const chat = (w: Whatsapp) => {
   const texto = encodeURIComponent(w.texto);
@@ -42,6 +43,8 @@ export default function EnviarHoja({ id }: { id: string }) {
   const [hecho, setHecho] = useState("");
   const [wa, setWa] = useState<Whatsapp | null>(null);
 
+  const pantalla = useComprobar(id, via, (valor) => { setPara(valor); setError(""); });
+
   useEffect(() => {
     getEnvios(id).then(setEnvios).catch(() => undefined);
   }, [id]);
@@ -53,6 +56,7 @@ export default function EnviarHoja({ id }: { id: string }) {
     setWa(null);
     setPara("");
     setContacto(null);
+    pantalla.alPulsar(v);
     try {
       const c = await getContacto(id);
       setContacto(c);
@@ -73,11 +77,13 @@ export default function EnviarHoja({ id }: { id: string }) {
       if (via === "EMAIL") {
         setEnvios(await enviarPorCorreo(id, para));
         setHecho(`Enviada a ${para.trim()}.`);
+        pantalla.quitar();
       } else {
         const r = await prepararWhatsapp(id, para);
         setEnvios(r.envios);
         setWa(r);
         if (w) { w.opener = null; w.location.href = chat(r); }
+        pantalla.quitar();
         setHecho("WhatsApp abierto con el mensaje escrito: solo falta pulsar enviar.");
       }
     } catch (e) {
@@ -86,6 +92,11 @@ export default function EnviarHoja({ id }: { id: string }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  function cerrar() {
+    pantalla.quitar();
+    setVia(null);
   }
 
   const ultimo = (v: Via) => envios.find((e) => e.canal === v);
@@ -97,20 +108,21 @@ export default function EnviarHoja({ id }: { id: string }) {
       <button type="button" className="hoja-accion" title="Enviar por email" onClick={() => void abrir("EMAIL")}><IconoCorreo className="h-5 w-5" /><span>Email</span>{ultimo("EMAIL") && <span className="hoja-hecha" title="Ya se envió">✓</span>}</button>
 
       {via && createPortal(
-        <div className="ds ds-fade fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/50 print:hidden sm:items-center" onClick={() => !busy && setVia(null)}>
+        <div className="ds ds-fade fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/50 print:hidden sm:items-center" onClick={() => !busy && cerrar()}>
           <div className="ds-sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-[21px] font-extrabold text-[#0f2a44]">{via === "EMAIL" ? <IconoCorreo /> : <IconoWhatsapp />} {via === "EMAIL" ? "Enviar por email" : "Enviar por WhatsApp"}</h3>
-              <button type="button" onClick={() => setVia(null)} className="rounded-lg px-2 py-1 text-[16px] text-slate-500">Cerrar</button>
+              <button type="button" onClick={cerrar} className="rounded-lg px-2 py-1 text-[16px] text-slate-500">Cerrar</button>
             </div>
             {!contacto ? <p className="text-[16px] text-slate-500">{error || "Cargando…"}</p> : (
               <>
                 <label className="block">
                   <span className="mb-1 block text-[15px] font-semibold text-slate-700">{via === "EMAIL" ? "Correo del cliente" : "Móvil del cliente"}</span>
                   <input className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-[18px] text-[#0f2a44] outline-none focus:border-[#0f2a44]"
-                    type={via === "EMAIL" ? "email" : "tel"} autoComplete="off" value={para} placeholder={via === "EMAIL" ? "Sin correo en la ficha" : "Sin móvil en la ficha"} onChange={(e) => setPara(e.target.value)} />
+                    type={via === "EMAIL" ? "email" : "tel"} autoComplete="off" value={para} placeholder={via === "EMAIL" ? "Sin correo en la ficha" : "Sin móvil en la ficha"} onChange={(e) => { setPara(e.target.value); pantalla.valor(e.target.value); }} />
                 </label>
                 <p className="mt-1.5 text-[14px] text-slate-500">Si lo cambias, se queda guardado en la ficha del cliente.</p>
+                <ComprobarEnPantalla pantalla={pantalla} via={via} />
                 {ultimo(via) && <p className="mt-2 text-[14px] text-slate-500">{via === "EMAIL" ? "Ya se envió" : "Ya se preparó"} a {ultimo(via)!.para} el {cuando(ultimo(via)!.cuando)}{ultimo(via)!.por ? ` (${ultimo(via)!.por})` : ""}.</p>}
                 {sinCorreo && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[15px] text-amber-900">Falta poner el correo del taller en el servidor. Hasta entonces no se puede enviar por email.</p>}
                 {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[15px] font-semibold text-red-600">{error}</p>}
