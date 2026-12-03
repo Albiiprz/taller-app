@@ -48,9 +48,9 @@ export class FichajeController {
     return ok(await this.fichaje.guardarZona(body?.quitar ? null : body));
   }
 
-  /** Oficina anota un fichaje de otra persona: { tipo, fecha, hora, observaciones }. */
+  /** Administración anota un fichaje de otra persona: { tipo, fecha, hora, observaciones }. */
   @Post('equipo/:userId/fichaje')
-  @Roles('ADMIN', 'OFICINA')
+  @Roles('ADMIN')
   async anadir(@Req() req: { user?: { sub?: string } }, @Param('userId') userId: string, @Body() body: { tipo?: string; fecha?: string; hora?: string; observaciones?: string }) {
     return ok(await this.fichaje.anadirFichaje(userIdOf(req), Number(userId), body ?? {}));
   }

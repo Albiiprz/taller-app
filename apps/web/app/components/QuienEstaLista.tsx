@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Empty, I } from "./ds";
 import { estadoPersona, FotoPersona } from "./Fichaje";
+import { useSession } from "./useSession";
 import { getEquipoFichaje } from "../core/fichajeApi";
 import type { PersonaEquipo } from "../core/fichajeEquipoApi";
 
@@ -19,9 +20,11 @@ const TARJETAS: Array<{ g: Grupo; label: string; icon: "play" | "cup" | "umbrell
 
 /**
  * Quién está trabajando, en pausa, de vacaciones o fuera (oficina y Administración).
- * Las tarjetas de arriba filtran; tocar una persona lleva a «Añadir fichaje» para ella.
+ * Las tarjetas de arriba filtran; en Administración, tocar una persona lleva a «Añadir fichaje» para ella.
  */
 export function QuienEstaLista() {
+  const { hasRole } = useSession();
+  const isAdmin = hasRole("Administración");
   const [personas, setPersonas] = useState<PersonaEquipo[] | null>(null);
   const [error, setError] = useState("");
   const [filtro, setFiltro] = useState<Grupo | "todos">("todos");
@@ -69,15 +72,21 @@ export function QuienEstaLista() {
         {lista.map((p) => {
           const e = estadoPersona(p);
           const ausente = grupoDe(p) === "ausente";
-          return (
-            <Link key={p.id} href={`/fichaje/anadir?persona=${p.id}`} title="Añadir un fichaje a esta persona"
-              className="flex items-center gap-3 border-b border-slate-200 py-3.5 transition hover:bg-slate-50">
+          const fila = (
+            <>
               <FotoPersona p={p} size="h-12 w-12" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[19px] font-bold text-[#0f2a44]">{p.nombre}</p>
                 <p className="text-[15px] text-slate-500">{ausente ? "Hoy no trabaja" : e.sub}</p>
               </div>
               <span className={`rounded-lg px-3 py-1.5 text-[15px] font-bold ${ausente ? "bg-sky-50 text-sky-900" : e.pill}`}>{ausente ? p.ausencia : e.texto}</span>
+            </>
+          );
+          const cls = "flex items-center gap-3 border-b border-slate-200 py-3.5";
+          if (!isAdmin) return <div key={p.id} className={cls}>{fila}</div>;
+          return (
+            <Link key={p.id} href={`/fichaje/anadir?persona=${p.id}`} title="Añadir un fichaje a esta persona" className={`${cls} transition hover:bg-slate-50`}>
+              {fila}
               <I name="chevron" className="h-5 w-5 shrink-0 text-slate-400" strokeWidth={2.2} />
             </Link>
           );

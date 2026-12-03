@@ -18,7 +18,7 @@ const hoyYmd = () => new Date().toLocaleDateString("en-CA");
 /** Oficina anota un fichaje de otra persona (se le olvidó, no tenía el móvil…). Queda en Tolday con quién lo anotó. */
 export default function AnadirFichajePage() {
   const { hasRole, activeUser } = useSession();
-  const oficina = hasRole("Administración") || hasRole("Oficina");
+  const isAdmin = hasRole("Administración");
   const [personas, setPersonas] = useState<PersonaEquipo[] | null>(null);
   const [persona, setPersona] = useState("");
   const [tipo, setTipo] = useState<AccionFichaje>("entrada");
@@ -30,11 +30,11 @@ export default function AnadirFichajePage() {
   const [toast, setToast] = useState("");
 
   useEffect(() => {
-    if (!oficina) return;
+    if (!isAdmin) return;
     const p = new URLSearchParams(window.location.search).get("persona");
     if (p) setPersona(p);
     getEquipoFichaje().then((r) => setPersonas(r.personas as PersonaEquipo[])).catch((e) => setError(e instanceof Error ? e.message : "No pude cargar el equipo."));
-  }, [oficina]);
+  }, [isAdmin]);
 
   // Nadie se anota fichajes a sí mismo (lo suyo va por «Mis registros»).
   const elegibles = (personas ?? []).filter((p) => p.id !== String(activeUser?.id ?? ""));
@@ -57,11 +57,11 @@ export default function AnadirFichajePage() {
     }
   }
 
-  if (!oficina) {
+  if (!isAdmin) {
     return (
       <Shell back="/fichaje">
         <PageHeader title="Añadir fichaje" />
-        <Empty>Solo oficina y Administración pueden anotar fichajes de otras personas.</Empty>
+        <Empty>Solo Administración puede anotar fichajes de otras personas.</Empty>
       </Shell>
     );
   }

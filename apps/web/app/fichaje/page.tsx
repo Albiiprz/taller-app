@@ -73,14 +73,14 @@ export default function FichajePage() {
     fin: "bg-sky-50",
   }[fase];
 
-  // Gestión del equipo: accesos de oficina; las solicitudes y el historial, solo Administración.
+  // Gestión del equipo: accesos de oficina; solicitudes, añadir fichaje e historial, solo Administración.
   const [pendientes, setPendientes] = useState(0);
   useEffect(() => {
     if (!admin) return;
     getCorrecciones(false).then((r) => setPendientes(r.correcciones.length)).catch(() => setPendientes(0));
   }, [admin]);
   const accesos = oficina && (
-    <div>
+    <div className={admin ? "" : "lg:hidden"}>
       <p className="mb-3 text-[18px] font-bold text-[#0f2a44]">Gestión del equipo</p>
       {pendientes > 0 && (
         <Link href="/fichaje/correcciones" className="mb-3 flex items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-[17px] font-bold text-amber-900 transition hover:bg-amber-100">
@@ -93,7 +93,7 @@ export default function FichajePage() {
         {[
           { href: "/fichaje/equipo", icon: "user" as const, texto: "Equipo", sub: "Quién está", solo: "lg:hidden" },
           ...(admin ? [{ href: "/fichaje/correcciones", icon: "clipboard" as const, texto: "Solicitudes", sub: "Aprobar o rechazar", solo: "" }] : []),
-          { href: "/fichaje/anadir", icon: "plus" as const, texto: "Añadir fichaje", sub: "A otra persona", solo: "" },
+          ...(admin ? [{ href: "/fichaje/anadir", icon: "plus" as const, texto: "Añadir fichaje", sub: "A otra persona", solo: "" }] : []),
           ...(admin ? [{ href: "/fichaje/historial", icon: "history" as const, texto: "Historial", sub: "Cuándo y dónde", solo: "" }] : []),
           ...(admin ? [{ href: "/ajustes/fichaje", icon: "settings" as const, texto: "Zona", sub: "Dónde se puede fichar", solo: "" }] : []),
         ].map((l) => (
