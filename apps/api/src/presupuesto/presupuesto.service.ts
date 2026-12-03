@@ -36,6 +36,7 @@ type Fila = {
   entrega: string | null;
   cita: string | null;
   empezado: boolean;
+  importada: boolean;
   lineas: Array<{ qty: number; price: number }>;
   presupuesto_estado: string | null;
   numero: string | null;
@@ -88,7 +89,8 @@ export class PresupuestoService implements OnModuleInit {
               c.name AS client_name, c.address, c.postal_code, c.city, c.province, COALESCE(NULLIF(c.tax_id, ''), to_jsonb(c)->>'nif') AS nif, c.phone, c.mobile,
               v.model, v.vin,
               COALESCE(NULLIF(a.work_type, ''), w.title) AS trabajo, a.end_at AS entrega, a.id AS cita,
-              EXISTS (SELECT 1 FROM work_order_time_sessions t WHERE t.work_order_id = w.id) AS empezado,
+              (w.stock_discounted_at IS NOT NULL OR EXISTS (SELECT 1 FROM work_order_time_sessions t WHERE t.work_order_id = w.id)) AS empezado,
+              EXISTS (SELECT 1 FROM work_order_documents d WHERE d.work_order_id = w.id) AS importada,
               COALESCE(b.lines_json, '[]'::jsonb) AS lineas, b.status AS presupuesto_estado,
               'P' || RIGHT(q.year::text, 2) || '-' || LPAD(q.seq::text, 4, '0') AS numero,
               q.issued_at, q.valid_until::text AS valid_until, q.status AS estado,
@@ -107,11 +109,9 @@ export class PresupuestoService implements OnModuleInit {
     return r.rows[0];
   }
 
-  /**
-   * Por qué ya no se puede hacer presupuesto ('' = sí se puede). Una orden importada del PDF también puede llevarlo,
-   * y si se terminó por error y la oficina la devolvió a recepción, manda su estado de ahora.
-   */
+  /** Por qué ya no se puede hacer presupuesto ('' = sí se puede). */
   private cerrado(f: Fila): string {
+    if (f.importada) return 'Esta orden ya tiene la orden de reparación del programa.';
     if (f.empezado || !ANTES.includes(f.status))
       return 'El trabajo ya ha empezado: el papel para el cliente es la orden.';
     return '';
