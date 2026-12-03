@@ -61,6 +61,7 @@ const EMPLOYEE_COLORS = [
   { soft: "#ecfeff", solid: "#0891b2", text: "#155e75" },
 ];
 
+const TERMINADO = ["LISTO_ENTREGA", "ENTREGADO", "FACTURADO", "CERRADO"];
 const DAY_STEP_MINUTES = 10;
 const WEEK_HOUR_PX = 64; // alto de una hora en la vista Semana
 const DAY_ROW_HEIGHT = 18;
@@ -271,7 +272,7 @@ export default function CalendarioPage() {
 
   const [selectedDay, setSelectedDay] = useState(todayYmd());
   const [selectedMonth, setSelectedMonth] = useState(startOfMonthYmd(todayYmd()));
-  const [items, setItems] = useState<CalendarSummaryItem[]>([]);
+  const [todo, setItems] = useState<CalendarSummaryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
@@ -293,6 +294,11 @@ export default function CalendarioPage() {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, []);
+  // En el móvil, lo ya terminado o entregado no sale; en el ordenador sí.
+  const items = useMemo(
+    () => (isDesktop ? todo : todo.map((tech) => ({ ...tech, blocks: tech.blocks.filter((b) => !TERMINADO.includes(b.appointment?.workOrderStatus ?? "")) }))),
+    [todo, isDesktop],
+  );
   useEffect(() => { setMiniMonth(startOfMonthYmd(selectedDay)); }, [selectedDay]);
   // Si cambia lo que se ve, la tarjeta del ratón no se queda colgada.
   useEffect(() => { setHover(null); }, [summaryView, selectedDay, selectedMonth, hiddenPeople, pane]);
@@ -983,7 +989,7 @@ export default function CalendarioPage() {
               <span className="ml-auto text-[14px] font-normal text-slate-500">{day.events.length || ""}</span>
             </p>
             {day.events.length === 0 ? (
-              <p className="text-[15px] text-slate-400">Sin citas</p>
+              <p className="text-[15px] text-slate-400">Nada pendiente</p>
             ) : (
               <div className="space-y-2">{[...day.events].sort((x, y) => x.startAt.localeCompare(y.startAt)).map((event) => renderSummaryChip(event))}</div>
             )}
