@@ -73,7 +73,7 @@ export default function AvisosPage() {
       <SectionHeader title="Últimos avisos" />
       {error && <p className="py-6 text-[17px] text-red-600">No se pudieron cargar los avisos. Prueba otra vez en un momento.</p>}
       {items === null && !error && <p className="py-6 text-[17px] text-slate-500">Cargando…</p>}
-      {items?.length === 0 && <p className="py-6 text-[17px] text-slate-500">Aún no tienes avisos.</p>}
+      {items?.length === 0 && <p className="py-6 text-[17px] text-slate-500">No hay avisos de hoy.</p>}
       <ul>
         {items?.map((a) => {
           const inner = (

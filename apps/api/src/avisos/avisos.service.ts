@@ -212,6 +212,7 @@ export class AvisosService implements OnModuleInit, OnModuleDestroy {
 
   // ── Bandeja ──────────────────────────────────────────────
 
+  /** Los de hoy. Los de días anteriores desaparecen en cuanto se han visto. */
   async list(userId: number) {
     const rows = await this.db.query<{
       id: number;
@@ -223,7 +224,9 @@ export class AvisosService implements OnModuleInit, OnModuleDestroy {
       read_at: string | null;
     }>(
       `SELECT id, type, title, body, url, created_at, read_at FROM user_notifications
-       WHERE user_id = $1 ORDER BY id DESC LIMIT 60`,
+       WHERE user_id = $1
+         AND (read_at IS NULL OR (created_at AT TIME ZONE '${TZ}')::date = (NOW() AT TIME ZONE '${TZ}')::date)
+       ORDER BY id DESC LIMIT 60`,
       [userId],
     );
     return {
