@@ -57,13 +57,23 @@ export default function HojaPresupuestoPage() {
   if (!hoja || !budget) return <main className="p-6 text-[17px] text-slate-500">Cargando el presupuesto…</main>;
   // Con el trabajo empezado u orden importada: se ve y se imprime, pero ya no se ofrece ni se acepta.
   const soloVer = !!hoja.cerrado;
-  // Sin presupuesto hecho antes: es una copia de la orden, sin número propio, y lo dice.
-  const copia = soloVer && !hoja.numero;
+  // Si no se aceptó antes de empezar, no vale como presupuesto: es una copia de la orden y lo dice.
+  const copia = soloVer && !(hoja.numero && hoja.estado === "ACEPTADO");
   if (budget.lines.length === 0 || (!hoja.numero && !copia)) {
     return (
       <main className="mx-auto max-w-xl p-6 text-[#0f2a44]">
         <h1 className="text-[26px] font-extrabold">Presupuesto</h1>
         <p className="mt-2 text-[18px] text-slate-600">Añade antes los conceptos del presupuesto en la orden.</p>
+        <Link href={`/ordenes/${id}`} className="mt-5 inline-block rounded-xl border border-slate-400 px-5 py-3 text-[17px] font-bold">Volver a la orden</Link>
+      </main>
+    );
+  }
+
+  if (copia && hoja.hecho && hoja.importeOrden !== null) {
+    return (
+      <main className="mx-auto max-w-xl p-6 text-[#0f2a44]">
+        <h1 className="text-[26px] font-extrabold">Presupuesto</h1>
+        <p className="mt-2 text-[18px] text-slate-600">Los importes no coinciden con la orden importada ({eur(hoja.importeOrden)} sin IVA): revísala antes.</p>
         <Link href={`/ordenes/${id}`} className="mt-5 inline-block rounded-xl border border-slate-400 px-5 py-3 text-[17px] font-bold">Volver a la orden</Link>
       </main>
     );
@@ -101,7 +111,7 @@ export default function HojaPresupuestoPage() {
         <div className="hoja-barra">
           <Link href={`/ordenes/${id}`} className="hoja-volver" aria-label="Volver a la orden"><I name="back" className="h-6 w-6" /></Link>
           <div className="hoja-titulo">
-            <p>Presupuesto {hoja.numero ?? `· orden ${hoja.orden}`}</p>
+            <p>Presupuesto {copia ? `· orden ${hoja.orden}` : hoja.numero}</p>
             <span>{[vehiculo.matricula, cliente.nombre].filter(Boolean).join(" · ")}</span>
           </div>
           {activeUser && (
@@ -155,7 +165,7 @@ export default function HojaPresupuestoPage() {
         </header>
 
         {copia && (
-          <p className="pre-copia">Corresponde a la orden de reparación nº {hoja.orden}{hoja.hecho ? ", con el trabajo ya realizado" : ""}. No sustituye a la orden ni a la factura.</p>
+          <p className="pre-copia">{hoja.importeOrden === null ? "Corresponde a" : "Relacionado con"} la orden de reparación nº {hoja.orden}{hoja.hecho ? ", con el trabajo ya realizado" : ""}{hoja.importeOrden === null ? "" : `, que suma ${eur(hoja.importeOrden)} sin IVA`}. No sustituye a la orden ni a la factura.</p>
         )}
 
         <section className="oi-grid2">
@@ -213,7 +223,7 @@ export default function HojaPresupuestoPage() {
             {hoja.estado === "ACEPTADO" && <p className="oi-small">Aceptado{hoja.decididoPor ? ` por ${hoja.decididoPor}` : ""}{hoja.decididoVia ? ` (${hoja.decididoVia})` : ""} · {diaHora(hoja.decididoEl)}</p>}
           </div>
           <div>
-            <div className="oi-sello">{(copia || hoja.fecha) && <Sello fecha={hoja.fecha ?? new Date().toISOString()} />}</div>
+            <div className="oi-sello">{copia ? <Sello fecha={new Date().toISOString()} /> : hoja.fecha && <Sello fecha={hoja.fecha} />}</div>
             <p className="oi-k">Firma del taller</p>
           </div>
         </section>

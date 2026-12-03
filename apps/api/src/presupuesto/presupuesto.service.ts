@@ -38,6 +38,7 @@ type Fila = {
   empezado: boolean;
   importada: boolean;
   orden: string;
+  importe_orden: string | null;
   lineas: Array<{ qty: number; price: number }>;
   presupuesto_estado: string | null;
   numero: string | null;
@@ -93,6 +94,7 @@ export class PresupuestoService implements OnModuleInit {
               (w.stock_discounted_at IS NOT NULL OR EXISTS (SELECT 1 FROM work_order_time_sessions t WHERE t.work_order_id = w.id)) AS empezado,
               EXISTS (SELECT 1 FROM work_order_documents d WHERE d.work_order_id = w.id) AS importada,
               COALESCE((SELECT NULLIF(d.data->>'numero', '') FROM work_order_documents d WHERE d.work_order_id = w.id), w.id::text) AS orden,
+              (SELECT d.data->'totales'->>'base' FROM work_order_documents d WHERE d.work_order_id = w.id) AS importe_orden,
               COALESCE(b.lines_json, '[]'::jsonb) AS lineas, b.status AS presupuesto_estado,
               'P' || RIGHT(q.year::text, 2) || '-' || LPAD(q.seq::text, 4, '0') AS numero,
               q.issued_at, q.valid_until::text AS valid_until, q.status AS estado,
@@ -117,6 +119,14 @@ export class PresupuestoService implements OnModuleInit {
     if (f.empezado || !ANTES.includes(f.status))
       return 'El trabajo ya ha empezado: el papel para el cliente es la orden.';
     return '';
+  }
+
+  /** Lo que suma la orden importada (sin IVA), si no es lo mismo que los conceptos de la app. */
+  private distinto(f: Fila): number | null {
+    const base = f.importe_orden === null ? NaN : Number(f.importe_orden);
+    if (!f.importada || !Number.isFinite(base)) return null;
+    const suma = f.lineas.reduce((s, l) => s + Number(l.qty) * Number(l.price), 0);
+    return Math.abs(base - suma) > 0.05 ? base : null;
   }
 
   private abierto(f: Fila) {
@@ -149,6 +159,8 @@ export class PresupuestoService implements OnModuleInit {
       orden: f.orden,
       // Para decirlo en la copia: no vale como presupuesto de algo por hacer
       hecho: !ANTES.includes(f.status),
+      // La orden importada suma otra cosa: hay que decirlo (o revisarla, si ya está hecha)
+      importeOrden: this.distinto(f),
       numero: f.numero,
       fecha: f.issued_at,
       valido: f.valid_until,

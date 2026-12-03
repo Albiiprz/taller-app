@@ -9,6 +9,8 @@ export type HojaPresupuesto = {
   orden: string;
   /** El trabajo ya está terminado. */
   hecho: boolean;
+  /** Lo que suma la orden importada, si no coincide con los conceptos. */
+  importeOrden: number | null;
   numero: string | null;
   fecha: string | null;
   valido: string | null;
