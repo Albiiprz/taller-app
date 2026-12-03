@@ -334,7 +334,7 @@ export default function OrdenPage() {
             <I name="whatsapp" className="h-5 w-5" />Mandar presupuesto por WhatsApp
           </a>
         )}
-        {isOffice && (step === "citado" || step === "en_taller") && <EnlacePresupuesto key={String(budget.lines.length)} id={id} />}
+        {isOffice && budget.lines.length > 0 && <EnlacePresupuesto key={String(budget.lines.length)} id={id} />}
       </section>
 
       {/* Extras pendientes de que el cliente diga sí o no */}

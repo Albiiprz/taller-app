@@ -55,15 +55,16 @@ export default function HojaPresupuestoPage() {
 
   if (error) return <main className="p-6"><p className="text-[17px] font-semibold text-red-600">{error}</p><Link className="mt-3 inline-block underline" href={`/ordenes/${id}`}>Volver a la orden</Link></main>;
   if (!hoja || !budget) return <main className="p-6 text-[17px] text-slate-500">Cargando el presupuesto…</main>;
-  if (hoja.cerrado || !hoja.numero) {
+  // Con el trabajo empezado u orden importada: se ve y se imprime, pero ya no se ofrece ni se acepta.
+  const soloVer = !!hoja.cerrado;
+  // Sin presupuesto hecho antes: es una copia de la orden, sin número propio, y lo dice.
+  const copia = soloVer && !hoja.numero;
+  if (budget.lines.length === 0 || (!hoja.numero && !copia)) {
     return (
       <main className="mx-auto max-w-xl p-6 text-[#0f2a44]">
         <h1 className="text-[26px] font-extrabold">Presupuesto</h1>
-        <p className="mt-2 text-[18px] text-slate-600">{hoja.cerrado || "Añade antes los conceptos del presupuesto en la orden."}</p>
-        <div className="mt-5 flex flex-wrap gap-3">
-          {hoja.cerrado && <Link href={`/ordenes/${id}/hoja`} className="rounded-xl bg-[#0f2a44] px-5 py-3 text-[17px] font-bold text-white">Ver la hoja de la orden</Link>}
-          <Link href={`/ordenes/${id}`} className="rounded-xl border border-slate-400 px-5 py-3 text-[17px] font-bold">Volver a la orden</Link>
-        </div>
+        <p className="mt-2 text-[18px] text-slate-600">Añade antes los conceptos del presupuesto en la orden.</p>
+        <Link href={`/ordenes/${id}`} className="mt-5 inline-block rounded-xl border border-slate-400 px-5 py-3 text-[17px] font-bold">Volver a la orden</Link>
       </main>
     );
   }
@@ -100,12 +101,12 @@ export default function HojaPresupuestoPage() {
         <div className="hoja-barra">
           <Link href={`/ordenes/${id}`} className="hoja-volver" aria-label="Volver a la orden"><I name="back" className="h-6 w-6" /></Link>
           <div className="hoja-titulo">
-            <p>Presupuesto {hoja.numero}</p>
+            <p>Presupuesto {hoja.numero ?? `· orden ${hoja.orden}`}</p>
             <span>{[vehiculo.matricula, cliente.nombre].filter(Boolean).join(" · ")}</span>
           </div>
           {activeUser && (
             <div className="hoja-acciones hoja-acciones3">
-              {hoja.estado !== "NO_ACEPTADO" && !hoja.caducado && <EnviarHoja id={id} tipo="PRESUPUESTO" />}
+              {!soloVer && hoja.estado !== "NO_ACEPTADO" && !hoja.caducado && <EnviarHoja id={id} tipo="PRESUPUESTO" />}
               <button type="button" onClick={() => window.print()} className="hoja-accion hoja-accion-ok" title="Imprimir o guardar en PDF">
                 <I name="download" className="h-5 w-5" /><span>Imprimir <span className="hoja-largo">o PDF</span></span>
               </button>
@@ -115,6 +116,8 @@ export default function HojaPresupuestoPage() {
         <div className="pre-estado">
           {hoja.estado === "ACEPTADO" ? (
             <p className="pre-ok">✓ Aceptado{hoja.decididoPor ? ` por ${hoja.decididoPor}` : ""}{hoja.decididoVia ? ` (${hoja.decididoVia})` : ""} · {diaHora(hoja.decididoEl)}. Sigue como orden.</p>
+          ) : soloVer ? (
+            <p>{hoja.cerrado} Solo se puede ver e imprimir.</p>
           ) : hoja.estado === "NO_ACEPTADO" ? (
             <>
               <p className="pre-no">No aceptado ({hoja.decididoVia}) · {diaHora(hoja.decididoEl)}{hoja.motivo ? ` · ${hoja.motivo}` : ""}</p>
@@ -144,12 +147,16 @@ export default function HojaPresupuestoPage() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/hoja/thermo-king.svg" alt="Thermo King" className="oi-tk" />
             <p className="oi-doc">Presupuesto</p>
-            <p className="oi-num">Nº <b>{hoja.numero}</b></p>
-            <p className="oi-small">Fecha: <b>{dia(hoja.fecha)}</b></p>
-            <p className="oi-small">Válido hasta: <b>{dia(hoja.valido)}</b></p>
+            <p className="oi-num">{copia ? <>Orden <b>{hoja.orden}</b></> : <>Nº <b>{hoja.numero}</b></>}</p>
+            <p className="oi-small">Fecha: <b>{dia(copia ? new Date().toISOString() : hoja.fecha)}</b></p>
+            {!copia && <p className="oi-small">Válido hasta: <b>{dia(hoja.valido)}</b></p>}
             <p className="oi-badge">Servicio Oficial THERMO KING</p>
           </div>
         </header>
+
+        {copia && (
+          <p className="pre-copia">Corresponde a la orden de reparación nº {hoja.orden}{hoja.hecho ? ", con el trabajo ya realizado" : ""}. No sustituye a la orden ni a la factura.</p>
+        )}
 
         <section className="oi-grid2">
           <div className="oi-box">
@@ -189,7 +196,7 @@ export default function HojaPresupuestoPage() {
         <section className="oi-bottom">
           <div className="oi-cond">
             <p><span className="oi-check" /> Sí <span className="oi-check" /> No &nbsp;Deseo recoger las piezas sustituidas de mi vehículo.</p>
-            <p className="oi-small">Este presupuesto no es una orden de reparación ni una factura: el trabajo no se hace hasta que el cliente lo acepta. Si aparece algo más durante la reparación, se avisa al cliente antes de hacerlo.</p>
+            {!copia && <p className="oi-small">Este presupuesto no es una orden de reparación ni una factura: el trabajo no se hace hasta que el cliente lo acepta. Si aparece algo más durante la reparación, se avisa al cliente antes de hacerlo.</p>}
           </div>
           <div className="oi-totals">
             <p><span>Base imponible</span><span>{eur(t.base)}</span></p>
@@ -201,12 +208,12 @@ export default function HojaPresupuestoPage() {
         <section className="oi-signs">
           <div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {hoja.firma ? <img src={hoja.firma} alt="Firma del cliente" className="oi-sign-img" /> : <div className="oi-sign-line" />}
-            <p className="oi-k">Acepto el presupuesto · firma y DNI del cliente</p>
+            {hoja.firma ? <img src={hoja.firma} alt="Firma del cliente" className="oi-sign-img" /> : !copia && <div className="oi-sign-line" />}
+            {!copia && <p className="oi-k">Acepto el presupuesto · firma y DNI del cliente</p>}
             {hoja.estado === "ACEPTADO" && <p className="oi-small">Aceptado{hoja.decididoPor ? ` por ${hoja.decididoPor}` : ""}{hoja.decididoVia ? ` (${hoja.decididoVia})` : ""} · {diaHora(hoja.decididoEl)}</p>}
           </div>
           <div>
-            <div className="oi-sello">{hoja.fecha && <Sello fecha={hoja.fecha} />}</div>
+            <div className="oi-sello">{(copia || hoja.fecha) && <Sello fecha={hoja.fecha ?? new Date().toISOString()} />}</div>
             <p className="oi-k">Firma del taller</p>
           </div>
         </section>
@@ -247,6 +254,7 @@ export default function HojaPresupuestoPage() {
         .pre-estado p { margin: 0; }
         .pre-ok { color: #15803d; }
         .pre-no { color: #b91c1c; }
+        .pre-copia { margin: 10px 0; padding: 6px 10px; border: 1.5px solid #0f2a44; border-radius: 6px; font-size: 12px; font-weight: 700; color: #0f2a44; }
         .pre-enlace { text-decoration: underline; }
         .hoja-screen .pre-tabla { margin-top: 12px; }
         @media (max-width: 900px) { .pre-estado p { flex: 1 1 100%; } .pre-estado .hoja-accion { flex: 1; } .hoja-acciones3 { grid-template-columns: repeat(3, 1fr); } .pre-estado .hoja-accion { height: 44px; padding: 0 16px; font-size: 15px !important; } }

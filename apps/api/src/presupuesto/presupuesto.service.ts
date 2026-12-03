@@ -37,6 +37,7 @@ type Fila = {
   cita: string | null;
   empezado: boolean;
   importada: boolean;
+  orden: string;
   lineas: Array<{ qty: number; price: number }>;
   presupuesto_estado: string | null;
   numero: string | null;
@@ -91,6 +92,7 @@ export class PresupuestoService implements OnModuleInit {
               COALESCE(NULLIF(a.work_type, ''), w.title) AS trabajo, a.end_at AS entrega, a.id AS cita,
               (w.stock_discounted_at IS NOT NULL OR EXISTS (SELECT 1 FROM work_order_time_sessions t WHERE t.work_order_id = w.id)) AS empezado,
               EXISTS (SELECT 1 FROM work_order_documents d WHERE d.work_order_id = w.id) AS importada,
+              COALESCE((SELECT NULLIF(d.data->>'numero', '') FROM work_order_documents d WHERE d.work_order_id = w.id), w.id::text) AS orden,
               COALESCE(b.lines_json, '[]'::jsonb) AS lineas, b.status AS presupuesto_estado,
               'P' || RIGHT(q.year::text, 2) || '-' || LPAD(q.seq::text, 4, '0') AS numero,
               q.issued_at, q.valid_until::text AS valid_until, q.status AS estado,
@@ -144,6 +146,9 @@ export class PresupuestoService implements OnModuleInit {
     const estado: Estado = aceptado ? 'ACEPTADO' : (f.estado ?? 'PENDIENTE');
     return {
       cerrado: this.cerrado(f),
+      orden: f.orden,
+      // Para decirlo en la copia: no vale como presupuesto de algo por hacer
+      hecho: !ANTES.includes(f.status),
       numero: f.numero,
       fecha: f.issued_at,
       valido: f.valid_until,

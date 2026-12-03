@@ -1,10 +1,14 @@
-// Hoja de presupuesto (ver apps/api/src/presupuesto): solo antes de empezar el trabajo.
+// Hoja de presupuesto (ver apps/api/src/presupuesto): con número y respuesta solo antes de empezar el trabajo; después, solo una copia de la orden.
 import { apiFetch, unwrap } from "./ordersApi";
 import type { AuthVia } from "./ordenApi";
 
 export type HojaPresupuesto = {
   /** Por qué ya no se puede hacer ('' = sí). */
   cerrado: string;
+  /** La orden a la que corresponde. */
+  orden: string;
+  /** El trabajo ya está terminado. */
+  hecho: boolean;
   numero: string | null;
   fecha: string | null;
   valido: string | null;
