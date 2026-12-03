@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "../../components/useSession";
+import RevisarOrden from "../../components/RevisarOrden";
 import SignaturePad from "../../components/SignaturePad";
 import FirmarEnOtraPantalla from "../../components/FirmarEnOtraPantalla";
 import ContactoCliente, { useContacto } from "../../components/ContactoCliente";
@@ -475,6 +476,10 @@ export default function OrdenPage() {
       </Sheet>
       <Sheet open={sheet === "entrega"} title="Firma de entrega" onClose={() => setSheet("")}>
         <FirmarEnOtraPantalla id={id} momento="ENTREGA" />
+        <details className="mb-4 rounded-xl border border-slate-300 px-3.5 py-3">
+          <summary className="cursor-pointer text-[17px] font-bold text-[#0f2a44]">Revisar la orden con el cliente</summary>
+          <div className="mt-3"><RevisarOrden id={id} /></div>
+        </details>
         <ContactoCliente contacto={contacto} />
         <SignaturePad orden={id} text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await contacto.guardar(); await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); router.push(`/ordenes/${id}/hoja`); }, "Vehículo entregado.")} />
       </Sheet>

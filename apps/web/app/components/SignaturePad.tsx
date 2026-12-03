@@ -114,7 +114,7 @@ export default function SignaturePad({ text, defaultName, onSave, confirmLabel =
         <p className="mb-1.5 text-[16px] font-semibold text-slate-700">{grande ? "Firma aquí" : "Firma con el dedo"}</p>
         <canvas
           ref={canvasRef}
-          className={`${grande ? "h-64" : "h-48"} w-full touch-none rounded-xl border border-dashed border-slate-400 bg-white`}
+          className={`${grande ? "h-64 [@media(max-height:850px)]:h-40" : "h-48"} w-full touch-none rounded-xl border border-dashed border-slate-400 bg-white`}
           onPointerDown={(e) => { drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const ctx = e.currentTarget.getContext("2d")!; const p = point(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }}
           onPointerMove={(e) => { if (!drawing.current) return; const ctx = e.currentTarget.getContext("2d")!; const p = point(e); ctx.lineTo(p.x, p.y); ctx.stroke(); setHasInk(true); }}
           onPointerUp={() => { drawing.current = false; }}

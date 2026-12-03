@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import SignaturePad from "../components/SignaturePad";
 import ContactoCliente, { useContacto } from "../components/ContactoCliente";
 import { Button } from "../components/ds";
+import RevisarOrden from "../components/RevisarOrden";
 import Comprobar from "./Comprobar";
 import { addSignature, conIva, eur, getBudget, getSummary, listSignatures, type OrdenBudget } from "../core/ordenApi";
 import { cleanClientName, getWorkOrderById, hasNoPlate, vehicleText } from "../core/ordersApi";
@@ -46,6 +47,7 @@ export default function FirmarPage() {
   const [firma, setFirma] = useState<Firma | null>(null);
   const [datos, setDatos] = useState<Datos | null>(null);
   const [comprobar, setComprobar] = useState<{ id: string; via: Via; clave: number } | null>(null);
+  const [revisada, setRevisada] = useState(false);
   const [oficina, setOficina] = useState<string | null>(null);
   const [gracias, setGracias] = useState("");
   const [error, setError] = useState("");
@@ -68,6 +70,7 @@ export default function FirmarPage() {
       setError("");
       setDatos(null);
       setComprobar(null);
+      setRevisada(false);
       setFirma({ id, momento, clave: Date.now() });
       window.history.replaceState(null, "", `/firmar?id=${encodeURIComponent(id)}&m=${momento}`);
     };
@@ -161,14 +164,14 @@ export default function FirmarPage() {
   }
 
   return (
-    <main className="ds flex min-h-screen flex-col bg-white px-6 py-6 text-[#0f2a44]">
+    <main className="ds flex min-h-screen flex-col bg-white px-6 py-6 [@media(max-height:850px)]:py-3 text-[#0f2a44]">
       <header className="mx-auto flex w-full max-w-4xl items-center justify-between">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/hoja/talleres-malu.png" alt="Talleres MALU" className="h-14 w-auto" />
         {!completa && <Button kind="ghost" size="sm" onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}>Pantalla completa</Button>}
       </header>
 
-      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center py-6">
+      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center py-6 [@media(max-height:850px)]:py-2">
         {gracias ? (
           <div className="text-center">
             <p className="text-[44px] font-extrabold">Gracias</p>
@@ -184,9 +187,20 @@ export default function FirmarPage() {
           <p className="text-center text-[26px] text-slate-500">Bienvenido</p>
         ) : !datos ? (
           <p className="text-center text-[22px] text-slate-500">{error || "Un momento…"}</p>
+        ) : firma.momento === "ENTREGA" && !revisada ? (
+          <>
+            <h1 className="text-[32px] font-extrabold tracking-tight">Revisa tu orden</h1>
+            <p className="text-[20px] text-slate-600">{[datos.vehiculo, datos.cliente].filter(Boolean).join(" · ")}</p>
+            <RevisarOrden key={firma.clave} id={firma.id} grande />
+            <button type="button" onClick={() => setRevisada(true)} className="mt-6 h-20 w-full rounded-2xl bg-[#0f2a44] text-[26px] font-bold text-white">Está bien, continuar para firmar</button>
+            <p className="mt-3 text-center text-[18px] text-slate-500">Si algo no está bien, díselo a la oficina antes de firmar.</p>
+          </>
         ) : (
           <>
-            <h1 className="text-[32px] font-extrabold tracking-tight">{firma.momento === "ENTREGA" ? "Firma de entrega" : "Firma de entrada"}</h1>
+            <div className="flex items-center justify-between gap-4">
+              <h1 className="text-[32px] font-extrabold tracking-tight">{firma.momento === "ENTREGA" ? "Firma de entrega" : "Firma de entrada"}</h1>
+              {firma.momento === "ENTREGA" && <button type="button" onClick={() => setRevisada(false)} className="h-14 shrink-0 rounded-xl border-2 border-slate-300 px-5 text-[19px] font-bold">Ver la orden otra vez</button>}
+            </div>
             <p className="mb-5 text-[20px] text-slate-600">{[datos.vehiculo, datos.cliente].filter(Boolean).join(" · ")}</p>
             {datos.lineas.length > 0 && (
               <div className="mb-5 rounded-xl border border-slate-200 px-4">
