@@ -7,8 +7,10 @@ const CHROMIUM = () => process.env.CHROMIUM_PATH || '/usr/bin/chromium';
 
 let cola: Promise<unknown> = Promise.resolve();
 
+export type Hoja = { pdf: Buffer; imagen: Buffer };
+
 /** Una detrás de otra: cada hoja abre un navegador y no conviene abrir varios a la vez. */
-export function hojaEnPdf(orden: number, token: string): Promise<Buffer> {
+export function hojaEnPdf(orden: number, token: string): Promise<Hoja> {
   const trabajo = cola.then(
     () => hacer(orden, token),
     () => hacer(orden, token),
@@ -17,7 +19,7 @@ export function hojaEnPdf(orden: number, token: string): Promise<Buffer> {
   return trabajo;
 }
 
-async function hacer(orden: number, token: string): Promise<Buffer> {
+async function hacer(orden: number, token: string): Promise<Hoja> {
   const puppeteer = await import('puppeteer-core');
   let navegador: Browser | null = null;
   try {
@@ -34,7 +36,7 @@ async function hacer(orden: number, token: string): Promise<Buffer> {
     });
     const page = await navegador.newPage();
     page.setDefaultTimeout(25_000);
-    await page.setViewport({ width: 1100, height: 1400 });
+    await page.setViewport({ width: 860, height: 1200, deviceScaleFactor: 2 });
     await page.emulateTimezone('Europe/Madrid');
     await page.setExtraHTTPHeaders({ 'Accept-Language': 'es-ES' });
     const web = new URL(WEB()).origin;
@@ -60,11 +62,18 @@ async function hacer(orden: number, token: string): Promise<Buffer> {
     await page.evaluate(
       `Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; }))]).then(() => null)`,
     );
+    // La imagen de la hoja (para verla en el móvil o pegarla en un chat), sin botones ni avisos.
+    await page.addStyleTag({
+      content:
+        '.hoja-toolbar, body > aside, [role="dialog"] { display: none !important } article { box-shadow: none !important }',
+    });
+    const articulo = await page.$('article.oi, article.hoja');
+    const imagen = await articulo!.screenshot({ type: 'jpeg', quality: 85 });
     const pdf = await page.pdf({
       printBackground: true,
       preferCSSPageSize: true,
     });
-    return Buffer.from(pdf);
+    return { pdf: Buffer.from(pdf), imagen: Buffer.from(imagen) };
   } finally {
     await navegador?.close().catch(() => undefined);
   }

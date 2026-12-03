@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 
 type DeferredPrompt = Event & {
   prompt: () => Promise<void>;
@@ -10,6 +11,7 @@ type DeferredPrompt = Event & {
 const DISMISS_KEY = "pwa_install_prompt_dismissed_v1";
 
 export function PwaInstallPrompt() {
+  const pathname = usePathname();
   const [deferredPrompt, setDeferredPrompt] = useState<DeferredPrompt | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIos, setIsIos] = useState(false);
@@ -46,7 +48,8 @@ export function PwaInstallPrompt() {
     setDismissed(true);
   }
 
-  if (!showPrompt) return null;
+  // El cliente que abre su hoja (/h) o firma no tiene que instalar nada.
+  if (!showPrompt || pathname?.startsWith("/h/") || pathname?.startsWith("/firmar")) return null;
 
   return (
     <aside className="fixed bottom-[5.4rem] left-1/2 z-[75] w-[calc(100%-1.25rem)] max-w-md -translate-x-1/2 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-xl backdrop-blur sm:hidden">

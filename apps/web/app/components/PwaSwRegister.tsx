@@ -4,7 +4,8 @@ import { useEffect } from "react";
 
 export function PwaSwRegister() {
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
+    // En el móvil del cliente que abre su hoja no se instala nada.
+    if (!("serviceWorker" in navigator) || window.location.pathname.startsWith("/h/")) return;
     navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   }, []);
 

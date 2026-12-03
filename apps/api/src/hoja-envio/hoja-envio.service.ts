@@ -53,6 +53,7 @@ export class HojaEnvioService implements OnModuleInit {
         sent_by TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS image BYTEA;
       CREATE INDEX IF NOT EXISTS idx_sheet_deliveries_wo ON sheet_deliveries(work_order_id);
     `);
   }
@@ -162,8 +163,8 @@ export class HojaEnvioService implements OnModuleInit {
 
   private async pdf(o: Fila, a: Actor) {
     try {
-      const pdf = await hojaEnPdf(Number(o.id), a.token);
-      return { pdf, nombre: this.nombreArchivo(o) };
+      const hoja = await hojaEnPdf(Number(o.id), a.token);
+      return { ...hoja, nombre: this.nombreArchivo(o) };
     } catch (e) {
       this.log.error(
         `No se pudo hacer el PDF de la orden ${o.id}: ${e instanceof Error ? e.message : String(e)}`,
@@ -233,16 +234,16 @@ export class HojaEnvioService implements OnModuleInit {
     const movil = movilLimpio(b.movil);
     if (!movil) throw new BadRequestException('Escribe un móvil válido');
     const o = await this.orden(id);
-    const { pdf, nombre } = await this.pdf(o, a);
+    const { pdf, imagen, nombre } = await this.pdf(o, a);
     await this.guardarContacto(id, { movil }, a);
     const token = randomBytes(18).toString('base64url');
     await this.db.query(
-      'UPDATE sheet_deliveries SET pdf = NULL WHERE expires_at < NOW() AND pdf IS NOT NULL',
+      'UPDATE sheet_deliveries SET pdf = NULL, image = NULL WHERE expires_at < NOW() AND pdf IS NOT NULL',
     );
     await this.db.query(
-      `INSERT INTO sheet_deliveries (work_order_id, channel, recipient, token, filename, pdf, expires_at, sent_by)
-       VALUES ($1, 'WHATSAPP', $2, $3, $4, $5, NOW() + ($6 || ' days')::interval, $7)`,
-      [o.id, movil, token, nombre, pdf, String(DIAS), a.name],
+      `INSERT INTO sheet_deliveries (work_order_id, channel, recipient, token, filename, pdf, image, expires_at, sent_by)
+       VALUES ($1, 'WHATSAPP', $2, $3, $4, $5, $6, NOW() + ($7 || ' days')::interval, $8)`,
+      [o.id, movil, token, nombre, pdf, imagen, String(DIAS), a.name],
     );
     await this.auditar(o.id, 'hoja-enviada', `Hoja preparada para WhatsApp al ${movil}`, a);
     const base = (
@@ -250,7 +251,9 @@ export class HojaEnvioService implements OnModuleInit {
     ).replace(/\/$/, '');
     const texto = `Hola, te enviamos la orden de reparación de ${this.vehiculo(o)}. Puedes verla y guardarla aquí: ${base}/h/${token} (disponible ${DIAS} días). Un saludo, Talleres MALU.`;
     return {
-      whatsapp: `https://wa.me/${numeroWhatsapp(movil)}?text=${encodeURIComponent(texto)}`,
+      numero: numeroWhatsapp(movil),
+      texto,
+      imagen: `/h/${token}/imagen`,
       envios: await this.envios(id, a),
     };
   }
@@ -258,8 +261,13 @@ export class HojaEnvioService implements OnModuleInit {
   /** Lo que abre el cliente con su enlace. */
   async publico(token: string) {
     if (!/^[A-Za-z0-9_-]{24}$/.test(token)) throw new NotFoundException();
-    const res = await this.db.query<{ pdf: Buffer; filename: string }>(
-      'SELECT pdf, filename FROM sheet_deliveries WHERE token = $1 AND pdf IS NOT NULL AND expires_at > NOW()',
+    const res = await this.db.query<{
+      pdf: Buffer;
+      image: Buffer | null;
+      filename: string;
+      expires_at: string;
+    }>(
+      'SELECT pdf, image, filename, expires_at FROM sheet_deliveries WHERE token = $1 AND pdf IS NOT NULL AND expires_at > NOW()',
       [token],
     );
     if (!res.rows[0]) throw new NotFoundException();

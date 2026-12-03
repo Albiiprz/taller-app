@@ -9,9 +9,9 @@ const nextConfig: NextConfig = {
         destination: `${process.env.API_INTERNAL_URL ?? "http://127.0.0.1:3001"}/:path*`,
       },
       {
-        // El enlace corto que recibe el cliente con su hoja en PDF.
-        source: "/h/:token",
-        destination: `${process.env.API_INTERNAL_URL ?? "http://127.0.0.1:3001"}/hoja-publica/:token`,
+        // La hoja (PDF o imagen) del enlace que recibe el cliente; la página es app/h/[token].
+        source: "/h/:token/:que(pdf|imagen)",
+        destination: `${process.env.API_INTERNAL_URL ?? "http://127.0.0.1:3001"}/hoja-publica/:token/:que`,
       },
     ];
   },

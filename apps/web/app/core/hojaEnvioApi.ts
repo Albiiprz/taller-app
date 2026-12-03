@@ -18,8 +18,9 @@ export async function getEnvios(id: string): Promise<Envio[]> {
 export async function enviarPorCorreo(id: string, email: string): Promise<Envio[]> {
   return unwrap(await apiFetch<Envio[]>(`/work-orders/${id}/hoja/email`, post({ email })));
 }
-export async function prepararWhatsapp(id: string, movil: string): Promise<{ whatsapp: string; envios: Envio[] }> {
-  return unwrap(await apiFetch<{ whatsapp: string; envios: Envio[] }>(`/work-orders/${id}/hoja/whatsapp`, post({ movil })));
+export type Whatsapp = { numero: string; texto: string; imagen: string; envios: Envio[] };
+export async function prepararWhatsapp(id: string, movil: string): Promise<Whatsapp> {
+  return unwrap(await apiFetch<Whatsapp>(`/work-orders/${id}/hoja/whatsapp`, post({ movil })));
 }
 
 /** 612345678 → «612 345 678» */

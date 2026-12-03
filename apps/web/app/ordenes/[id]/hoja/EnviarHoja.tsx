@@ -4,10 +4,32 @@
 
 import { useEffect, useState } from "react";
 import { IconoCorreo, IconoWhatsapp } from "../../../components/ContactoCliente";
-import { enviarPorCorreo, getContacto, getEnvios, prepararWhatsapp, verMovil, type Contacto, type Envio } from "../../../core/hojaEnvioApi";
+import { enviarPorCorreo, getContacto, getEnvios, prepararWhatsapp, verMovil, type Contacto, type Envio, type Whatsapp } from "../../../core/hojaEnvioApi";
 
 type Via = "WHATSAPP" | "EMAIL";
 const boton = "inline-flex items-center gap-2 rounded-xl border border-slate-400 bg-white px-4 py-2.5 text-[17px] font-bold text-[#0f2a44]";
+/** En el ordenador, directo a WhatsApp Web (sin la página intermedia); en el móvil, la app. */
+const chat = (w: Whatsapp) => {
+  const texto = encodeURIComponent(w.texto);
+  return window.matchMedia("(pointer: fine) and (min-width: 900px)").matches
+    ? `https://web.whatsapp.com/send?phone=${w.numero}&text=${texto}`
+    : `https://wa.me/${w.numero}?text=${texto}`;
+};
+
+/** Copia la hoja como imagen, para pegarla en el chat con Ctrl + V. */
+async function copiarImagen(url: string) {
+  const png = fetch(url).then(async (r) => {
+    if (!r.ok) throw new Error();
+    const b = await createImageBitmap(await r.blob());
+    const c = document.createElement("canvas");
+    c.width = b.width;
+    c.height = b.height;
+    c.getContext("2d")!.drawImage(b, 0, 0);
+    return new Promise<Blob>((ok, ko) => c.toBlob((x) => (x ? ok(x) : ko(new Error())), "image/png"));
+  });
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+}
+
 const cuando = (iso: string) => new Date(iso).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
 
 export default function EnviarHoja({ id }: { id: string }) {
@@ -18,7 +40,7 @@ export default function EnviarHoja({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [hecho, setHecho] = useState("");
-  const [enlace, setEnlace] = useState("");
+  const [wa, setWa] = useState<Whatsapp | null>(null);
 
   useEffect(() => {
     getEnvios(id).then(setEnvios).catch(() => undefined);
@@ -28,7 +50,7 @@ export default function EnviarHoja({ id }: { id: string }) {
     setVia(v);
     setError("");
     setHecho("");
-    setEnlace("");
+    setWa(null);
     setPara("");
     setContacto(null);
     try {
@@ -44,7 +66,7 @@ export default function EnviarHoja({ id }: { id: string }) {
     setBusy(true);
     setError("");
     setHecho("");
-    setEnlace("");
+    setWa(null);
     // La ventana se abre ya, con el clic; después el navegador la bloquearía.
     const w = via === "WHATSAPP" ? window.open("about:blank", "_blank") : null;
     try {
@@ -54,8 +76,8 @@ export default function EnviarHoja({ id }: { id: string }) {
       } else {
         const r = await prepararWhatsapp(id, para);
         setEnvios(r.envios);
-        setEnlace(r.whatsapp);
-        if (w) { w.opener = null; w.location.href = r.whatsapp; }
+        setWa(r);
+        if (w) { w.opener = null; w.location.href = chat(r); }
         setHecho("WhatsApp abierto con el mensaje escrito: solo falta pulsar enviar.");
       }
     } catch (e) {
@@ -93,7 +115,13 @@ export default function EnviarHoja({ id }: { id: string }) {
                 {sinCorreo && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[15px] text-amber-900">Falta poner el correo del taller en el servidor. Hasta entonces no se puede enviar por email.</p>}
                 {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[15px] font-semibold text-red-600">{error}</p>}
                 {hecho && <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-[15px] font-semibold text-green-700">{hecho}</p>}
-                {enlace && <a href={enlace} target="_blank" rel="noreferrer" className="mt-2 inline-block text-[15px] font-semibold text-[#0f2a44] underline">Abrir WhatsApp otra vez</a>}
+                {wa && (
+                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[15px] font-semibold text-[#0f2a44]">
+                    <a href={chat(wa)} target="_blank" rel="noreferrer" className="underline">Abrir WhatsApp otra vez</a>
+                    <a href={`whatsapp://send?phone=${wa.numero}&text=${encodeURIComponent(wa.texto)}`} className="hidden underline lg:inline">Abrir en el programa de WhatsApp</a>
+                    <button type="button" className="hidden underline lg:inline" onClick={() => void copiarImagen(wa.imagen).then(() => setHecho("Hoja copiada como imagen: pégala en el chat con Ctrl + V."), () => setError("No se ha podido copiar la imagen."))}>Copiar la hoja como imagen</button>
+                  </div>
+                )}
                 <button type="button" disabled={busy || !para.trim() || !!sinCorreo} onClick={() => void enviar()}
                   className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0f2a44] text-[17px] font-bold text-white disabled:opacity-50">
                   {busy ? "Preparando el PDF…" : via === "EMAIL" ? "Enviar con el PDF" : "Enviar por WhatsApp"}

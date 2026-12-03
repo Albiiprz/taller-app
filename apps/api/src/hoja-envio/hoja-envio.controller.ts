@@ -2,8 +2,10 @@ import {
   Body,
   Controller,
   Get,
+  NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -72,22 +74,44 @@ export class HojaEnvioController {
   }
 }
 
+const PRIVADO = {
+  'Cache-Control': 'private, no-store',
+  'X-Robots-Tag': 'noindex, nofollow',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+};
+
 /** Sin sesión: el cliente abre su hoja con el enlace que recibió. */
 @Controller('hoja-publica')
 export class HojaPublicaController {
   constructor(private readonly svc: HojaEnvioService) {}
 
-  @Get(':token')
-  async ver(@Param('token') token: string, @Res() res: Response) {
+  @Get(':token/datos')
+  async datos(@Param('token') token: string, @Res() res: Response) {
     const h = await this.svc.publico(token);
-    res.set({
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${h.filename}"`,
-      'Cache-Control': 'private, no-store',
-      'X-Robots-Tag': 'noindex, nofollow',
-      'Referrer-Policy': 'no-referrer',
-      'X-Content-Type-Options': 'nosniff',
-    });
-    res.send(h.pdf);
+    res.set(PRIVADO).json({ caduca: h.expires_at, imagen: !!h.image });
+  }
+
+  @Get(':token/imagen')
+  async imagen(@Param('token') token: string, @Res() res: Response) {
+    const h = await this.svc.publico(token);
+    if (!h.image) throw new NotFoundException();
+    res.set({ ...PRIVADO, 'Content-Type': 'image/jpeg' }).send(h.image);
+  }
+
+  @Get(':token/pdf')
+  async pdf(
+    @Param('token') token: string,
+    @Query('ver') ver: string | undefined,
+    @Res() res: Response,
+  ) {
+    const h = await this.svc.publico(token);
+    res
+      .set({
+        ...PRIVADO,
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `${ver ? 'inline' : 'attachment'}; filename="${h.filename}"`,
+      })
+      .send(h.pdf);
   }
 }
