@@ -54,6 +54,7 @@ export function numero(raw: string): number | null {
   let s = raw
     .trim()
     .replace(/€|EUR|%/gi, '')
+    .replace(/(?<=\d)E$/, '') // «49,00E» es 49,00 €
     .replace(/[|]/g, '');
   if (/\d/.test(s) && /^[-\dOolI.,]+-?$/.test(s))
     s = s.replace(/[Oo]/g, '0').replace(/[lI]/g, '1');
@@ -116,12 +117,18 @@ function juntar(f: Fila): Fila {
       /^[-\dhlI|]{1,6}[.,]$/.test(u.t) &&
       /^\d{2,4}$/.test(p.t) &&
       pegadas(u, p, 0.4);
+    // «88» «,78»
+    const centimos =
+      u &&
+      /^\d{1,5}$/.test(u.t) &&
+      /^[.,]\d{2}$/.test(p.t) &&
+      pegadas(u, p, 0.5);
     const letrasSueltas =
       u &&
       /^[A-ZÑ]+$/.test(u.t) &&
       /^[A-ZÑ]+[.,]?$/.test(p.t) &&
-      (u.t.length <= 2 || p.t.length <= 2) &&
-      pegadas(u, p, 0.06);
+      (u.t.length <= 3 || p.t.length <= 3) &&
+      pegadas(u, p, u.t.length <= 2 || p.t.length <= 2 ? 0.06 : 0.02);
     const titulo =
       u && /^n?\.?albaran$/.test(limpio(u.t + p.t)) && pegadas(u, p, 0.6);
     // «h» «o,» «00» → 10,00 · «28/09/202» «6»
@@ -131,7 +138,7 @@ function juntar(f: Fila): Fila {
       ((/^[\dhH|lI][\doO]{0,4}[.,]?[\doOpb]{0,3}$/.test(u.t + p.t) &&
         /\d|^[hH|][oO][.,]?$/.test(u.t + p.t)) ||
         (/^\d{1,2}\/\d{1,2}\/\d{1,3}$/.test(u.t) && /^\d{1,2}$/.test(p.t)));
-    if (decimales || cifras || letrasSueltas || titulo)
+    if (decimales || centimos || cifras || letrasSueltas || titulo)
       out[out.length - 1] = unir(u, p);
     else out.push(p);
   }
@@ -146,6 +153,21 @@ function juntar(f: Fila): Fila {
   );
 }
 
+/** A qué altura debería estar la siguiente palabra de un renglón, según su pendiente. */
+function siguiente(f: Fila, p: Palabra): number {
+  const u = f[f.length - 1];
+  const tramo = u.x1 - f[0].x0;
+  if (f.length < 3 || tramo < alto(u) * 8) return medio(u);
+  const n = f.length;
+  const xs = f.map((w) => (w.x0 + w.x1) / 2);
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = f.reduce((a, w) => a + medio(w), 0) / n;
+  const sxx = xs.reduce((a, x) => a + (x - mx) ** 2, 0);
+  const sxy = f.reduce((a, w, i) => a + (xs[i] - mx) * (medio(w) - my), 0);
+  const m = Math.max(-0.04, Math.min(0.04, sxx ? sxy / sxx : 0));
+  return medio(u) + m * ((p.x0 + p.x1) / 2 - (u.x0 + u.x1) / 2);
+}
+
 /** Palabras → renglones, siguiendo la pendiente si la foto está algo torcida. */
 export function enFilas(palabras: Palabra[]): Fila[] {
   const filas: Fila[] = [];
@@ -156,8 +178,11 @@ export function enFilas(palabras: Palabra[]): Fila[] {
       const u = f[f.length - 1];
       if (p.x0 < u.x1 - alto(u)) continue;
       const d = Math.abs(medio(p) - medio(u));
-      if (d < Math.min(alto(p), alto(u)) * 0.55 && d < dist) {
-        dist = d;
+      // Si la hoja está curvada, el renglón sigue su propia pendiente
+      const d2 = Math.abs(medio(p) - siguiente(f, p));
+      const h = Math.min(alto(p), alto(u));
+      if ((d < h * 0.55 || (d2 < h * 0.5 && d < h * 0.85)) && d2 < dist) {
+        dist = d2;
         mejor = f;
       }
     }
@@ -170,11 +195,11 @@ export function enFilas(palabras: Palabra[]): Fila[] {
 const TITULOS: Array<[Tipo, RegExp]> = [
   [
     'ref',
-    /^(referencia|ref|refer|referenc|codigo|cod|articulo|art|cod\.?articulo|ref\.?articulo|n\.?articulo)\.?$/,
+    /^(referencia|ref|refer|referenc|codigo|cod|articulo|art|cod\.?articulo|cod\.?art|ref\.?articulo|n\.?articulo)\.?$/,
   ],
   [
     'desc',
-    /^(denominacion|descripcion|descrip|concepto|detalle|producto|designacion|material)\.?$/,
+    /^(denominacion|descripcion|decripcion|descrip|concepto|detalle|producto|designacion|material)\.?$/,
   ],
   [
     'cant',
@@ -189,7 +214,7 @@ const TITULOS: Array<[Tipo, RegExp]> = [
   ['iva', /^(iva|%iva|i\.v\.a)\.?$/],
   [
     'otro',
-    /^(familia|fam|marca|almacen|alm|lote|pedido|fecha|bultos|ubicacion|linea|lin|pos|posicion|agente)\.?$/,
+    /^(familia|fam|marca|almacen|alm|lote|pedido|fecha|bultos|ubicacion|linea|lin|pos|posicion|peso|agente)\.?$/,
   ],
 ];
 const tipoTitulo = (w: string): Tipo | null => {
@@ -390,7 +415,17 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
     }
   }
   // Sin cuentas ni columnas, un renglón suelto no es una línea
-  if (!k && (cantidad === null || !cols.length)) return null;
+  if (cantidad !== null && Math.abs(cantidad) > 99_999 && !k) cantidad = null;
+  // Sin precios y con la cantidad ilegible: si hay código y nombre en su sitio, se propone para rellenarla
+  const codigo = f.find((p) => columnaDe(p, cols)?.tipo === 'ref');
+  const sinCantidad =
+    !hayPrecios &&
+    !!desc &&
+    cols.some((c) => c.tipo === 'cant') &&
+    f.some((p) => columnaDe(p, cols)?.tipo === 'ref' && /\d{4}/.test(p.t)) &&
+    !!codigo &&
+    f.some((p) => /^[A-Za-z]{3}/.test(p.t) && p.x0 > codigo.x1);
+  if (!k && ((cantidad === null && !sinCantidad) || !cols.length)) return null;
 
   const textos = f.filter((p) => {
     if (usados.has(p)) return false;
@@ -430,7 +465,16 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
       ref
         ? Math.abs((t[0].x0 + t[t.length - 1].x1) / 2 - (ref.x0 + ref.x1) / 2)
         : -texto(t).length;
-    referencia = texto([...codigos].sort((a, b) => lejos(a) - lejos(b))[0]);
+    const cerca = [...codigos].sort((a, b) => lejos(a) - lejos(b))[0];
+    // «001 | 025001582»: el 001 es la posición, la referencia es la otra
+    const largo = [...codigos].sort(
+      (a, b) => texto(b).length - texto(a).length,
+    )[0];
+    referencia = texto(
+      /^0*\d{1,3}$/.test(texto(cerca)) && texto(largo).length >= 5
+        ? largo
+        : cerca,
+    );
     resto.push(...trozos.slice(letra).flat());
   } else if (ref) {
     const cerca = textos.filter((p) => columnaDe(p, cols)?.tipo === 'ref');
@@ -450,6 +494,9 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
         r.push(p);
       else resto.push(p);
     }
+    // «0 1544986»: una cifra suelta delante es una mancha
+    if (r.length > 1 && /^\d$/.test(r[0].t) && /^\d{5,}$/.test(r[1].t))
+      r.shift();
     if (inicio) referencia = r.map((p) => p.t).join(' ');
     for (const p of textos)
       if (!cerca.includes(p) && !otras.includes(p)) resto.push(p);
@@ -479,6 +526,10 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
   if (boli > 0) resto.splice(boli);
   const descripcion = texto(resto)
     .replace(/^[-.·:|]+\s*/, '')
+    // «4 , 8X200» y «3X2 . 5» son 4,8X200 y 3X2.5
+    .replace(/(\d)\s*([.,])\s+(?=\d)/g, '$1$2')
+    .replace(/(\d)\s+([.,])(?=\d)/g, '$1$2')
+    .replace(/\s+"$/, '"')
     .trim();
   if (!referencia && !descripcion) return null;
   if (!/[a-z]{2}/i.test(descripcion) && !referencia) return null;
@@ -497,11 +548,10 @@ function fechaDe(filas: Fila[]): string {
   const todas: Array<{ d: string; puntos: number }> = [];
   filas.forEach((f, i) => {
     const t = texto(f);
-    for (const m of t
-      .replace(/\s*([/.-])\s*/g, '$1')
-      .matchAll(
-        /(?<!\d)(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2})|[/.,-](20\d{2}))(?!\d)/g,
-      )) {
+    for (const m of t.replace(/\s*([/.-])\s*/g, '$1').matchAll(
+      // La segunda barra a veces se pierde: 24/112026
+      /(?<!\d)(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2})|[/.,-]?(20\d{2}))(?!\d)/g,
+    )) {
       const dia = Number(m[1]);
       const mes = Number(m[2]);
       const a = m[4] ?? `20${m[3]}`;
@@ -537,7 +587,11 @@ export function valorDe(
 
 function numeroAlbaran(filas: Fila[]): string {
   const esNum = (s: string) =>
-    /\d{2}/.test(s) && !/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(s);
+    /\d{2}/.test(s) &&
+    !/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(s) &&
+    // Ni un CIF (debajo de «ALBARÁN» suele venir el del cliente)
+    !/^[A-HJNP-SUVW]-?\d{8}$/.test(s);
+  // Primero, el que lo pone en el mismo renglón («N.º de albarán 01/0/140911»); si no, debajo del título
   for (let i = 0; i < filas.length; i++) {
     const f = filas[i];
     const k = f.findIndex(
@@ -550,21 +604,36 @@ function numeroAlbaran(filas: Fila[]): string {
     let prev = f[k];
     for (const p of f.slice(k)) {
       const t = p === f[k] ? p.t.replace(/^.*albar[aá]n[^\w]*/i, '') : p.t;
-      if (p !== f[k] && p.x0 - prev.x1 > alto(p) * 4) break;
+      if (p !== f[k] && p.x0 - prev.x1 > alto(p) * 5) break;
       prev = p;
       const s = t
         .replace(/^(n[º°o.]*|num\.?|numero|de|entrega)[:.]?$/i, '')
         .replace(/^n[º°][.:]?/i, '')
         .replace(/^[:.]+/, '');
-      if (!s || /^(de|entrega|n[uú]mero|num|n|no|n[º°o])[.:]*$/i.test(s))
+      if (
+        !s ||
+        /^(de|entrega|cliente|albar[aá]n|n[uú]mero|num|n|no|n[º°o])[.:]*$/i.test(
+          s,
+        )
+      )
         continue;
       if (!/[\dA-Z/-]/.test(s) || /^[A-Z]?[a-zá-ú]{3,}/.test(s)) break;
       der.push(s);
     }
     if (der.some(esNum)) {
       const h = der.findIndex(esNum);
-      return der.slice(0, h + 1).join(' ');
+      // «2026 | 7410»: el año y el número en dos casillas
+      const dos = /^20\d\d$/.test(der[h]) && /^\d{2,}$/.test(der[h + 1] ?? '');
+      return der.slice(0, h + (dos ? 2 : 1)).join(' ');
     }
+  }
+  for (let i = 0; i < filas.length; i++) {
+    const f = filas[i];
+    const k = f.findIndex(
+      (p) =>
+        /albaran|albar/.test(limpio(p.t)) && !/albaranes/.test(limpio(p.t)),
+    );
+    if (k < 0 || /total/.test(limpio(texto(f)))) continue;
     // Título con el número debajo
     const ini = f.slice(0, k + 1);
     let x0 = f[k].x0;
@@ -574,10 +643,24 @@ function numeroAlbaran(filas: Fila[]): string {
       j--
     )
       x0 = ini[j].x0;
-    const v = valorDe(filas, i, x0, f[k].x1, alto(f[k]) * 0.8).filter(
-      (p) => !/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(p.t),
-    );
-    if (v.some((p) => esNum(p.t))) return texto(v).trim();
+    // El primer renglón de debajo que tenga un número (no un CIF ni una fecha)
+    for (let j = i; j < Math.min(filas.length - 1, i + 8); j++) {
+      const v = valorDe(
+        filas.slice(0, j + 2),
+        j,
+        x0,
+        f[k].x1,
+        alto(f[k]) * 0.8,
+      ).filter((p) => !/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(p.t));
+      if (v.length && medio(v[0]) - medio(f[k]) > alto(f[k]) * 7) break;
+      const ini = v.findIndex(
+        (p) => esNum(p.t) || /^[A-Z]{1,3}\d{0,3}$/.test(p.t),
+      );
+      const num = v
+        .slice(Math.max(0, ini))
+        .filter((p) => !/^albar[aá]n$/i.test(p.t));
+      if (num.some((p) => esNum(p.t))) return texto(num).trim();
+    }
   }
   // Casilla «Albarán» con el número unos renglones más abajo («Número de entrega»)
   const todas = filas.flat();
@@ -607,7 +690,7 @@ function proveedorDe(filas: Fila[]): { nombre: string; cif: string } {
     for (const p of f) {
       for (const m of p.t.toUpperCase().matchAll(CIF)) {
         const c = cifLimpio(m[1]);
-        if (c !== CIF_MALU && !cif) cif = c;
+        if (c !== CIF_MALU && !cif && cifReal(c)) cif = c;
       }
     }
   }
@@ -615,7 +698,7 @@ function proveedorDe(filas: Fila[]): { nombre: string; cif: string } {
     for (const f of filas) {
       const m = [...texto(f).toUpperCase().matchAll(CIF)]
         .map((x) => cifLimpio(x[1]))
-        .find((c) => c !== CIF_MALU);
+        .find((c) => c !== CIF_MALU && cifReal(c));
       if (m) {
         cif = m;
         break;
@@ -640,6 +723,17 @@ function conCorreo(filas: Fila[], nombre: string): string {
     const antes = dominio.slice(0, d.length - w.length).toLowerCase();
     if (GENERICAS.test(antes)) return `${antes.toUpperCase()} ${nombre}`;
   }
+  // «TODOPRESIONTALAVERA» y todopresion@gmail.com → TODOPRESION TALAVERA
+  for (const p of filas.flat()) {
+    const cuenta = /([a-z0-9]{5,})@/i.exec(p.t.replace(/^.*:/, ''))?.[1];
+    const [uno, ...mas] = nombre.split(/(?=,|\s)/);
+    if (
+      cuenta &&
+      uno.length >= cuenta.length + 4 &&
+      igualar(uno).startsWith(igualar(cuenta))
+    )
+      return `${uno.slice(0, cuenta.length)} ${uno.slice(cuenta.length)}${mas.join('')}`;
+  }
   return nombre;
 }
 
@@ -652,6 +746,13 @@ export function cifValido(n: string) {
     s += x > 9 ? x - 9 : x;
   }
   return (10 - (s % 10)) % 10 === Number(n[7]);
+}
+
+/** CIF o NIF con su control bien: si no, es un número cualquiera o está mal leído. */
+function cifReal(c: string) {
+  const dni = /^(\d{8})([A-Z])$/.exec(c);
+  if (dni) return 'TRWAGMYFPDXBNJZSQVHLCKE'[Number(dni[1]) % 23] === dni[2];
+  return cifValido(c.slice(1));
 }
 
 /** «C.I.F. nº 45017845»: si la letra no se lee, sale del tipo de empresa (S.L. → B, S.A. → A). */
@@ -766,7 +867,10 @@ function nombreProveedor(filas: Fila[]): string {
       const s = texto(t)
         .replace(/\s+/g, ' ')
         .trim()
-        .replace(/ S\.1\.?$/, ' S.L.');
+        .replace(/ S\.1\.?$/, ' S.L.')
+        .replace(/(?:,\s?|\s)S\.\.$/, ', S.L.')
+        // «JUCARS.L.»: el tipo de empresa pegado al nombre
+        .replace(/([A-ZÁÉÍÓÚÑ]{4,})(S\.\s?[LA]\.)(?=$|\s)/, '$1 $2');
       const m = FORMA.exec(s);
       if (!m || /\bMALU\b/i.test(s)) continue;
       // Hacia atrás desde la forma: solo las palabras del nombre («…contactar con TDN S A» → TDN)
@@ -809,12 +913,21 @@ function nombreProveedor(filas: Fila[]): string {
           .toUpperCase()
           .split('')
           .join('.') + '.';
+      // «FERRETERiA»: una letra suelta en minúscula es un fallo de lectura
+      if (n.replace(/[^a-zà-ÿ]/g, '').length <= 1) n = n.toUpperCase();
       candidatos.push({ nombre: `${n}, ${forma}`, puntos });
     }
   }
   // Si no hay otra cosa, el nombre del correo o la web
   for (const p of palabras) {
-    const d = /(?:@|www\.)([a-z0-9-]{4,})\./i.exec(p.t)?.[1]?.toLowerCase();
+    const correo = /([a-z0-9.-]{5,})@([a-z0-9-]{4,})\./i.exec(
+      p.t.replace(/^.*:/, ''),
+    );
+    // «todopresion@gmail.com»: el nombre está delante de la arroba
+    const d =
+      correo && /^(gmail|hotmail|yahoo|outlook)$/i.test(correo[2])
+        ? correo[1].toLowerCase()
+        : /(?:@|www\.)([a-z0-9-]{4,})\./i.exec(p.t)?.[1]?.toLowerCase();
     if (
       !d ||
       /^(gmail|hotmail|yahoo|outlook|telefonica|aepd)$/.test(d) ||
@@ -923,11 +1036,17 @@ function totales(filas: Fila[], desde: number, sumaLineas: number) {
     )
     .map((n) => (abono ? { p: n.p, v: Math.abs(n.v) } : n));
   // Base + IVA = total: se busca el trío que cuadra (mejor si la base es la suma de las líneas)
+  const sinIva = filas
+    .slice(desde)
+    .some((f) =>
+      /(?<![\d.,])0(?:[.,]00)?\s*%\s*[i1l]?\.?v\.?a/i.test(texto(f)),
+    );
   let puntos = -0.5;
   for (const b of nums)
     for (const t of nums) {
       if (b === t || t.v < b.v) continue;
-      for (const tipo of [21, 10, 4]) {
+      // Sin IVA solo si lo pone: «0 % I.V.A.» y la base y el total iguales
+      for (const tipo of sinIva ? [21, 10, 4, 0] : [21, 10, 4]) {
         const cuota = red((b.v * tipo) / 100);
         if (b.v <= 0 || Math.abs(b.v + cuota - t.v) > 0.021) continue;
         const i = nums.find(
@@ -983,6 +1102,27 @@ function totales(filas: Fila[], desde: number, sumaLineas: number) {
   return { base, iva, total };
 }
 
+/** Dónde empieza el nombre de la pieza en su renglón. */
+function inicioNombre(f: Fila, l: LineaAlbaran): number | null {
+  const w = l.descripcion.split(' ')[0];
+  return w.length > 1 ? (f.find((p) => p.t === w)?.x0 ?? null) : null;
+}
+
+/** El renglón de debajo sigue el nombre: empieza justo donde él, con la misma letra y sin datos del pedido. */
+function sigueNombre(f: Fila, u: { alto: number; x: number | null }): boolean {
+  const t = texto(f);
+  return (
+    u.x !== null &&
+    Math.abs(f[0].x0 - u.x) < u.alto * 0.8 &&
+    alto(f[0]) > u.alto * 0.75 &&
+    alto(f[0]) < u.alto * 1.3 &&
+    f[f.length - 1].x1 - f[0].x0 < u.alto * 22 &&
+    !/[:#]|pedido|origen|origin|albaran|lote|n\.? ?serie|entrega/i.test(
+      limpio(t) + t.replace(/[^:#]/g, ''),
+    )
+  );
+}
+
 /** Portes, embalajes, gastos…: se pagan, pero no van al inventario. */
 export const noEsPieza = (descripcion: string) =>
   /^(portes?|transportes?|envios?|gastos?|embalajes?|envases?|cargos? (de|por|en) \w+)\b|^(cargos?|total|importe) portes?\b|\bportes\b/.test(
@@ -1019,8 +1159,7 @@ function importesPortes(filas: Fila[], desde: number): number[] {
                 d: Math.max(p.x0 - palabra.x1, palabra.x0 - p.x1, 0),
               }))
               .filter(
-                (x) =>
-                  x.d < alto(palabra) * 2 && /\d[.,]\d{2}/.test(x.p.t),
+                (x) => x.d < alto(palabra) * 2 && /\d[.,]\d{2}/.test(x.p.t),
               )
               .sort((x, y) => x.d - y.d)
               .slice(0, 1)
@@ -1067,7 +1206,7 @@ export function parseAlbaran(hoja: Hoja): Albaran {
   const ini = cab ? cab.i + 1 : 0;
   const lineas: LineaAlbaran[] = [];
   let fin = filas.length;
-  let ultima: { y: number; alto: number } | null = null;
+  let ultima: { y: number; alto: number; x: number | null } | null = null;
   for (let i = ini; i < filas.length; i++) {
     const f = filas[i];
     const t = limpio(texto(f));
@@ -1085,7 +1224,7 @@ export function parseAlbaran(hoja: Hoja): Albaran {
     }
     if (l) {
       lineas.push(l);
-      ultima = { y: medio(f[0]), alto: alto(f[0]) };
+      ultima = { y: medio(f[0]), alto: alto(f[0]), x: inicioNombre(f, l) };
     } else if (cab && ultima && lineas.length) {
       // Renglón de texto justo debajo, en la columna de la descripción: sigue el nombre
       const d = cab.cols.find((c) => c.tipo === 'desc');
@@ -1094,14 +1233,24 @@ export function parseAlbaran(hoja: Hoja): Albaran {
       if (
         d &&
         cerca &&
-        u.descripcion.length < 12 &&
+        texto(f).length > 4 &&
         // Lo escrito a mano se lee mal: no se añade al nombre
         f.every((p) => p.seguro > 0.9) &&
-        texto(f).length > 4 &&
-        f.every((p) => columnaDe(p, cab.cols)?.tipo === 'desc')
+        ((u.descripcion.length < 12 &&
+          f.every((p) => columnaDe(p, cab.cols)?.tipo === 'desc')) ||
+          sigueNombre(f, ultima))
       )
-        u.descripcion = `${u.descripcion} ${texto(f)}`.trim();
+        u.descripcion = `${u.descripcion} ${texto(f)}`
+          .replace(/\s+"$/, '"')
+          .trim();
     }
+  }
+  // Sin precios: si las demás llevan referencia, un renglón sin ella es texto («Custom Code: 82060000»)
+  if (lineas.some((l) => /\d/.test(l.referencia) && l.importe === null)) {
+    const con = lineas.filter(
+      (l) => /\d/.test(l.referencia) || l.importe !== null,
+    );
+    lineas.splice(0, lineas.length, ...con);
   }
   // Si las cuentas salen, un renglón sin precio ni importe es texto del pie
   if (lineas.some((l) => l.cuadra)) {

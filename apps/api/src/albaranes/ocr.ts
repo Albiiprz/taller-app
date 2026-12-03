@@ -238,7 +238,13 @@ function huecosDe(r: Imagen): Hueco[] {
 async function enTrozos(img: Imagen, c: Caja): Promise<Caja[]> {
   const ancho = c.x1 - c.x0;
   const alto = c.y1 - c.y0;
-  if (ancho < alto * 24) return [c];
+  // Renglón inclinado: la caja sale más alta que la letra y se lee mal. Se corta siguiendo su pendiente.
+  const pend =
+    Math.abs(c.angulo) < 8 ? Math.tan((c.angulo * Math.PI) / 180) : 0;
+  const caida = Math.abs(pend) * ancho;
+  const letra = Math.max(alto * 0.35, alto - caida);
+  const inclinado = caida > letra * 0.5 && ancho > letra * 16;
+  if (ancho < letra * (inclinado ? 16 : 24)) return [c];
   const left = Math.max(0, Math.floor(c.x0));
   const top = Math.max(0, Math.floor(c.y0));
   const width = Math.min(img.w - left, Math.ceil(ancho));
@@ -250,7 +256,10 @@ async function enTrozos(img: Imagen, c: Caja): Promise<Caja[]> {
       .resize(w, 48, { fit: 'fill' }),
   );
   const huecos = huecosDe(r);
-  const partes = Math.ceil(ancho / (alto * 16));
+  const partes = Math.max(
+    2,
+    Math.ceil(ancho / (letra * (inclinado ? 10 : 16))),
+  );
   const cortes: number[] = [];
   for (let i = 1; i < partes; i++) {
     const ideal = i / partes;
@@ -260,11 +269,21 @@ async function enTrozos(img: Imagen, c: Caja): Promise<Caja[]> {
     if (mejor) cortes.push(mejor.x);
   }
   const bordes = [0, ...cortes, 1];
-  return bordes.slice(1).map((b, i) => ({
-    ...c,
-    x0: c.x0 + bordes[i] * ancho,
-    x1: c.x0 + b * ancho,
-  }));
+  return bordes.slice(1).map((b, i) => {
+    const x0 = c.x0 + bordes[i] * ancho;
+    const x1 = c.x0 + b * ancho;
+    if (!inclinado) return { ...c, x0, x1 };
+    const centro =
+      (c.y0 + c.y1) / 2 + pend * ((x0 + x1) / 2 - (c.x0 + c.x1) / 2);
+    const mitad = letra / 2 + (Math.abs(pend) * (x1 - x0)) / 2;
+    return {
+      ...c,
+      x0,
+      x1,
+      y0: Math.max(0, centro - mitad),
+      y1: Math.min(img.h, centro + mitad),
+    };
+  });
 }
 
 /** Lee un renglón; cada letra lleva su posición (0–1 a lo ancho del recorte). */
