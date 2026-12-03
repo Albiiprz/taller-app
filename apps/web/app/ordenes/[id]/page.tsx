@@ -260,6 +260,17 @@ export default function OrdenPage() {
   const [noteText, setNoteText] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
   const router = useRouter();
+  // De dónde se venía (Hoy, Taller, Calendario…), para la flecha de volver.
+  const [volver, setVolver] = useState("/inicio");
+  useEffect(() => {
+    try {
+      const clave = `ds-volver-${id}`;
+      const antes = sessionStorage.getItem("ds-ruta-antes") ?? "";
+      const propia = antes.split("?")[0] === `/ordenes/${id}`;
+      if (antes.startsWith("/") && !antes.startsWith("//") && !propia) sessionStorage.setItem(clave, antes);
+      setVolver(sessionStorage.getItem(clave) || "/inicio");
+    } catch { /* sin memoria: a Hoy */ }
+  }, [id]);
   const contacto = useContacto(isOffice && (sheet === "entrada" || sheet === "entrega") ? id : null);
 
   const say = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 3000); };
@@ -324,11 +335,17 @@ export default function OrdenPage() {
   const saveLines = (lines: BudgetLine[]) => run(() => saveBudgetLines(id, lines));
 
   return (
-    <Shell back="/inicio" right={<StepPill step={step} />}>
+    <Shell back={volver}>
+      <Link href={volver} className="-ml-1.5 mb-3 hidden items-center gap-1 rounded-lg py-1 pl-0.5 pr-3 text-[16px] font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-[#0f2a44] lg:inline-flex">
+        <I name="back" className="h-5 w-5" /> Volver
+      </Link>
       {/* Cabecera del vehículo */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+          <h1 className={`min-w-0 font-extrabold leading-none tracking-tight text-[#0f2a44] ${hasNoPlate(ot.plate) ? "text-[34px]" : "text-[48px]"}`}>{ot.plate}</h1>
+          <span className="ml-auto inline-flex"><StepPill step={step} /></span>
+      </div>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
-          <h1 className={`font-extrabold leading-none tracking-tight text-[#0f2a44] ${hasNoPlate(ot.plate) ? "text-[34px]" : "text-[48px]"}`}>{ot.plate}</h1>
           {hasNoPlate(ot.plate) && isOffice && ot.appointmentId && (
             <Link href={`/citas/${ot.appointmentId}?volver=/ordenes/${id}`} className="mt-2 inline-block text-[16px] font-semibold text-amber-700 underline underline-offset-4">Añadir la matrícula</Link>
           )}
@@ -528,7 +545,6 @@ export default function OrdenPage() {
 
       <Toast message={toast} />
       {busy && <span className="sr-only">Guardando…</span>}
-      <Link href="/inicio" className="sr-only">Volver</Link>
     </Shell>
   );
 }

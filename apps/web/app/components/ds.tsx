@@ -85,7 +85,7 @@ export function I({ name, className = "h-5 w-5", strokeWidth = 1.8 }: { name: Ic
 export function Wordmark({ className = "text-[22px]", corto = false }: { className?: string; corto?: boolean }) {
   return (
     <span className={`${className} tracking-tight text-[#0f2a44]`}>
-      <span className={corto ? "hidden min-[440px]:inline" : undefined}>Talleres </span><b className="font-extrabold">MALU</b>
+      <span className={corto ? "hidden min-[360px]:inline" : undefined}>Talleres </span><b className="font-extrabold">MALU</b>
     </span>
   );
 }
@@ -204,6 +204,17 @@ export function Shell({ children, back, title, right, wide = false, full = false
     return () => window.removeEventListener("ds-alerts", on);
   }, []);
 
+  // La pantalla de antes, para las flechas de volver (la hoja y la firma no cuentan: no llevan este marco).
+  useEffect(() => {
+    try {
+      const ahora = window.location.pathname + window.location.search;
+      const antes = sessionStorage.getItem("ds-ruta");
+      if (antes === ahora) return;
+      if (antes) sessionStorage.setItem("ds-ruta-antes", antes);
+      sessionStorage.setItem("ds-ruta", ahora);
+    } catch { /* ignore */ }
+  }, [pathname]);
+
   // Avisos sin leer (bandeja de /avisos): al abrir, cada minuto y cuando llega uno nuevo al móvil.
   const [unread, setUnread] = useState(unreadCache);
   useEffect(() => {
@@ -246,8 +257,8 @@ export function Shell({ children, back, title, right, wide = false, full = false
               <I name="back" className="h-7 w-7" />
             </Link>
           )}
-          {/* Con el estado a la derecha (la orden), en móviles estrechos solo «MALU», y en los muy estrechos la flecha. */}
-          <Link href={nav.home} aria-label="Talleres MALU, inicio" className={right && back ? "hidden shrink-0 min-[360px]:block" : "shrink-0"}><Wordmark corto={!!right} className={title ? "text-[18px] min-[400px]:text-[19px] sm:text-[22px]" : undefined} /></Link>
+          {/* Con la flecha de volver, en móviles muy estrechos solo «MALU». */}
+          <Link href={nav.home} aria-label="Talleres MALU, inicio" className="shrink-0"><Wordmark corto={!!back && !title} className={title ? "text-[18px] min-[400px]:text-[19px] sm:text-[22px]" : undefined} /></Link>
           {title && (
             // En una sola línea: si el móvil es muy estrecho se corta con «…» en vez de partirse.
             <span className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[17px] min-[400px]:text-[18px] font-extrabold tracking-tight text-[#0f2a44] sm:gap-3 sm:text-[22px] lg:hidden">
