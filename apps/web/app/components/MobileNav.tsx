@@ -49,7 +49,7 @@ function getMobileItems(role: Role): MobileNavItem[] {
   const hoy:        MobileNavItem = { href: "/inicio",         label: "Hoy",          icon: "home",      section: "inicio"     };
   const misTrabajos: MobileNavItem = { href: "/tecnico/simple", label: "Mis trabajos", icon: "play",      section: "tecnico"    };
   const calendario: MobileNavItem = { href: "/calendario",     label: "Calendario",   icon: "new",       section: "citas"      };
-  const inventario: MobileNavItem = { href: "/inventario",     label: "Inventario",   icon: "inventory", section: "inventario" };
+  const inventario: MobileNavItem = { href: "/inventario",     label: "Almacén",      icon: "inventory", section: "inventario" };
   const perfil:     MobileNavItem = { href: "/perfil",         label: "Perfil",       icon: "profile",   section: "perfil"     };
 
   if (role === "Técnico") return [misTrabajos, inventario, perfil];
@@ -92,7 +92,7 @@ const DESKTOP_MAIN_ITEMS: Array<{
   { href: "/inicio",           label: "Hoy",          key: "inicio",         section: "inicio"     },
   { href: "/calendario",       label: "Calendario",   key: "calendario",     section: "calendario" },
   { href: "/ordenes",          label: "Historial",    key: "ordenes",        section: "ordenes"    },
-  { href: "/inventario",       label: "Inventario",   key: "inventario",     section: "inventario" },
+  { href: "/inventario",       label: "Almacén",      key: "inventario",     section: "inventario" },
   { href: "/clientes",         label: "Clientes",     key: "clientes",       section: "clientes"   },
   { href: "/exportar",         label: "Exportar",     key: "exportar",       section: "exportar"   },
   { href: "/ajustes/usuarios", label: "Usuarios",     key: "usuarios",       section: "usuarios"   },

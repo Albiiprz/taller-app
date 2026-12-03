@@ -22,7 +22,7 @@ export type Hoja = {
   giro: number;
 };
 
-type Imagen = { data: Buffer; w: number; h: number }; // RGB
+export type Imagen = { data: Buffer; w: number; h: number }; // RGB
 type Caja = { x0: number; y0: number; x1: number; y1: number; angulo: number };
 
 type Modelos = {
@@ -382,6 +382,13 @@ const mediana = (v: number[]) =>
   [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? 0;
 
 export async function leerFoto(foto: Buffer): Promise<Hoja> {
+  return (await leerHoja(foto)).hoja;
+}
+
+/** Lo mismo, con la imagen ya enderezada (la usan los vales, que leen casilla a casilla). */
+export async function leerHoja(
+  foto: Buffer,
+): Promise<{ hoja: Hoja; img: Imagen }> {
   const m = await cargar();
   let img = await aImagen(
     sharp(foto)
@@ -450,5 +457,5 @@ export async function leerFoto(foto: Buffer): Promise<Hoja> {
     leidos.flatMap(({ l }) => l.huecos.map((h) => h.largo)),
   );
   for (const { l, c } of leidos) palabras.push(...enPalabras(l, c, normal));
-  return { ancho: img.w, alto: img.h, palabras, giro };
+  return { hoja: { ancho: img.w, alto: img.h, palabras, giro }, img };
 }

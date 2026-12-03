@@ -107,7 +107,7 @@ function navFor(roles: string[]): { home: string; mobile: NavItem[]; desktop: Ar
   const calendario: NavItem = { href: "/calendario", label: "Calendario", icon: "calendar" };
   const mis: NavItem = { href: "/tecnico/simple", label: "Mis trabajos", icon: "wrench" };
   const historial: NavItem = { href: "/ordenes", label: "Historial", icon: "clipboard" };
-  const inventario: NavItem = { href: "/inventario", label: "Inventario", icon: "box" };
+  const inventario: NavItem = { href: "/inventario", label: "Almacén", icon: "box" };
   const perfil: NavItem = { href: "/perfil", label: "Perfil", icon: "user" };
   const clientes: NavItem = { href: "/clientes", label: "Clientes", icon: "user" };
   const exportar: NavItem = { href: "/exportar", label: "Exportar", icon: "download" };

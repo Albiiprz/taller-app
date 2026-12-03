@@ -13,6 +13,7 @@ import {
   nuevoId,
   type ProductoCatalogo,
 } from '../orden-import/catalogo';
+import { esVale } from '../pedidos/leer-vale';
 import { leerFoto } from './ocr';
 import { GENERICAS, igualar, marcas, parseAlbaran } from './parse-albaran';
 
@@ -147,6 +148,10 @@ export class AlbaranesService implements OnModuleInit {
         'No se pudo leer la foto. Prueba con otra o rellénalo a mano.',
       );
     }
+    if (esVale(hoja.palabras))
+      throw new BadRequestException(
+        'Esto es un vale de la gasolinera: se añade en Almacén → Pedidos.',
+      );
     const a = parseAlbaran(hoja);
 
     const huellas = marcas(hoja);

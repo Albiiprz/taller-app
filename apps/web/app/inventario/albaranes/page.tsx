@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import AlmacenTabs from "../../components/AlmacenTabs";
 import { AlbaranFila, encaja } from "../../components/AlbaranFila";
-import { Button, Empty, I, PageHeader, SearchBox, Shell, TextLink } from "../../components/ds";
+import { Button, Empty, I, PageHeader, SearchBox, Shell } from "../../components/ds";
 import { fechaCorta, listarAlbaranes, type AlbaranResumen } from "../../core/albaranesApi";
 
 type Carpeta = { key: string; nombre: string; cuantos: number; ultimo: string };
@@ -38,9 +39,9 @@ export default function AlbaranesPage() {
   const vistos = buscando ? (lista ?? []).filter((a) => encaja(a, q)) : [];
 
   return (
-    <Shell back="/inventario" wide>
-      <p className="mb-2 hidden lg:block"><TextLink href="/inventario">‹ Inventario</TextLink></p>
-      <PageHeader title="Albaranes" subtitle="Una carpeta por proveedor" />
+    <Shell wide>
+      <PageHeader title="Almacén" />
+      <AlmacenTabs />
       <Button full size="lg" icon="camera" onClick={() => router.push("/inventario/albaranes/nuevo")}>Añadir albarán</Button>
       <div className="mt-5">
         <SearchBox value={q} onChange={setQ} placeholder="Buscar en todas: proveedor, número o pieza" />

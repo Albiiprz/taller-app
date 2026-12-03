@@ -19,6 +19,7 @@ import { DatosModule } from './datos/datos.module';
 import { ChatModule } from './chat/chat.module';
 import { OrdenImportModule } from './orden-import/orden-import.module';
 import { HojaEnvioModule } from './hoja-envio/hoja-envio.module';
+import { PedidosModule } from './pedidos/pedidos.module';
 import { AlbaranesModule } from './albaranes/albaranes.module';
 import { AvisosModule } from './avisos/avisos.module';
 import { FichajeModule } from './fichaje/fichaje.module';
@@ -44,6 +45,7 @@ const featureModules =
         ChatModule,
         OrdenImportModule,
         HojaEnvioModule,
+        PedidosModule,
         AlbaranesModule,
         AvisosModule,
         FichajeModule,
