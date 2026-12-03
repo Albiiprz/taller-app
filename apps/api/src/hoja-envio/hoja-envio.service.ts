@@ -31,6 +31,15 @@ const NOMBRE: Record<Documento, string> = {
   RECEPCION: 'Hoja de recepción',
   PRESUPUESTO: 'Presupuesto',
 };
+/** El taller recibe una copia de cada orden que se manda al cliente. */
+const COPIA_A = () =>
+  (
+    process.env.SHEET_COPY_TO ??
+    'contabilidad@talleresmalu.es,comunicacion@talleresmalu.es'
+  )
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
 const DIAS = 30; // lo que dura el enlace que recibe el cliente
 
 type Fila = {
@@ -71,6 +80,8 @@ export class HojaEnvioService implements OnModuleInit {
       );
       ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS image BYTEA;
       ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'ORDEN';
+      ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS copied_to TEXT[] NOT NULL DEFAULT '{}';
+      ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS copy_tries INT NOT NULL DEFAULT 0;
       CREATE INDEX IF NOT EXISTS idx_sheet_deliveries_wo ON sheet_deliveries(work_order_id);
     `);
   }
@@ -170,6 +181,7 @@ export class HojaEnvioService implements OnModuleInit {
   async envios(id: string, a: Actor, tipo: Tipo = 'ORDEN') {
     this.oficina(a);
     const o = await this.orden(id);
+    this.copias(a);
     const res = await this.db.query<{
       channel: string;
       recipient: string;
@@ -272,10 +284,11 @@ export class HojaEnvioService implements OnModuleInit {
       );
     }
     await this.guardarContacto(id, { email }, a);
-    await this.db.query(
-      `INSERT INTO sheet_deliveries (work_order_id, channel, recipient, filename, sent_by, kind) VALUES ($1, 'EMAIL', $2, $3, $4, $5)`,
+    const envio = await this.db.query<{ id: string }>(
+      `INSERT INTO sheet_deliveries (work_order_id, channel, recipient, filename, sent_by, kind) VALUES ($1, 'EMAIL', $2, $3, $4, $5) RETURNING id`,
       [o.id, email, nombre, a.name, doc],
     );
+    this.hechos.set(String(envio.rows[0].id), pdf);
     await this.auditar(o.id, 'hoja-enviada', `${tipo === 'PRESUPUESTO' ? 'Presupuesto enviado' : 'Hoja enviada'} por correo a ${email}`, a);
     return this.envios(id, a, tipo);
   }
@@ -315,6 +328,128 @@ export class HojaEnvioService implements OnModuleInit {
     };
   }
 
+  private copiando = false;
+  private pendiente = false;
+  /** PDF recién hecho de cada envío, para no hacerlo dos veces. */
+  private readonly hechos = new Map<string, Buffer>();
+
+  /**
+   * Copia de cada orden enviada para contabilidad y comunicación. Va aparte del envío al cliente: si falla, queda
+   * pendiente y se vuelve a intentar la próxima vez que la oficina abra o mande una hoja.
+   */
+  private copias(a: Actor) {
+    this.pendiente = true;
+    if (this.copiando || !correoListo()) return;
+    this.copiando = true;
+    void (async () => {
+      try {
+        while (this.pendiente) {
+          this.pendiente = false;
+          await this.mandarCopias(a);
+        }
+      } catch (e) {
+        this.log.error(`Copias: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        this.copiando = false;
+      }
+    })();
+  }
+
+  private async mandarCopias(a: Actor) {
+    const destinos = COPIA_A();
+    if (!destinos.length) return;
+    // De dos envíos iguales seguidos basta la copia del último.
+    const res = await this.db.query<{
+      id: string;
+      work_order_id: string;
+      channel: 'WHATSAPP' | 'EMAIL';
+      recipient: string;
+      kind: Documento;
+      pdf: Buffer | null;
+      filename: string | null;
+      sent_by: string | null;
+      created_at: Date;
+      copied_to: string[];
+    }>(
+      `SELECT d.id, d.work_order_id, d.channel, d.recipient, d.kind, d.pdf, d.filename, d.sent_by, d.created_at, d.copied_to
+       FROM sheet_deliveries d
+       WHERE d.kind <> 'PRESUPUESTO' AND NOT d.copied_to @> $1::text[] AND d.copy_tries < 5
+         AND NOT EXISTS (SELECT 1 FROM sheet_deliveries o WHERE o.id > d.id AND o.work_order_id = d.work_order_id
+           AND o.channel = d.channel AND o.recipient = d.recipient AND o.kind = d.kind AND o.created_at < d.created_at + interval '10 minutes')
+       ORDER BY d.id LIMIT 30`,
+      [destinos],
+    );
+    for (const e of res.rows) {
+      const vez = await this.db.query<{ copy_tries: number }>(
+        'UPDATE sheet_deliveries SET copy_tries = copy_tries + 1 WHERE id = $1 RETURNING copy_tries',
+        [e.id],
+      );
+      let faltan = [...destinos];
+      try {
+        const o = await this.orden(String(e.work_order_id));
+        const guardado = this.hechos.get(String(e.id)) ?? e.pdf;
+        const tipo = guardado ? e.kind : this.que(o, 'ORDEN');
+        const hoja = guardado
+          ? { pdf: guardado, nombre: e.filename || this.nombreArchivo(o, 'ORDEN') }
+          : await this.pdf(o, a, 'ORDEN');
+        const datos = {
+          tipo,
+          orden: o.numero || String(o.id),
+          matricula: isPlaceholderPlate(o.plate) ? '' : (o.plate ?? ''),
+          copia: {
+            canal: e.channel,
+            para: e.recipient,
+            por: e.sent_by ?? '',
+            cuando: new Date(e.created_at).toLocaleString('es-ES', {
+              dateStyle: 'short',
+              timeStyle: 'short',
+              timeZone: 'Europe/Madrid',
+            }),
+            cliente: isPlaceholderClient(o.name) ? '' : (o.name ?? ''),
+            rehecho: !guardado,
+          },
+        };
+        // Cada uno por separado: si un buzón falla, el otro la recibe igual y no se repite.
+        faltan = destinos.filter((d) => !e.copied_to.includes(d));
+        for (const destino of [...faltan]) {
+          try {
+            await mandarCorreo({
+              para: destino,
+              asunto: `Copia: ${NOMBRE[tipo].toLowerCase()} ${datos.orden}${datos.matricula ? ` · ${datos.matricula}` : ''} · enviada por ${e.channel === 'EMAIL' ? 'correo' : 'WhatsApp'}`,
+              texto: emailTexto({ ...datos, conLogo: false }),
+              html: (conLogo) => emailHtml({ ...datos, conLogo }),
+              adjunto: hoja,
+            });
+          } catch (x) {
+            this.log.error(
+              `Copia de la orden ${o.id} a ${destino}: ${x instanceof Error ? x.message : String(x)}`,
+            );
+            continue;
+          }
+          await this.db.query(
+            'UPDATE sheet_deliveries SET copied_to = array_append(copied_to, $2) WHERE id = $1',
+            [e.id, destino],
+          );
+          faltan = faltan.filter((d) => d !== destino);
+          await this.auditar(o.id, 'hoja-copia', `Copia de la hoja enviada a ${destino}`, a);
+        }
+      } catch (x) {
+        this.log.error(
+          `Copia del envío ${e.id}: ${x instanceof Error ? x.message : String(x)}`,
+        );
+      }
+      const ultima = vez.rows[0].copy_tries >= 5;
+      if (!faltan.length || ultima) this.hechos.delete(String(e.id));
+      if (faltan.length && ultima)
+        await this.auditar(
+          e.work_order_id,
+          'hoja-copia',
+          `No se ha podido enviar la copia de la hoja a ${faltan.join(' ni a ')}`,
+          a,
+        );
+    }
+  }
+
   /** Lo que abre el cliente con su enlace. */
   async publico(token: string) {
     if (!/^[A-Za-z0-9_-]{24}$/.test(token)) throw new NotFoundException();
@@ -333,7 +468,7 @@ export class HojaEnvioService implements OnModuleInit {
   }
 
   private async auditar(
-    woId: number,
+    woId: number | string,
     tipo: string,
     mensaje: string,
     a: Actor,

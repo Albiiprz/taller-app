@@ -8,7 +8,27 @@ export type DatosEmail = {
   orden: string;
   matricula: string; // '' si no hay
   conLogo: boolean;
+  /** Copia para el taller: a quién y cómo se ha enviado. */
+  copia?: Copia;
 };
+
+export type Copia = {
+  canal: 'WHATSAPP' | 'EMAIL';
+  para: string;
+  por: string;
+  cuando: string;
+  cliente: string;
+  /** El PDF no estaba guardado y se ha vuelto a hacer. */
+  rehecho: boolean;
+};
+
+const REHECHO =
+  'El PDF se ha vuelto a hacer para esta copia, con los datos que tiene ahora la orden.';
+
+const como = (c: Copia) =>
+  c.canal === 'EMAIL'
+    ? `por correo a ${c.para}`
+    : `por WhatsApp al ${c.para}`;
 
 /** Cómo se llama lo que se manda. */
 const que = (d: DatosEmail) =>
@@ -21,6 +41,18 @@ const que = (d: DatosEmail) =>
 const AZUL = '#003172';
 
 export function emailTexto(d: DatosEmail) {
+  if (d.copia)
+    return [
+      `Copia: se ha enviado ${que(d).el} ${d.orden}${d.matricula ? ` (${d.matricula})` : ''} ${como(d.copia)}.`,
+      [
+        d.copia.cliente && `Cliente: ${d.copia.cliente}`,
+        d.copia.por && `Enviada por: ${d.copia.por}`,
+        `Fecha: ${d.copia.cuando}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      `Va adjunta en PDF.${d.copia.rehecho ? ` ${REHECHO}` : ''}`,
+    ].join('\n\n');
   return [
     'Hola:',
     `Te enviamos ${que(d).adjunta} ${que(d).el} ${d.orden} de ${d.matricula ? `tu vehículo ${d.matricula}` : 'tu vehículo'}.`,
@@ -30,7 +62,8 @@ export function emailTexto(d: DatosEmail) {
 }
 
 export function emailHtml(d: DatosEmail) {
-  const q = que(d);
+  const q = { ...que(d), ...(d.copia ? { tu: d.tipo === 'RECEPCION' ? 'Copia de la hoja de recepción enviada' : 'Copia de la orden enviada', duda: d.copia.rehecho ? REHECHO : '' } : {}) };
+  const c = d.copia;
   const fila = (k: string, v: string) =>
     `<tr><td style="padding:10px 16px;font-size:14px;color:#64748b;border-top:1px solid #e2e8f0">${k}</td><td align="right" style="padding:10px 16px;font-size:16px;font-weight:bold;color:#0f2a44;border-top:1px solid #e2e8f0">${esc(v)}</td></tr>`;
   const logo = d.conLogo
@@ -45,14 +78,14 @@ export function emailHtml(d: DatosEmail) {
 <tr><td bgcolor="#ffffff" style="padding:22px 28px 22px ${d.conLogo ? 20 : 28}px;border-bottom:4px solid ${AZUL}">${logo}</td></tr>
 <tr><td style="padding:28px 28px 8px">
 <h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;color:${AZUL}">${q.tu}</h1>
-<p style="margin:0 0 18px;font-size:16px;line-height:1.55;color:#334155">Hola: te enviamos ${q.el} de ${d.matricula ? 'tu vehículo' : 'tu vehículo.'}${d.matricula ? ` <b style="color:#0f2a44">${esc(d.matricula)}</b>.` : ''} ${q.lo} tienes <b style="color:#0f2a44">${q.adjunta} en PDF</b> en este correo.</p>
+<p style="margin:0 0 18px;font-size:16px;line-height:1.55;color:#334155">${c ? `Se ha enviado ${esc(como(c))}. Va <b style="color:#0f2a44">adjunta en PDF</b>.</p>` : `Hola: te enviamos ${q.el} de ${d.matricula ? 'tu vehículo' : 'tu vehículo.'}${d.matricula ? ` <b style="color:#0f2a44">${esc(d.matricula)}</b>.` : ''} ${q.lo} tienes <b style="color:#0f2a44">${q.adjunta} en PDF</b> en este correo.</p>`}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:10px;border-collapse:separate;overflow:hidden">
 <tr><td colspan="2" bgcolor="#eef3fb" style="padding:9px 16px;background:#eef3fb;font-size:12px;font-weight:bold;letter-spacing:.05em;color:${AZUL}">${q.datos}</td></tr>
-${fila(q.fila, d.orden)}${d.matricula ? fila('Matrícula', d.matricula) : ''}
+${fila(q.fila, d.orden)}${d.matricula ? fila('Matrícula', d.matricula) : ''}${c ? (c.cliente ? fila('Cliente', c.cliente) : '') + (c.por ? fila('Enviada por', c.por) : '') + fila('Fecha', c.cuando) : ''}
 </table>
 <p style="margin:20px 0 0;font-size:15px;line-height:1.55;color:#334155">${q.duda}</p>
 </td></tr>
-<tr><td style="padding:14px 28px 28px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${AZUL}" style="background:${AZUL};border-radius:8px"><a href="tel:+34925826518" style="display:inline-block;padding:13px 24px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">Llamar al 925 82 65 18</a></td></tr></table></td></tr>
+${c ? '' : `<tr><td style="padding:14px 28px 28px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${AZUL}" style="background:${AZUL};border-radius:8px"><a href="tel:+34925826518" style="display:inline-block;padding:13px 24px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">Llamar al 925 82 65 18</a></td></tr></table></td></tr>`}
 <tr><td bgcolor="#f8fafc" style="padding:18px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12.5px;line-height:1.6;color:#64748b">
 <b style="color:#0f2a44">Talleres MALU, S.L.U.</b><br>C/ Marconi, 393 · Pol. Ind. Torrehierro · 45600 Talavera de la Reina (Toledo)<br>Servicio Oficial Thermo King · Centro Técnico de Tacógrafos · Electricidad V.I. · Aire acondicionado<br><a href="https://talleresmalu.es" style="color:${AZUL};font-weight:bold;text-decoration:none">talleresmalu.es</a>
 </td></tr>
