@@ -28,7 +28,7 @@ export function DatosTaller({ iri }: { iri?: string }) {
         <img src="/brand/hoja/talleres-malu.png" alt="Talleres MALU" className="oi-logo" />
         <p className="oi-tag">Centro Técnico de Tacógrafos y Electricidad en General</p>
         <p className="oi-small">C/ Marconi, 393 · Pol. Ind. Torrehierro · 45600 Talavera de la Reina (Toledo)</p>
-        <p className="oi-small">Tel. y fax 925 82 65 18 · Tel. 925 85 10 17 · talleresmalu@hotmail.com</p>
+        <p className="oi-small">Tel. y fax 925 82 65 18 · Tel. 925 85 10 17 · contacto@talleresmalu.es</p>
         <p className="oi-small">CIF B-45329067 · {iri || "Nº IRI CM TO 17486"}</p>
       </div>
   );
@@ -40,7 +40,7 @@ export function PieHoja() {
       <p className="oi-legal">
         <b>Protección de datos.</b> Talleres MALU, S.L.U. trata sus datos para gestionar la reparación, la facturación y la garantía de su vehículo,
         conforme al Reglamento (UE) 2016/679 y la Ley Orgánica 3/2018. Puede ejercer sus derechos de acceso, rectificación, supresión, oposición,
-        limitación y portabilidad escribiendo a talleresmalu@hotmail.com.
+        limitación y portabilidad escribiendo a contacto@talleresmalu.es.
       </p>
 
       <footer className="oi-foot">
