@@ -210,6 +210,16 @@ export class AvisosService implements OnModuleInit, OnModuleDestroy {
     return ids;
   }
 
+  /** Los de Almacén y Administración, que lo ve todo. */
+  async almacenYAdmin(): Promise<number[]> {
+    const u = await this.db.query<{ id: number }>(
+      `SELECT id FROM users WHERE is_active AND (role = 'Administración' OR roles_json ? 'Administración')`,
+    );
+    return [
+      ...new Set([...(await this.almacen()), ...u.rows.map((x) => Number(x.id))]),
+    ];
+  }
+
   // ── Bandeja ──────────────────────────────────────────────
 
   /** Los de hoy. Los de días anteriores desaparecen en cuanto se han visto. */
@@ -269,7 +279,7 @@ export class AvisosService implements OnModuleInit, OnModuleDestroy {
       : [];
     const oficina = roles.some((x) => OFICINA_AVISOS.includes(x));
     const taller = roles.includes('Técnico');
-    const almacen = (await this.almacen()).includes(userId);
+    const almacen = (await this.almacenYAdmin()).includes(userId);
     return (Object.keys(TIPOS_AVISO) as TipoAviso[])
       .filter((t) => 
         ({ oficina, taller, almacen })[TIPOS_AVISO[t].para],

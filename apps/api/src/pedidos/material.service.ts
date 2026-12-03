@@ -364,7 +364,7 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
       });
     await this.avisos.notify({
       tipo: 'PEDIDO_LLEGAR',
-      userIds: await this.avisos.almacen(),
+      userIds: await this.avisos.almacenYAdmin(),
       exceptName: a.name,
       ...this.textoAviso({ proveedor, numero, entrega, para }),
       url: `/inventario/pedidos/material/${id}`,
@@ -464,9 +464,9 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  /** Para la campana: solo los de Almacén ven los pedidos por llegar. */
+  /** Para la campana: los de Almacén y Administración ven los pedidos por llegar. */
   async misPendientes(userId: number) {
-    return (await this.avisos.almacen()).includes(userId)
+    return (await this.avisos.almacenYAdmin()).includes(userId)
       ? this.pendientes()
       : [];
   }
@@ -574,7 +574,7 @@ export class MaterialService implements OnModuleInit, OnModuleDestroy {
       );
     await this.avisos.notify({
       tipo: 'PEDIDO_LLEGAR',
-      userIds: await this.avisos.almacen(),
+      userIds: await this.avisos.almacenYAdmin(),
       title: uno
         ? `Por llegar: ${ps[0].proveedor}`
         : `${ps.length} pedidos por llegar`,

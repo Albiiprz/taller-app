@@ -41,7 +41,7 @@ export default function AvisosPage() {
         }
       })
       .catch(() => alive && setError(true));
-    // Solo los de Almacén reciben pedidos aquí
+    // Solo los de Almacén y Administración reciben pedidos aquí
     misPendientes().then((p) => alive && setPorLlegar(p)).catch(() => undefined);
     prefsAvisos().then((p) => alive && setPrefs(p)).catch(() => undefined);
     return () => { alive = false; };
