@@ -19,6 +19,7 @@ import {
 } from "../core/ordenApi";
 import SignaturePad from "./SignaturePad";
 import FirmarEnOtraPantalla from "./FirmarEnOtraPantalla";
+import ContactoCliente, { useContacto } from "./ContactoCliente";
 import { decirFirma } from "../core/pantallaCliente";
 import type { OtItem } from "../core/workflow";
 import { useSession } from "./useSession";
@@ -140,6 +141,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
   const [toast, setToast] = useState("");
   const [arrival, setArrival] = useState<OtItem | null>(null);
   const [arrivalBudget, setArrivalBudget] = useState<OrdenBudget | null>(null);
+  const contacto = useContacto(arrival?.id ?? null);
 
   const load = useCallback(async () => {
     try {
@@ -237,6 +239,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
   async function signArrival(name: string, dataUrl: string) {
     if (!arrival) return;
     try {
+      await contacto.guardar();
       await addSignature(arrival.id, { moment: "ENTRADA", signerName: name, dataUrl });
       decirFirma({ tipo: "quitar", id: arrival.id });
       say(`${carName(arrival)}: ya en el taller. Entrada firmada.`);
@@ -580,6 +583,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
                 </div>
               )}
               <FirmarEnOtraPantalla id={arrival.id} momento="ENTRADA" onFirmado={() => { say(`${carName(arrival)}: ya en el taller. Entrada firmada.`); setArrival(null); void load(); }} />
+              <ContactoCliente contacto={contacto} />
               <SignaturePad text={text} defaultName={arrival.clientName ?? ""} confirmLabel="Firmar y pasar a En taller" onSave={signArrival} />
               <p className="text-center">
                 <TextLink onClick={() => { const o = arrival; setArrival(null); void moveTo(o, "taller", { sinFirma: true }); }}>Ha llegado, pero firma luego</TextLink>

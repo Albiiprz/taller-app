@@ -35,7 +35,7 @@ export default function ClientesPage() {
   const [selected, setSelected] = useState<ClientDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [editing, setEditing] = useState(false);
-  const VACIO = { name: "", phone: "", email: "", company: "", tax_id: "", address: "", postal_code: "", city: "", province: "" };
+  const VACIO = { name: "", phone: "", mobile: "", email: "", company: "", tax_id: "", address: "", postal_code: "", city: "", province: "" };
   const [editForm, setEditForm] = useState(VACIO);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -117,7 +117,7 @@ export default function ClientesPage() {
   function startEdit() {
     if (!selected) return;
     setEditForm({
-      name: selected.name, phone: selected.phone ?? "", email: selected.email ?? "", company: selected.company ?? "",
+      name: selected.name, phone: selected.phone ?? "", mobile: selected.mobile ?? "", email: selected.email ?? "", company: selected.company ?? "",
       tax_id: selected.tax_id ?? "", address: selected.address ?? "", postal_code: selected.postal_code ?? "",
       city: selected.city ?? "", province: selected.province ?? "",
     });
@@ -141,6 +141,7 @@ export default function ClientesPage() {
   if (selected) {
     const datos = [
       { label: "Teléfono", value: selected.phone },
+      { label: "Móvil", value: selected.mobile },
       { label: "Email", value: selected.email },
       { label: "Empresa", value: selected.company },
       { label: "CIF / NIF", value: selected.tax_id },
@@ -197,6 +198,7 @@ export default function ClientesPage() {
             {([
               { label: "Nombre", key: "name" as const },
               { label: "Teléfono", key: "phone" as const },
+              { label: "Móvil (si el teléfono es un fijo)", key: "mobile" as const },
               { label: "Email", key: "email" as const },
               { label: "Empresa", key: "company" as const },
               { label: "CIF / NIF", key: "tax_id" as const },

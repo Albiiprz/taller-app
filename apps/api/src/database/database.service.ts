@@ -141,6 +141,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       ALTER TABLE clients ADD COLUMN IF NOT EXISTS postal_code TEXT;
       ALTER TABLE clients ADD COLUMN IF NOT EXISTS province TEXT;
       ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_group TEXT;
+      -- Móvil para WhatsApp, cuando el teléfono de la ficha es un fijo.
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS mobile TEXT;
       CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_code ON clients(code) WHERE code IS NOT NULL;
 
       CREATE TABLE IF NOT EXISTS vehicles (

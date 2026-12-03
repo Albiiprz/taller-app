@@ -5,6 +5,7 @@
 
 import { useRef, useState } from "react";
 import { I } from "../../../components/ds";
+import Sello from "./Sello";
 import { eur, type OrdenSignature } from "../../../core/ordenApi";
 import { aplicarOrden, leerOrdenPdf, trabajadorDe, type DocumentoOrden, type OrdenImportada } from "../../../core/ordenImportApi";
 
@@ -141,7 +142,7 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
           </div>
         ))}
         <div>
-          <div className="oi-sign-line" />
+          {firmas.length > 0 ? <div className="oi-sello"><Sello fecha={firmas.at(-1)!.createdAt} /></div> : <div className="oi-sign-line" />}
           <p className="oi-k">Firma del taller</p>
         </div>
         <p className="oi-lugar">En Talavera de la Reina, a {fechaLarga(d.fecha) || "____ de ______________ de ______"}</p>
@@ -208,6 +209,7 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
         .oi-garantia { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid #003172; border-radius: 8px; padding: 9px 11px; margin-top: 10px; break-inside: avoid; }
         .oi-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 30px; margin-top: auto; padding-top: 18px; break-inside: avoid; }
         .oi-signs3 { grid-template-columns: 1fr 1fr 1fr; gap: 6px 20px; }
+        .oi-sello { height: 72px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; padding-bottom: 10px; display: flex; align-items: flex-end; justify-content: center; }
         .oi-sign-line { height: 72px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; }
         .oi-sign-img { height: 72px; width: 100%; padding-bottom: 3px; mix-blend-mode: multiply; max-width: 100%; object-fit: contain; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; display: block; }
         .oi-lugar { grid-column: 1 / -1; font-size: 10.5px; color: #334155; }
@@ -316,7 +318,7 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
     <>
       <button type="button" onClick={() => fileRef.current?.click()} disabled={busy}
         className="inline-flex items-center gap-2 rounded-xl border border-slate-400 bg-white px-4 py-2.5 text-[17px] font-bold text-[#0f2a44] disabled:opacity-50">
-        <I name="upload" className="h-5 w-5" /> {busy && !datos ? "Leyendo…" : actual ? "Volver a importar orden (PDF)" : "Importar orden (PDF)"}
+        <I name="upload" className="h-5 w-5" /> {busy && !datos ? "Leyendo…" : actual ? "Volver a importar" : "Importar orden (PDF)"}
       </button>
       <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void elegir(f); }} />
       {error && !datos && <p className="w-full rounded-lg bg-red-50 px-3 py-2 text-[15px] font-semibold text-red-600">{error}</p>}

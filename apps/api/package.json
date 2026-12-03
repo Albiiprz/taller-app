@@ -20,18 +20,20 @@
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
+    "@gutenye/ocr-models": "1.4.2",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.3",
     "@nestjs/core": "^11.0.1",
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/platform-express": "^11.0.1",
+    "nodemailer": "10.6.1",
     "onnxruntime-node": "1.31.1",
-    "@gutenye/ocr-models": "1.4.2",
     "pdf-parse": "1.1.1",
-    "sharp": "0.35.6",
     "pg": "^8.18.0",
+    "puppeteer-core": "25.18.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "sharp": "0.35.6",
     "web-push": "^3.6.7"
   },
   "devDependencies": {

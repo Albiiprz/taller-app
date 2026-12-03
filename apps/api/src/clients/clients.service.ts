@@ -170,6 +170,7 @@ export class ClientsService {
       id: number;
       name: string;
       phone: string | null;
+      mobile: string | null;
       email: string | null;
       company: string | null;
       created_at: string;
@@ -180,7 +181,7 @@ export class ClientsService {
       postal_code: string | null;
       province: string | null;
     }>(
-      `SELECT id, name, phone, email, company, created_at, code, tax_id, address, city, postal_code, province
+      `SELECT id, name, phone, mobile, email, company, created_at, code, tax_id, address, city, postal_code, province
          FROM clients WHERE id = $1`,
       [id],
     );
@@ -231,6 +232,7 @@ export class ClientsService {
     data: {
       name?: string;
       phone?: string;
+      mobile?: string;
       email?: string;
       company?: string;
       tax_id?: string;
@@ -259,7 +261,8 @@ export class ClientsService {
               address = COALESCE($7, address),
               city    = COALESCE($8, city),
               postal_code = COALESCE($9, postal_code),
-              province = COALESCE($10, province)
+              province = COALESCE($10, province),
+              mobile  = COALESCE($11, mobile)
         WHERE id = $1`,
       [
         id,
@@ -272,6 +275,7 @@ export class ClientsService {
         data.city ?? null,
         data.postal_code ?? null,
         data.province ?? null,
+        data.mobile ?? null,
       ],
     );
     return this.findById(id);

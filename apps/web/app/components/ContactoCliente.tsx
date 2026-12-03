@@ -1,0 +1,78 @@
+'use client';
+
+// Móvil (WhatsApp) y correo del cliente, para comprobarlos al firmar. Si cambian, se quedan en su ficha.
+
+import { useEffect, useState } from "react";
+import { getContacto, guardarContacto, verMovil } from "../core/hojaEnvioApi";
+
+export function IconoWhatsapp({ className = "h-6 w-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true" fill="#25D366">
+      <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.5l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.3.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.7 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.2-.3-.2-.5-.3z" />
+    </svg>
+  );
+}
+
+export function IconoCorreo({ className = "h-6 w-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" />
+    </svg>
+  );
+}
+
+/** Los datos del cliente de una orden. `guardar` se llama antes de guardar la firma: si algo está mal escrito, avisa y no sigue. */
+export function useContacto(id: string | null) {
+  const [cargado, setCargado] = useState("");
+  const [movil, setMovil] = useState("");
+  const [email, setEmail] = useState("");
+  const [inicial, setInicial] = useState({ movil: "", email: "" });
+
+  useEffect(() => {
+    if (!id) return;
+    let vivo = true;
+    getContacto(id)
+      .then((c) => {
+        if (!vivo) return;
+        const m = verMovil(c.movil);
+        setMovil(m);
+        setEmail(c.email);
+        setInicial({ movil: m, email: c.email });
+        setCargado(id);
+      })
+      .catch(() => { if (vivo) setCargado(""); });
+    return () => { vivo = false; };
+  }, [id]);
+
+  async function guardar() {
+    if (!id || cargado !== id) return;
+    const cambios = {
+      ...(movil.trim() && movil !== inicial.movil ? { movil } : {}),
+      ...(email.trim() && email !== inicial.email ? { email } : {}),
+    };
+    if (Object.keys(cambios).length > 0) await guardarContacto(id, cambios);
+  }
+
+  return { listo: !!id && cargado === id, movil, setMovil, email, setEmail, guardar };
+}
+
+export default function ContactoCliente({ contacto, grande = false }: { contacto: ReturnType<typeof useContacto>; grande?: boolean }) {
+  if (!contacto.listo) return null;
+  const fila = `flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-3 ${grande ? "py-2.5" : "py-1.5"}`;
+  const campo = `min-w-0 flex-1 bg-transparent font-semibold text-[#0f2a44] outline-none placeholder:font-normal placeholder:text-slate-400 ${grande ? "text-[20px]" : "text-[17px]"}`;
+  return (
+    <div className="mb-4">
+      <p className={`mb-1.5 font-semibold text-slate-700 ${grande ? "text-[18px]" : "text-[15px]"}`}>¿Son correctos? Si han cambiado, escríbelos aquí.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className={fila}>
+          <IconoWhatsapp className="h-7 w-7 shrink-0" />
+          <input className={campo} type="tel" inputMode="tel" autoComplete="off" aria-label="Móvil para WhatsApp" placeholder="Móvil" value={contacto.movil} onChange={(e) => contacto.setMovil(e.target.value)} />
+        </label>
+        <label className={fila}>
+          <IconoCorreo className="h-7 w-7 shrink-0 text-[#0f2a44]" />
+          <input className={campo} type="email" inputMode="email" autoComplete="off" aria-label="Correo electrónico" placeholder="Correo" value={contacto.email} onChange={(e) => contacto.setEmail(e.target.value)} />
+        </label>
+      </div>
+    </div>
+  );
+}

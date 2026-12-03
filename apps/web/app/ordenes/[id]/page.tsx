@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useSession } from "../../components/useSession";
 import FirmarEnOtraPantalla from "../../components/FirmarEnOtraPantalla";
-import { decirFirma } from "../../core/pantallaCliente";
+import ContactoCliente, { useContacto } from "../../components/ContactoCliente";
+import { canalFirma, decirFirma } from "../../core/pantallaCliente";
 import type { OtItem } from "../../core/workflow";
 import {
   createWorkOrderNote,
@@ -258,6 +259,8 @@ export default function OrdenPage() {
   const [via, setVia] = useState<AuthVia>("WhatsApp");
   const [noteText, setNoteText] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const router = useRouter();
+  const contacto = useContacto(isOffice && (sheet === "entrada" || sheet === "entrega") ? id : null);
 
   const say = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 3000); };
 
@@ -286,6 +289,19 @@ export default function OrdenPage() {
     catch (e) { say(e instanceof Error ? e.message : "No se pudo guardar."); }
     finally { setBusy(false); }
   }
+
+  // El cliente ha firmado en su pantalla: la entrada se actualiza aquí y la entrega lleva a la hoja firmada.
+  useEffect(() => {
+    const c = canalFirma((m) => {
+      if (m.tipo !== "firmado" || m.id !== id) return;
+      setSheet("");
+      if (m.momento === "ENTREGA") { router.push(`/ordenes/${id}/hoja`); return; }
+      setToast("Entrada firmada.");
+      window.setTimeout(() => setToast(""), 3000);
+      void load();
+    });
+    return c.cerrar;
+  }, [id, load, router]);
 
   if (error) return <Shell back="/inicio"><p className="text-[17px] text-red-700">{error}</p><TextLink href="/inicio">Volver</TextLink></Shell>;
   if (!ot || !summary || !budget) return <Shell back="/inicio"><Empty>Cargando…</Empty></Shell>;
@@ -491,12 +507,14 @@ export default function OrdenPage() {
 
       {/* Ventanas */}
       <Sheet open={sheet === "entrada"} title="Firma de entrada" onClose={() => setSheet("")}>
-        <FirmarEnOtraPantalla id={id} momento="ENTRADA" onFirmado={() => { setSheet(""); void run(async () => undefined, "Entrada firmada."); }} />
-        <SignaturePad text={entradaText} defaultName={ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await addSignature(id, { moment: "ENTRADA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); }, "Entrada firmada.")} />
+        <FirmarEnOtraPantalla id={id} momento="ENTRADA" />
+        <ContactoCliente contacto={contacto} />
+        <SignaturePad text={entradaText} defaultName={ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await contacto.guardar(); await addSignature(id, { moment: "ENTRADA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); }, "Entrada firmada.")} />
       </Sheet>
       <Sheet open={sheet === "entrega"} title="Firma de entrega" onClose={() => setSheet("")}>
-        <FirmarEnOtraPantalla id={id} momento="ENTREGA" onFirmado={() => { setSheet(""); void run(async () => undefined, "Vehículo entregado."); }} />
-        <SignaturePad text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); }, "Vehículo entregado.")} />
+        <FirmarEnOtraPantalla id={id} momento="ENTREGA" />
+        <ContactoCliente contacto={contacto} />
+        <SignaturePad text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await contacto.guardar(); await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl }); decirFirma({ tipo: "quitar", id }); setSheet(""); router.push(`/ordenes/${id}/hoja`); }, "Vehículo entregado.")} />
       </Sheet>
       <Sheet open={sheet === "linea"} title="Añadir al presupuesto" onClose={() => setSheet("")}>
         <CatalogSearch products={products} onPick={(p) => { void saveLines([...budget.lines, { id: `${Date.now()}`, concept: p.name, qty: 1, price: Number(p.price ?? 0), productId: p.id }]); setSheet(""); }} />

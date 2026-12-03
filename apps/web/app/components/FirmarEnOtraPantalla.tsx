@@ -19,7 +19,7 @@ function consejoDe(r: Resultado): string {
   return "";
 }
 
-export default function FirmarEnOtraPantalla({ id, momento, onFirmado }: { id: string; momento: Momento; onFirmado: () => void }) {
+export default function FirmarEnOtraPantalla({ id, momento, onFirmado }: { id: string; momento: Momento; onFirmado?: () => void }) {
   const [estado, setEstado] = useState<"" | "abriendo" | "esperando" | "bloqueada" | "otra-vez">("");
   const [consejo, setConsejo] = useState("");
   const [faltaCompleta, setFaltaCompleta] = useState(false);
@@ -28,7 +28,7 @@ export default function FirmarEnOtraPantalla({ id, momento, onFirmado }: { id: s
 
   useEffect(() => {
     const c = canalFirma((m) => {
-      if (m.tipo === "firmado" && m.id === id && m.momento === momento) avisar.current();
+      if (m.tipo === "firmado" && m.id === id && m.momento === momento) avisar.current?.();
       if (m.tipo === "completa" && m.si) setFaltaCompleta(false);
     });
     return c.cerrar;

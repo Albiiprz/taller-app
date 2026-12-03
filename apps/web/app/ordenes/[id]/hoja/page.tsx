@@ -10,6 +10,8 @@ import { I } from "../../../components/ds";
 import { useSession } from "../../../components/useSession";
 import { getOrdenImportada, type DocumentoOrden } from "../../../core/ordenImportApi";
 import { GARANTIA, HojaOrdenImportada, ImportarOrden } from "./OrdenImportada";
+import EnviarHoja from "./EnviarHoja";
+import Sello from "./Sello";
 
 const OFICINA = ["Administración", "Oficina", "Jefe de Taller", "Contabilidad"];
 
@@ -64,6 +66,7 @@ export default function HojaOrdenPage() {
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           {esOficina && <ImportarOrden id={id} actual={doc} onDone={(n) => void recargar(n)} />}
+          {esOficina && <EnviarHoja id={id} />}
           <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-[#0f2a44] px-4 py-2.5 text-[17px] font-bold text-white">
             <I name="download" className="h-5 w-5" /> Imprimir o guardar PDF
           </button>
@@ -138,6 +141,12 @@ export default function HojaOrdenPage() {
               </div>
             );
           })}
+          {signatures.length > 0 && (
+            <div className="hoja-box hoja-full">
+              <p className="hoja-k">Firma del taller</p>
+              <div className="hoja-sello"><Sello fecha={signatures.at(-1)!.createdAt} /></div>
+            </div>
+          )}
         </section>
 
         <section className="hoja-garantia">
@@ -154,7 +163,7 @@ export default function HojaOrdenPage() {
 
       <style jsx global>{`
         .hoja-screen { min-height: 100vh; background: #f1f5f9; padding: 16px; }
-        .hoja-toolbar { max-width: 210mm; margin: 0 auto 12px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+        .hoja-toolbar { max-width: 1060px; margin: 0 auto 12px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
         .hoja { max-width: 210mm; margin: 0 auto; background: #fff; color: #0f172a; padding: 14mm; font-family: Inter, Arial, sans-serif; font-size: 12px; line-height: 1.45; box-shadow: 0 1px 3px rgba(15, 42, 68, .12); }
         .hoja-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; }
         .hoja-brand { font-size: 22px; color: #0f2a44; margin: 0 0 4px; letter-spacing: -0.01em; }
@@ -179,6 +188,7 @@ export default function HojaOrdenPage() {
         .hoja-totals p { display: flex; justify-content: space-between; padding: 3px 6px; }
         .hoja-total { background: #f0fdf4; border-radius: 6px; font-size: 14px; font-weight: 800; color: #0f2a44; padding: 6px !important; margin-top: 2px !important; }
         .hoja-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; break-inside: avoid; }
+        .hoja-sello { display: flex; align-items: center; justify-content: center; padding: 6px 0 4px; }
         .hoja-sign-box { height: 60px; border-bottom: 1px solid #94a3b8; margin: 6px 0; }
         .hoja-sign-img { height: 60px; max-width: 100%; object-fit: contain; margin: 4px 0; }
         .hoja-garantia { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0 10px; break-inside: avoid; }
@@ -193,7 +203,7 @@ export default function HojaOrdenPage() {
         @media print {
           .hoja-screen { background: #fff; padding: 0; }
           .hoja-toolbar, nav, [aria-label="Activar avisos"] { display: none !important; }
-          .hoja { padding: 0; max-width: none; box-shadow: none; }
+          .hoja { padding: 0 1.5mm; max-width: none; box-shadow: none; }
           .hoja-total { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           @page { size: A4; margin: 12mm; }
         }

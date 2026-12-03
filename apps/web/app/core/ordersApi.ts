@@ -1255,6 +1255,8 @@ export type ClientSummary = {
   email: string | null;
   company: string | null;
   code?: string | null;
+  /** Móvil para WhatsApp, si el teléfono es un fijo. */
+  mobile?: string | null;
   tax_id?: string | null;
   city?: string | null;
   created_at: string;
@@ -1287,7 +1289,7 @@ export async function getClient(id: number): Promise<ClientDetail | null> {
   return res.data ?? null;
 }
 
-export type ClientEdit = { name?: string; phone?: string; email?: string; company?: string; tax_id?: string; address?: string; city?: string; postal_code?: string; province?: string };
+export type ClientEdit = { name?: string; phone?: string; mobile?: string; email?: string; company?: string; tax_id?: string; address?: string; city?: string; postal_code?: string; province?: string };
 export async function updateClient(id: number, data: ClientEdit): Promise<ClientDetail | null> {
   const res = await apiFetch<{ data: ClientDetail | null }>(`/clients/${id}`, {
     method: "PATCH",

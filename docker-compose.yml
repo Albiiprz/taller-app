@@ -58,6 +58,15 @@ services:
       # Fichajes con Tolday (registro oficial de jornada), por dentro del servidor.
       TOLDAY_INTERNAL_URL: ${TOLDAY_INTERNAL_URL:-}
       TOLDAY_INTEGRATION_KEY: ${TOLDAY_INTEGRATION_KEY:-}
+      # Hoja para el cliente: el PDF se hace abriendo la web por dentro, y se manda desde el correo del taller.
+      WEB_INTERNAL_URL: http://taller_web:3000
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-https://taller-app.duckdns.org}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
     volumes:
       # El JSON de la service account se monta desde el host (no va al repo).
       # Si todavía no lo tienes, crea un fichero vacío en ./apps/api/keys/ para que el mount no falle.

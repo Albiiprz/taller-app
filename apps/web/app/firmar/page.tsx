@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import SignaturePad from "../components/SignaturePad";
+import ContactoCliente, { useContacto } from "../components/ContactoCliente";
 import { Button } from "../components/ds";
 import { addSignature, conIva, eur, getBudget, getSummary, listSignatures, type OrdenBudget } from "../core/ordenApi";
 import { cleanClientName, getWorkOrderById, hasNoPlate, vehicleText } from "../core/ordersApi";
@@ -39,6 +40,7 @@ export default function FirmarPage() {
   const [error, setError] = useState("");
   const [completa, setCompleta] = useState(true);
   const canal = useRef<ReturnType<typeof canalFirma> | null>(null);
+  const contacto = useContacto(firma?.id ?? null);
 
   function limpiar() {
     setFirma(null);
@@ -97,6 +99,7 @@ export default function FirmarPage() {
     if (!firma) return;
     setError("");
     try {
+      await contacto.guardar();
       await addSignature(firma.id, { moment: firma.momento, signerName: name, dataUrl });
       canal.current?.decir({ tipo: "firmado", id: firma.id, momento: firma.momento });
       limpiar();
@@ -136,6 +139,7 @@ export default function FirmarPage() {
                 <div className="flex justify-between py-2 text-[20px] font-extrabold"><span>Total con IVA</span><span className="tabular-nums">{eur(datos.total)}</span></div>
               </div>
             )}
+            <ContactoCliente contacto={contacto} grande />
             <SignaturePad key={firma.clave} grande text={datos.texto} defaultName={datos.cliente} onSave={guardar} />
             {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[18px] font-semibold text-red-600">{error}</p>}
           </>

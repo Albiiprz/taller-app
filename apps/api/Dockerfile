@@ -48,8 +48,9 @@ FROM node:22-slim
 WORKDIR /app
 ENV NODE_ENV=production
 
+# chromium + letras: para hacer el PDF de la hoja que se manda al cliente.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
+ && apt-get install -y --no-install-recommends ca-certificates chromium fonts-inter fonts-liberation \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=prod-deps /app/node_modules ./node_modules

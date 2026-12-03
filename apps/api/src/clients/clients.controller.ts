@@ -57,6 +57,7 @@ export class ClientsController {
     body: {
       name?: string;
       phone?: string;
+      mobile?: string;
       email?: string;
       company?: string;
       tax_id?: string;
