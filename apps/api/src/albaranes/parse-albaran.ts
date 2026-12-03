@@ -983,6 +983,84 @@ function totales(filas: Fila[], desde: number, sumaLineas: number) {
   return { base, iva, total };
 }
 
+/** Portes, embalajes, gastos…: se pagan, pero no van al inventario. */
+export const noEsPieza = (descripcion: string) =>
+  /^(portes?|transportes?|envios?|gastos?|embalajes?|envases?|cargos? (de|por|en) \w+)\b|^(cargos?|total|importe) portes?\b|\bportes\b/.test(
+    limpio(descripcion),
+  );
+
+/** Los importes que hay junto a «Portes» (a la derecha o debajo). */
+function importesPortes(filas: Fila[], desde: number): number[] {
+  const out: number[] = [];
+  for (let i = desde; i < filas.length; i++) {
+    const f = filas[i];
+    const t = limpio(texto(f));
+    if (/pagad|debid|franco|incluid/.test(t)) continue;
+    const k = f.findIndex((p) => /^portes?[.:]?$/.test(limpio(p.t)));
+    const otro =
+      k < 0 &&
+      /\b(cargo|gastos?) (de|por) (envio|transporte|embalaje)\b/.test(t);
+    if (k < 0 && !otro) continue;
+    const de = (ps: Palabra[]) =>
+      ps
+        .filter((p) => /\d[.,]\d{2}/.test(p.t) && !p.t.includes('%'))
+        .map((p) => Math.abs(numero(p.t) ?? 0))
+        .filter((v) => v > 0);
+    const derecha = de(f.slice(Math.max(k, 0)));
+    const palabra = k >= 0 ? f[k] : null;
+    out.push(
+      ...derecha,
+      ...(palabra && !derecha.length
+        ? // El importe de la casilla puede quedar algo a la derecha de su título
+          de(
+            [...(filas[i + 1] ?? [])]
+              .map((p) => ({
+                p,
+                d: Math.max(p.x0 - palabra.x1, palabra.x0 - p.x1, 0),
+              }))
+              .filter(
+                (x) =>
+                  x.d < alto(palabra) * 2 && /\d[.,]\d{2}/.test(x.p.t),
+              )
+              .sort((x, y) => x.d - y.d)
+              .slice(0, 1)
+              .map((x) => x.p),
+          )
+        : []),
+    );
+  }
+  return [...new Set(out)];
+}
+
+/** Totales y, si la base es la suma de las piezas más los portes, la línea de portes. */
+function conPortes(
+  filas: Fila[],
+  desde: number,
+  suma: number,
+  lineas: LineaAlbaran[],
+) {
+  const t = totales(filas, desde, suma);
+  const casa = (x: { base: number | null }, s: number) =>
+    x.base !== null && Math.abs(x.base - s) < 0.06;
+  if (!casa(t, suma) && suma !== 0)
+    for (const v of importesPortes(filas, desde)) {
+      const con = red(suma + Math.sign(suma) * v);
+      const t2 = totales(filas, desde, con);
+      if (!casa(t2, con)) continue;
+      const porte: LineaAlbaran = {
+        referencia: '',
+        descripcion: 'Portes',
+        cantidad: Math.sign(suma),
+        precio: v,
+        dto: 0,
+        importe: Math.sign(suma) * v,
+        cuadra: true,
+      };
+      return { lineas: [...lineas, porte], ...t2 };
+    }
+  return { lineas, ...t };
+}
+
 export function parseAlbaran(hoja: Hoja): Albaran {
   const filas = enFilas(hoja.palabras);
   const cab = cabecera(filas);
@@ -993,7 +1071,10 @@ export function parseAlbaran(hoja: Hoja): Albaran {
   for (let i = ini; i < filas.length; i++) {
     const f = filas[i];
     const t = limpio(texto(f));
-    if (FIN.test(t) && (cab || lineas.length)) {
+    const l = lineaDe(f, cab?.cols ?? []);
+    // «CARGO DE PORTES 1,000 18,00 18,00» es una línea más; «Portes» en el pie, no
+    const porte = !!l && l.cuadra && noEsPieza(l.descripcion);
+    if (FIN.test(t) && !porte && (cab || lineas.length)) {
       fin = i;
       break;
     }
@@ -1002,7 +1083,6 @@ export function parseAlbaran(hoja: Hoja): Albaran {
       fin = i;
       break;
     }
-    const l = lineaDe(f, cab?.cols ?? []);
     if (l) {
       lineas.push(l);
       ultima = { y: medio(f[0]), alto: alto(f[0]) };
@@ -1039,7 +1119,6 @@ export function parseAlbaran(hoja: Hoja): Albaran {
     proveedor: proveedorDe(filas),
     numero: numeroAlbaran(filas),
     fecha: fechaDe(filas),
-    lineas,
-    ...totales(filas, fin === filas.length ? ini : fin, suma),
+    ...conPortes(filas, fin === filas.length ? ini : fin, suma, lineas),
   };
 }

@@ -5,6 +5,7 @@ import type { Hoja, Palabra } from '../albaranes/ocr';
 import {
   enFilas,
   igualar,
+  noEsPieza,
   numero,
   parseAlbaran,
   valorDe,
@@ -136,7 +137,8 @@ export function parsePedido(hoja: Hoja): PedidoLeido {
     // Si solo hay una fecha y es la de entrega, la del pedido se queda vacía
     fecha: fecha || (entrega ? '' : a.fecha),
     entrega,
-    lineas: a.lineas,
+    // Los portes no son una pieza que tenga que llegar
+    lineas: a.lineas.filter((l) => !noEsPieza(l.descripcion)),
     base,
     iva,
     total,

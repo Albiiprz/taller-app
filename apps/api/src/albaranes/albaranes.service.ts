@@ -27,7 +27,13 @@ import {
   type Db,
 } from '../pedidos/pendientes';
 import { leerFoto } from './ocr';
-import { GENERICAS, igualar, marcas, parseAlbaran } from './parse-albaran';
+import {
+  GENERICAS,
+  igualar,
+  marcas,
+  noEsPieza,
+  parseAlbaran,
+} from './parse-albaran';
 
 export type Actor = { role: string | null; name: string | null };
 export type LineaNueva = {
@@ -234,9 +240,7 @@ export class AlbaranesService implements OnModuleInit {
         productId: p?.id ?? null,
         productName: p?.name ?? null,
         // Portes y envases no son piezas
-        fuera: /^(portes?|transporte|envio|gastos|embalaje|envase)\b/i.test(
-          l.descripcion,
-        ),
+        fuera: noEsPieza(l.descripcion),
       };
     });
     return {
