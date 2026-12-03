@@ -2,24 +2,29 @@
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: "Tu orden de reparación · Talleres MALU",
+const titulo = (tipo?: string) => (tipo === "PRESUPUESTO" ? "Tu presupuesto" : "Tu orden de reparación");
+
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const t = titulo((await leer((await params).token))?.tipo);
+  return {
+  title: `${t} · Talleres MALU`,
   description: "Mírala y guárdala en PDF.",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
   openGraph: {
-    title: "Tu orden de reparación",
+    title: t,
     description: "Talleres MALU · Talavera de la Reina",
     images: [`${process.env.PUBLIC_WEB_URL || "https://taller-app.duckdns.org"}/icon-512.png`],
   },
-};
+  };
+}
 
 const API = process.env.API_INTERNAL_URL ?? "http://127.0.0.1:3001";
 
-async function leer(token: string): Promise<{ caduca: string; imagen: boolean } | null> {
+async function leer(token: string): Promise<{ caduca: string; imagen: boolean; tipo?: string } | null> {
   if (!/^[A-Za-z0-9_-]{24}$/.test(token)) return null;
   const r = await fetch(`${API}/hoja-publica/${token}/datos`, { cache: "no-store" });
-  return r.ok ? ((await r.json()) as { caduca: string; imagen: boolean }) : null;
+  return r.ok ? ((await r.json()) as { caduca: string; imagen: boolean; tipo?: string }) : null;
 }
 
 export default async function HojaClientePage({ params }: { params: Promise<{ token: string }> }) {
@@ -37,13 +42,13 @@ export default async function HojaClientePage({ params }: { params: Promise<{ to
           </div>
         ) : (
           <>
-            <h1 className="mt-4 text-[26px] font-extrabold tracking-tight">Tu orden de reparación</h1>
+            <h1 className="mt-4 text-[26px] font-extrabold tracking-tight">{titulo(h.tipo)}</h1>
             <a href={`/h/${token}/pdf`} className="mt-4 flex h-14 w-full items-center justify-center rounded-xl bg-[#003172] text-[19px] font-bold text-white">Guardar en PDF</a>
             <a href={`/h/${token}/pdf?ver=1`} className="mt-2 flex h-12 w-full items-center justify-center rounded-xl border border-slate-400 bg-white text-[17px] font-bold">Ver el PDF</a>
             {h.imagen && (
               <a href={`/h/${token}/pdf?ver=1`} className="mt-4 block overflow-hidden rounded-xl bg-white shadow-sm">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/h/${token}/imagen`} alt="Hoja de la orden de reparación" className="block h-auto w-full" />
+                <img src={`/h/${token}/imagen`} alt={titulo(h.tipo)} className="block h-auto w-full" />
               </a>
             )}
             <p className="mt-4 text-center text-[15px] text-slate-500">

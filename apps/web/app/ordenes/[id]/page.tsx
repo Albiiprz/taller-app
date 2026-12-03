@@ -7,6 +7,7 @@ import { useSession } from "../../components/useSession";
 import RevisarOrden from "../../components/RevisarOrden";
 import SignaturePad from "../../components/SignaturePad";
 import FirmarEnOtraPantalla from "../../components/FirmarEnOtraPantalla";
+import EnlacePresupuesto from "../../components/EnlacePresupuesto";
 import ContactoCliente, { useContacto } from "../../components/ContactoCliente";
 import { canalFirma, decirFirma } from "../../core/pantallaCliente";
 import type { OtItem } from "../../core/workflow";
@@ -333,6 +334,7 @@ export default function OrdenPage() {
             <I name="whatsapp" className="h-5 w-5" />Mandar presupuesto por WhatsApp
           </a>
         )}
+        {isOffice && (step === "citado" || step === "en_taller") && <EnlacePresupuesto key={String(budget.lines.length)} id={id} />}
       </section>
 
       {/* Extras pendientes de que el cliente diga sí o no */}

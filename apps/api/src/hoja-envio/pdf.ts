@@ -10,16 +10,24 @@ let cola: Promise<unknown> = Promise.resolve();
 export type Hoja = { pdf: Buffer; imagen: Buffer };
 
 /** Una detrás de otra: cada hoja abre un navegador y no conviene abrir varios a la vez. */
-export function hojaEnPdf(orden: number, token: string): Promise<Hoja> {
+export function hojaEnPdf(
+  orden: number,
+  token: string,
+  pagina: 'hoja' | 'presupuesto' = 'hoja',
+): Promise<Hoja> {
   const trabajo = cola.then(
-    () => hacer(orden, token),
-    () => hacer(orden, token),
+    () => hacer(orden, token, pagina),
+    () => hacer(orden, token, pagina),
   );
   cola = trabajo.catch(() => undefined);
   return trabajo;
 }
 
-async function hacer(orden: number, token: string): Promise<Hoja> {
+async function hacer(
+  orden: number,
+  token: string,
+  pagina: string,
+): Promise<Hoja> {
   const puppeteer = await import('puppeteer-core');
   let navegador: Browser | null = null;
   try {
@@ -55,7 +63,7 @@ async function hacer(orden: number, token: string): Promise<Hoja> {
     await page.evaluateOnNewDocument(
       `try { localStorage.setItem('taller_access_token_v1', ${JSON.stringify(token)}); } catch (e) {}`,
     );
-    await page.goto(`${web}/ordenes/${orden}/hoja`, {
+    await page.goto(`${web}/ordenes/${orden}/${pagina}`, {
       waitUntil: 'domcontentloaded',
     });
     await page.waitForSelector('article.oi, article.hoja');

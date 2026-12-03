@@ -7,7 +7,7 @@ export type Via = "WHATSAPP" | "EMAIL";
 export const esVia = (m: string | null): m is Via => m === "WHATSAPP" || m === "EMAIL";
 export type MensajeFirma =
   | { tipo: "hay-alguien"; ref: string }
-  | { tipo: "aqui-estoy"; ref: string; completa: boolean; x: number; comprueba?: boolean }
+  | { tipo: "aqui-estoy"; ref: string; completa: boolean; x: number; comprueba?: boolean; presupuesto?: boolean }
   | { tipo: "completa"; si: boolean }
   | { tipo: "mostrar"; id: string; momento: Momento }
   | { tipo: "comprobar"; id: string; via: Via }
@@ -17,6 +17,8 @@ export type MensajeFirma =
   | { tipo: "contacto"; id: string; movil: string; email: string } // lo mismo que «valor», al firmar
   | { tipo: "nombre"; id: string; nombre: string } // quién firma
   | { tipo: "dame"; id: string } // la pantalla del cliente pide lo último que ha escrito la oficina
+  | { tipo: "presupuesto"; id: string } // enseñar el presupuesto para que lo acepte con su firma
+  | { tipo: "presupuesto-firmado"; id: string }
   | { tipo: "quitar"; id: string }
   | { tipo: "firmado"; id: string; momento: Momento };
 
@@ -37,13 +39,14 @@ export function decirFirma(m: MensajeFirma) {
   setTimeout(() => c.cerrar(), 200);
 }
 
-type Abierta = { completa: boolean; x: number; comprueba: boolean };
+type Abierta = { completa: boolean; x: number; comprueba: boolean; presupuesto: boolean };
+export type QueMostrar = Momento | Via | "PRESUPUESTO";
 
 /** Si la ventana del cliente está abierta: si está a pantalla completa y en qué sitio. */
 function ventanaAbierta(): Promise<Abierta | null> {
   return new Promise((ok) => {
     const ref = `${Date.now()}-${Math.random()}`;
-    const c = canalFirma((m) => { if (m.tipo === "aqui-estoy" && m.ref === ref) fin({ completa: m.completa, x: m.x, comprueba: !!m.comprueba }); });
+    const c = canalFirma((m) => { if (m.tipo === "aqui-estoy" && m.ref === ref) fin({ completa: m.completa, x: m.x, comprueba: !!m.comprueba, presupuesto: !!m.presupuesto }); });
     const t = setTimeout(() => fin(null), 250);
     function fin(v: Abierta | null) { clearTimeout(t); c.cerrar(); ok(v); }
     c.decir({ tipo: "hay-alguien", ref });
@@ -106,7 +109,7 @@ function recuperarVentana() {
 const USADA = "malu-pantalla-cliente-usada";
 
 /** Enseña la firma (o el dato que tiene que comprobar) en el monitor del cliente. Hay que llamarla desde un clic. */
-export async function mostrarFirma(id: string, momento: Momento | Via): Promise<Resultado> {
+export async function mostrarFirma(id: string, momento: QueMostrar): Promise<Resultado> {
   const r = await mostrar(id, momento);
   try { if (r === "ok" || r === "falta-completa") localStorage.setItem(USADA, "1"); } catch { /* sin almacenamiento */ }
   return r;
@@ -124,16 +127,16 @@ export async function mostrarSiSeUsa(id: string, via: Via): Promise<Resultado | 
   return mostrarFirma(id, via);
 }
 
-async function mostrar(id: string, momento: Momento | Via): Promise<Resultado> {
+async function mostrar(id: string, momento: QueMostrar): Promise<Resultado> {
   const url = `/firmar?id=${encodeURIComponent(id)}&m=${momento}`;
   const v = await ventanaAbierta();
-  if (v && esVia(momento) && !v.comprueba) {
+  if (v && ((esVia(momento) && !v.comprueba) || (momento === "PRESUPUESTO" && !v.presupuesto))) {
     // Se quedó abierta con una versión antigua: se carga otra vez.
     ventana = window.open(url, NOMBRE);
     return ventana ? "falta-completa" : "bloqueada";
   }
   if (v) {
-    decirFirma(esVia(momento) ? { tipo: "comprobar", id, via: momento } : { tipo: "mostrar", id, momento });
+    decirFirma(momento === "PRESUPUESTO" ? { tipo: "presupuesto", id } : esVia(momento) ? { tipo: "comprobar", id, via: momento } : { tipo: "mostrar", id, momento });
     const s = window.screen as Screen & { availLeft?: number };
     const izq = s.availLeft ?? 0;
     const aqui = v.x >= izq && v.x < izq + s.availWidth;

@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { HojaEnvioService, type Actor } from './hoja-envio.service';
+import { HojaEnvioService, type Actor, type Tipo } from './hoja-envio.service';
 
 function actor(req: Request): Actor {
   const user = (
@@ -30,6 +30,9 @@ function actor(req: Request): Actor {
     token: (req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''),
   };
 }
+
+const tipoDe = (t: string | undefined): Tipo =>
+  t === 'PRESUPUESTO' ? 'PRESUPUESTO' : 'ORDEN';
 
 @Controller('work-orders')
 @UseGuards(JwtAuthGuard)
@@ -51,26 +54,30 @@ export class HojaEnvioController {
   }
 
   @Get(':id/hoja/envios')
-  envios(@Param('id') id: string, @Req() req: Request) {
-    return this.svc.envios(id, actor(req));
+  envios(
+    @Param('id') id: string,
+    @Query('tipo') tipo: string | undefined,
+    @Req() req: Request,
+  ) {
+    return this.svc.envios(id, actor(req), tipoDe(tipo));
   }
 
   @Post(':id/hoja/email')
   email(
     @Param('id') id: string,
-    @Body() b: { email?: string },
+    @Body() b: { email?: string; tipo?: string },
     @Req() req: Request,
   ) {
-    return this.svc.porCorreo(id, b ?? {}, actor(req));
+    return this.svc.porCorreo(id, b ?? {}, actor(req), tipoDe(b?.tipo));
   }
 
   @Post(':id/hoja/whatsapp')
   whatsapp(
     @Param('id') id: string,
-    @Body() b: { movil?: string },
+    @Body() b: { movil?: string; tipo?: string },
     @Req() req: Request,
   ) {
-    return this.svc.porWhatsapp(id, b ?? {}, actor(req));
+    return this.svc.porWhatsapp(id, b ?? {}, actor(req), tipoDe(b?.tipo));
   }
 }
 
@@ -89,7 +96,9 @@ export class HojaPublicaController {
   @Get(':token/datos')
   async datos(@Param('token') token: string, @Res() res: Response) {
     const h = await this.svc.publico(token);
-    res.set(PRIVADO).json({ caduca: h.expires_at, imagen: !!h.image });
+    res
+      .set(PRIVADO)
+      .json({ caduca: h.expires_at, imagen: !!h.image, tipo: h.kind });
   }
 
   @Get(':token/imagen')

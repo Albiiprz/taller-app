@@ -21,6 +21,120 @@ const fechaLarga = (dmy?: string) => {
   return d.toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
 };
 
+export function DatosTaller({ iri }: { iri?: string }) {
+  return (
+      <div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/hoja/talleres-malu.png" alt="Talleres MALU" className="oi-logo" />
+        <p className="oi-tag">Centro Técnico de Tacógrafos y Electricidad en General</p>
+        <p className="oi-small">C/ Marconi, 393 · Pol. Ind. Torrehierro · 45600 Talavera de la Reina (Toledo)</p>
+        <p className="oi-small">Tel. y fax 925 82 65 18 · Tel. 925 85 10 17 · talleresmalu@hotmail.com</p>
+        <p className="oi-small">CIF B-45329067 · {iri || "Nº IRI CM TO 17486"}</p>
+      </div>
+  );
+}
+
+export function PieHoja() {
+  return (
+    <>
+      <p className="oi-legal">
+        <b>Protección de datos.</b> Talleres MALU, S.L.U. trata sus datos para gestionar la reparación, la facturación y la garantía de su vehículo,
+        conforme al Reglamento (UE) 2016/679 y la Ley Orgánica 3/2018. Puede ejercer sus derechos de acceso, rectificación, supresión, oposición,
+        limitación y portabilidad escribiendo a talleresmalu@hotmail.com.
+      </p>
+
+      <footer className="oi-foot">
+        <div className="oi-logos">
+          {/* eslint-disable @next/next/no-img-element */}
+          <img src="/brand/hoja/dtco.png" alt="DTCO+ Expertos en tacógrafos" className="oi-l-dtco" />
+          <img src="/brand/hoja/webasto.svg" alt="Webasto" />
+          <img src="/brand/hoja/dirna.svg" alt="Dirna" className="oi-l-dirna" />
+          <img src="/brand/hoja/osram.svg" alt="OSRAM" />
+          <span className="oi-l-vdo"><small>Servicio Oficial<br />Autorizado</small><img src="/brand/hoja/vdo.svg" alt="VDO" /></span>
+          {/* eslint-enable @next/next/no-img-element */}
+        </div>
+        <p>S.O. THERMO KING · Centro Oficial de Tacógrafos · Electricidad V.I. · Aire acondicionado</p>
+      </footer>
+    </>
+  );
+}
+
+export function EstiloHoja() {
+  return (
+      <style jsx global>{`
+        .oi { width: 210mm; max-width: 100%; min-height: 297mm; box-sizing: border-box; display: flex; flex-direction: column; margin: 0 auto; background: #fff; color: #0f172a; padding: 12mm 13mm; font-family: Inter, Arial, sans-serif; font-size: 11.5px; line-height: 1.42; box-shadow: 0 1px 3px rgba(15, 42, 68, .12); }
+        .oi p { margin: 0; }
+        .oi i { font-style: normal; }
+        .oi-head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #003172; padding-bottom: 10px; }
+        .oi-logo { display: block; height: 58px; width: auto; margin: -4px 0 2px -4px; }
+        .oi-tk { display: block; height: 21px; width: auto; margin: 0 0 7px auto; }
+        .oi-tag { font-weight: 700; color: #0f2a44; margin: 3px 0 2px !important; }
+        .oi-small { font-size: 9.5px; color: #64748b; }
+        .oi-ref { text-align: right; }
+        .oi-doc { font-size: 17px; font-weight: 900; color: #003172; text-transform: uppercase; letter-spacing: .02em; }
+        .oi-num { font-size: 13px; color: #0f2a44; margin: 2px 0 !important; }
+        .oi-num b { font-size: 18px; }
+        .oi-num span { color: #64748b; font-size: 11px; }
+        .oi-badge { display: inline-block; margin-top: 6px !important; border: 1px solid #003172; color: #003172; border-radius: 4px; padding: 2px 6px; font-size: 9px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+        .oi-grid2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; margin-top: 10px; }
+        .oi-box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 11px; break-inside: avoid; }
+        .oi-k { font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px !important; }
+        .oi-strong { font-weight: 800; color: #0f2a44; }
+        .oi-plate { font-size: 20px; font-weight: 900; color: #0f2a44; letter-spacing: .03em; }
+        .oi-kv { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 5px; }
+        .oi-kv span, .oi-meta span { display: inline-flex; gap: 5px; align-items: baseline; font-weight: 600; color: #0f2a44; }
+        .oi-kv span i, .oi-meta span i { font-size: 9px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+        .oi-meta { display: flex; gap: 22px; padding: 7px 11px; margin-top: 8px; background: #f1f5f9; border-radius: 8px; }
+        .oi-deposito { text-align: center; font-weight: 800; color: #003172; letter-spacing: .05em; text-transform: uppercase; font-size: 10.5px; margin: 10px 0 6px !important; }
+        .oi-table { width: 100%; border-collapse: collapse; }
+        .oi-table th { font-size: 9px; font-weight: 800; color: #fff; background: #003172; text-transform: uppercase; letter-spacing: .04em; text-align: left; padding: 5px 7px; }
+        .oi-table td { border-bottom: 1px solid #e2e8f0; padding: 5px 7px; vertical-align: top; }
+        .oi-table .num { text-align: right; white-space: nowrap; }
+        .oi-sec td { background: #eef3fb; color: #003172; font-weight: 800; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; padding: 4px 7px; }
+        .oi-code { color: #64748b; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .oi-quien { display: block; font-size: 0.85em; color: #0f2a44; font-weight: 600; }
+        .oi-quien-movil { display: none; color: #64748b; }
+        .oi-bottom { display: grid; grid-template-columns: 1fr 240px; gap: 14px; margin-top: 10px; break-inside: avoid; }
+        .oi-cond p { margin-bottom: 5px !important; }
+        .oi-check { display: inline-block; width: 10px; height: 10px; border: 1.3px solid #0f2a44; border-radius: 2px; vertical-align: -1px; margin: 0 3px 0 6px; }
+        .oi-totals p { display: flex; justify-content: space-between; padding: 2px 6px; }
+        .oi-total { background: #003172; color: #fff; border-radius: 6px; font-size: 14px; font-weight: 900; padding: 6px 8px !important; margin-top: 3px !important; }
+        .oi-garantia svg { flex-shrink: 0; margin-top: 2px; }
+        .oi-garantia { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid #003172; border-radius: 8px; padding: 9px 11px; margin-top: 10px; break-inside: avoid; }
+        .oi-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 30px; margin-top: auto; padding-top: 18px; break-inside: avoid; }
+        .oi-signs3 { grid-template-columns: 1fr 1fr 1fr; gap: 6px 20px; }
+        .oi-sello { height: 72px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; padding-bottom: 10px; display: flex; align-items: flex-end; justify-content: center; }
+        .oi-sign-line { height: 72px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; }
+        .oi-sign-img { height: 72px; width: 100%; padding-bottom: 3px; mix-blend-mode: multiply; max-width: 100%; object-fit: contain; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; display: block; }
+        .oi-lugar { grid-column: 1 / -1; font-size: 10.5px; color: #334155; }
+        .oi-legal { font-size: 8.5px; color: #64748b; margin-top: 10px !important; }
+        .oi-foot { border-top: 2px solid #003172; margin-top: 10px; padding-top: 6px; text-align: center; color: #003172; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; }
+        .oi-logos { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 7px; }
+        .oi-logos img { height: 20px; width: auto; display: block; }
+        .oi-logos .oi-l-dtco { height: 42px; }
+        .oi-logos .oi-l-dirna { height: 19px; }
+        .oi-l-vdo { display: flex; align-items: center; gap: 6px; }
+        .oi-l-vdo small { font-size: 7px; line-height: 1.1; color: #475569; font-weight: 600; text-align: right; letter-spacing: 0; border-right: 1.5px solid #94a3b8; padding-right: 6px; }
+        .oi-l-vdo img { height: 15px; }
+        @media (max-width: 640px) {
+          .oi { padding: 16px; width: auto; min-height: 0; }
+          .oi-head, .oi-grid2, .oi-bottom, .oi-signs { display: block; }
+          .oi-ref { text-align: left; margin-top: 8px; }
+          .oi-tk { margin-left: 0; }
+          .oi-logo { height: 44px; }
+          .oi-logos { flex-wrap: wrap; justify-content: center; }
+          .oi-grid2 .oi-box { margin-bottom: 8px; }
+          .oi-meta { flex-wrap: wrap; gap: 6px 16px; }
+          .oi-table th:nth-child(1), .oi-table th:nth-child(5), .oi-table td.oi-code, .oi-table td:nth-child(5) { display: none; } .oi-quien-movil { display: inline; }
+        }
+        @media print {
+          .oi { padding: 0 1.5mm; width: auto; max-width: none; min-height: 272mm; box-shadow: none; overflow: visible; }
+          .oi-table th, .oi-sec td, .oi-total, .oi-meta { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+      `}</style>
+  );
+}
+
 /** La hoja bonita, lista para imprimir o guardar en PDF (A4). */
 export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: OrdenImportada; firmaEntrada?: OrdenSignature; firmaEntrega?: OrdenSignature }) {
   const firmas = [firmaEntrada, firmaEntrega].filter((f): f is OrdenSignature => !!f);
@@ -29,14 +143,7 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
   return (
     <article className="oi">
       <header className="oi-head">
-        <div>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/hoja/talleres-malu.png" alt="Talleres MALU" className="oi-logo" />
-          <p className="oi-tag">Centro Técnico de Tacógrafos y Electricidad en General</p>
-          <p className="oi-small">C/ Marconi, 393 · Pol. Ind. Torrehierro · 45600 Talavera de la Reina (Toledo)</p>
-          <p className="oi-small">Tel. y fax 925 82 65 18 · Tel. 925 85 10 17 · talleresmalu@hotmail.com</p>
-          <p className="oi-small">CIF B-45329067 · {d.iri || "Nº IRI CM TO 17486"}</p>
-        </div>
+        <DatosTaller iri={d.iri} />
         <div className="oi-ref">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/hoja/thermo-king.svg" alt="Thermo King" className="oi-tk" />
@@ -149,96 +256,9 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
         <p className="oi-lugar">En Talavera de la Reina, a {fechaLarga(d.fecha) || "____ de ______________ de ______"}</p>
       </section>
 
-      <p className="oi-legal">
-        <b>Protección de datos.</b> Talleres MALU, S.L.U. trata sus datos para gestionar la reparación, la facturación y la garantía de su vehículo,
-        conforme al Reglamento (UE) 2016/679 y la Ley Orgánica 3/2018. Puede ejercer sus derechos de acceso, rectificación, supresión, oposición,
-        limitación y portabilidad escribiendo a talleresmalu@hotmail.com.
-      </p>
+      <PieHoja />
 
-      <footer className="oi-foot">
-        <div className="oi-logos">
-          {/* eslint-disable @next/next/no-img-element */}
-          <img src="/brand/hoja/dtco.png" alt="DTCO+ Expertos en tacógrafos" className="oi-l-dtco" />
-          <img src="/brand/hoja/webasto.svg" alt="Webasto" />
-          <img src="/brand/hoja/dirna.svg" alt="Dirna" className="oi-l-dirna" />
-          <img src="/brand/hoja/osram.svg" alt="OSRAM" />
-          <span className="oi-l-vdo"><small>Servicio Oficial<br />Autorizado</small><img src="/brand/hoja/vdo.svg" alt="VDO" /></span>
-          {/* eslint-enable @next/next/no-img-element */}
-        </div>
-        <p>S.O. THERMO KING · Centro Oficial de Tacógrafos · Electricidad V.I. · Aire acondicionado</p>
-      </footer>
-
-      <style jsx global>{`
-        .oi { width: 210mm; max-width: 100%; min-height: 297mm; box-sizing: border-box; display: flex; flex-direction: column; margin: 0 auto; background: #fff; color: #0f172a; padding: 12mm 13mm; font-family: Inter, Arial, sans-serif; font-size: 11.5px; line-height: 1.42; box-shadow: 0 1px 3px rgba(15, 42, 68, .12); }
-        .oi p { margin: 0; }
-        .oi i { font-style: normal; }
-        .oi-head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #003172; padding-bottom: 10px; }
-        .oi-logo { display: block; height: 58px; width: auto; margin: -4px 0 2px -4px; }
-        .oi-tk { display: block; height: 21px; width: auto; margin: 0 0 7px auto; }
-        .oi-tag { font-weight: 700; color: #0f2a44; margin: 3px 0 2px !important; }
-        .oi-small { font-size: 9.5px; color: #64748b; }
-        .oi-ref { text-align: right; }
-        .oi-doc { font-size: 17px; font-weight: 900; color: #003172; text-transform: uppercase; letter-spacing: .02em; }
-        .oi-num { font-size: 13px; color: #0f2a44; margin: 2px 0 !important; }
-        .oi-num b { font-size: 18px; }
-        .oi-num span { color: #64748b; font-size: 11px; }
-        .oi-badge { display: inline-block; margin-top: 6px !important; border: 1px solid #003172; color: #003172; border-radius: 4px; padding: 2px 6px; font-size: 9px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-        .oi-grid2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; margin-top: 10px; }
-        .oi-box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 11px; break-inside: avoid; }
-        .oi-k { font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px !important; }
-        .oi-strong { font-weight: 800; color: #0f2a44; }
-        .oi-plate { font-size: 20px; font-weight: 900; color: #0f2a44; letter-spacing: .03em; }
-        .oi-kv { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 5px; }
-        .oi-kv span, .oi-meta span { display: inline-flex; gap: 5px; align-items: baseline; font-weight: 600; color: #0f2a44; }
-        .oi-kv span i, .oi-meta span i { font-size: 9px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
-        .oi-meta { display: flex; gap: 22px; padding: 7px 11px; margin-top: 8px; background: #f1f5f9; border-radius: 8px; }
-        .oi-deposito { text-align: center; font-weight: 800; color: #003172; letter-spacing: .05em; text-transform: uppercase; font-size: 10.5px; margin: 10px 0 6px !important; }
-        .oi-table { width: 100%; border-collapse: collapse; }
-        .oi-table th { font-size: 9px; font-weight: 800; color: #fff; background: #003172; text-transform: uppercase; letter-spacing: .04em; text-align: left; padding: 5px 7px; }
-        .oi-table td { border-bottom: 1px solid #e2e8f0; padding: 5px 7px; vertical-align: top; }
-        .oi-table .num { text-align: right; white-space: nowrap; }
-        .oi-sec td { background: #eef3fb; color: #003172; font-weight: 800; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; padding: 4px 7px; }
-        .oi-code { color: #64748b; white-space: nowrap; font-variant-numeric: tabular-nums; }
-        .oi-quien { display: block; font-size: 0.85em; color: #0f2a44; font-weight: 600; }
-        .oi-quien-movil { display: none; color: #64748b; }
-        .oi-bottom { display: grid; grid-template-columns: 1fr 240px; gap: 14px; margin-top: 10px; break-inside: avoid; }
-        .oi-cond p { margin-bottom: 5px !important; }
-        .oi-check { display: inline-block; width: 10px; height: 10px; border: 1.3px solid #0f2a44; border-radius: 2px; vertical-align: -1px; margin: 0 3px 0 6px; }
-        .oi-totals p { display: flex; justify-content: space-between; padding: 2px 6px; }
-        .oi-total { background: #003172; color: #fff; border-radius: 6px; font-size: 14px; font-weight: 900; padding: 6px 8px !important; margin-top: 3px !important; }
-        .oi-garantia svg { flex-shrink: 0; margin-top: 2px; }
-        .oi-garantia { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid #003172; border-radius: 8px; padding: 9px 11px; margin-top: 10px; break-inside: avoid; }
-        .oi-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 30px; margin-top: auto; padding-top: 18px; break-inside: avoid; }
-        .oi-signs3 { grid-template-columns: 1fr 1fr 1fr; gap: 6px 20px; }
-        .oi-sello { height: 72px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; padding-bottom: 10px; display: flex; align-items: flex-end; justify-content: center; }
-        .oi-sign-line { height: 72px; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; }
-        .oi-sign-img { height: 72px; width: 100%; padding-bottom: 3px; mix-blend-mode: multiply; max-width: 100%; object-fit: contain; border-bottom: 1px solid #94a3b8; margin-bottom: 3px; display: block; }
-        .oi-lugar { grid-column: 1 / -1; font-size: 10.5px; color: #334155; }
-        .oi-legal { font-size: 8.5px; color: #64748b; margin-top: 10px !important; }
-        .oi-foot { border-top: 2px solid #003172; margin-top: 10px; padding-top: 6px; text-align: center; color: #003172; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; }
-        .oi-logos { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 7px; }
-        .oi-logos img { height: 20px; width: auto; display: block; }
-        .oi-logos .oi-l-dtco { height: 42px; }
-        .oi-logos .oi-l-dirna { height: 19px; }
-        .oi-l-vdo { display: flex; align-items: center; gap: 6px; }
-        .oi-l-vdo small { font-size: 7px; line-height: 1.1; color: #475569; font-weight: 600; text-align: right; letter-spacing: 0; border-right: 1.5px solid #94a3b8; padding-right: 6px; }
-        .oi-l-vdo img { height: 15px; }
-        @media (max-width: 640px) {
-          .oi { padding: 16px; width: auto; min-height: 0; }
-          .oi-head, .oi-grid2, .oi-bottom, .oi-signs { display: block; }
-          .oi-ref { text-align: left; margin-top: 8px; }
-          .oi-tk { margin-left: 0; }
-          .oi-logo { height: 44px; }
-          .oi-logos { flex-wrap: wrap; justify-content: center; }
-          .oi-grid2 .oi-box { margin-bottom: 8px; }
-          .oi-meta { flex-wrap: wrap; gap: 6px 16px; }
-          .oi-table th:nth-child(1), .oi-table th:nth-child(5), .oi-table td.oi-code, .oi-table td:nth-child(5) { display: none; } .oi-quien-movil { display: inline; }
-        }
-        @media print {
-          .oi { padding: 0 1.5mm; width: auto; max-width: none; min-height: 272mm; box-shadow: none; overflow: visible; }
-          .oi-table th, .oi-sec td, .oi-total, .oi-meta { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        }
-      `}</style>
+      <EstiloHoja />
     </article>
   );
 }

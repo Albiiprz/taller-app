@@ -8,6 +8,7 @@ import ContactoCliente, { useContacto } from "../components/ContactoCliente";
 import { Button } from "../components/ds";
 import RevisarOrden from "../components/RevisarOrden";
 import Comprobar from "./Comprobar";
+import FirmarPresupuesto from "./FirmarPresupuesto";
 import { addSignature, conIva, eur, getBudget, getSummary, listSignatures, type OrdenBudget } from "../core/ordenApi";
 import { cleanClientName, getWorkOrderById, hasNoPlate, vehicleText } from "../core/ordersApi";
 import { canalFirma, esVia, PANTALLA_COMPLETA, type MensajeFirma, type Momento, type Via } from "../core/pantallaCliente";
@@ -47,6 +48,7 @@ export default function FirmarPage() {
   const [firma, setFirma] = useState<Firma | null>(null);
   const [datos, setDatos] = useState<Datos | null>(null);
   const [comprobar, setComprobar] = useState<{ id: string; via: Via; clave: number } | null>(null);
+  const [presupuesto, setPresupuesto] = useState<{ id: string; clave: number } | null>(null);
   const [revisada, setRevisada] = useState(false);
   const [oficina, setOficina] = useState<string | null>(null);
   const [gracias, setGracias] = useState("");
@@ -59,6 +61,7 @@ export default function FirmarPage() {
   function limpiar() {
     setFirma(null);
     setComprobar(null);
+    setPresupuesto(null);
     setDatos(null);
     setError("");
     window.history.replaceState(null, "", "/firmar");
@@ -70,6 +73,7 @@ export default function FirmarPage() {
       setError("");
       setDatos(null);
       setComprobar(null);
+      setPresupuesto(null);
       setRevisada(false);
       setFirma({ id, momento, clave: Date.now() });
       window.history.replaceState(null, "", `/firmar?id=${encodeURIComponent(id)}&m=${momento}`);
@@ -79,14 +83,25 @@ export default function FirmarPage() {
       setError("");
       setDatos(null);
       setFirma(null);
+      setPresupuesto(null);
       setOficina(null);
       setComprobar({ id, via, clave: Date.now() });
       window.history.replaceState(null, "", `/firmar?id=${encodeURIComponent(id)}&m=${via}`);
     };
+    const verPresupuesto = (id: string) => {
+      setGracias("");
+      setError("");
+      setDatos(null);
+      setFirma(null);
+      setComprobar(null);
+      setPresupuesto({ id, clave: Date.now() });
+      window.history.replaceState(null, "", `/firmar?id=${encodeURIComponent(id)}&m=PRESUPUESTO`);
+    };
     const esEsta = (id: string) => new URLSearchParams(window.location.search).get("id") === id;
     const c = canalFirma((m: MensajeFirma) => {
-      if (m.tipo === "hay-alguien") c.decir({ tipo: "aqui-estoy", ref: m.ref, completa: !!document.fullscreenElement, x: window.screenX, comprueba: true });
+      if (m.tipo === "hay-alguien") c.decir({ tipo: "aqui-estoy", ref: m.ref, completa: !!document.fullscreenElement, x: window.screenX, comprueba: true, presupuesto: true });
       if (m.tipo === "mostrar") mostrar(m.id, m.momento);
+      if (m.tipo === "presupuesto") verPresupuesto(m.id);
       if (m.tipo === "comprobar") pedirDato(m.id, m.via);
       if (m.tipo === "valor" && esEsta(m.id)) setOficina(m.valor);
       if (m.tipo === "quitar" && esEsta(m.id)) limpiar();
@@ -95,7 +110,8 @@ export default function FirmarPage() {
     const q = new URLSearchParams(window.location.search);
     const id = q.get("id");
     const que = q.get("m");
-    if (id && esVia(que)) pedirDato(id, que);
+    if (id && que === "PRESUPUESTO") verPresupuesto(id);
+    else if (id && esVia(que)) pedirDato(id, que);
     else if (id) mostrar(id, que === "ENTREGA" ? "ENTREGA" : "ENTRADA");
     const pant = () => {
       setCompleta(!!document.fullscreenElement || !document.fullscreenEnabled);
@@ -121,10 +137,10 @@ export default function FirmarPage() {
   }, [firma]);
 
   useEffect(() => {
-    if (!comprobar) return;
+    if (!comprobar && !presupuesto) return;
     const t = setTimeout(() => limpiar(), SIN_USAR_MS);
     return () => clearTimeout(t);
-  }, [comprobar]);
+  }, [comprobar, presupuesto]);
 
   useEffect(() => {
     if (!gracias) return;
@@ -133,7 +149,7 @@ export default function FirmarPage() {
   }, [gracias]);
 
   // La ventana se queda abierta días: con una versión nueva se recarga sola, solo si no se está usando.
-  const libre = !firma && !comprobar && !gracias;
+  const libre = !firma && !comprobar && !presupuesto && !gracias;
   useEffect(() => {
     if (!libre) return;
     let vivo = true;
@@ -177,6 +193,12 @@ export default function FirmarPage() {
             <p className="text-[44px] font-extrabold">Gracias</p>
             <p className="mt-2 text-[22px] text-slate-600">{gracias}</p>
           </div>
+        ) : presupuesto ? (
+          <FirmarPresupuesto key={presupuesto.clave} id={presupuesto.id} onFin={(firmado) => {
+            if (firmado) canal.current?.decir({ tipo: "presupuesto-firmado", id: presupuesto.id });
+            limpiar();
+            if (firmado) setGracias("Has aceptado el presupuesto.");
+          }} />
         ) : comprobar ? (
           <Comprobar key={comprobar.clave} id={comprobar.id} via={comprobar.via} oficina={oficina} onNo={() => canal.current?.decir({ tipo: "no-es", id: comprobar.id, via: comprobar.via })} onSi={(valor) => {
             canal.current?.decir({ tipo: "comprobado", id: comprobar.id, via: comprobar.via, valor });

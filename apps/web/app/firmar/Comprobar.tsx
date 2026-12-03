@@ -51,7 +51,7 @@ export default function Comprobar({ id, via, oficina, onSi, onNo }: { id: string
       <h1 className="mt-4 text-[38px] font-extrabold tracking-tight">
         {valor ? (wa ? "¿Es este tu WhatsApp?" : "¿Es este tu correo?") : wa ? "¿Cuál es tu WhatsApp?" : "¿Cuál es tu correo?"}
       </h1>
-      <p className="mt-1 text-[20px] text-slate-600">Te vamos a mandar aquí la hoja de tu reparación.</p>
+      <p className="mt-1 text-[20px] text-slate-600">Aquí te vamos a mandar el documento en PDF.</p>
       <p className={`mt-6 flex min-h-28 items-center justify-center rounded-2xl border-2 border-slate-300 px-5 py-4 font-extrabold tabular-nums break-all ${wa ? "text-[52px]" : "text-[36px]"}`}>{valor || <span className="font-normal text-slate-300">—</span>}</p>
       <p className={`mt-3 text-[22px] ${no || !valor ? "font-bold" : "text-slate-500"}`}>{no || !valor ? "Dile a la oficina el correcto. Lo verás cambiar aquí." : "Si no es correcto, lo cambia la oficina."}</p>
       {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[18px] font-semibold text-red-600">{error}</p>}

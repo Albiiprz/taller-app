@@ -4,43 +4,51 @@ const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export type DatosEmail = {
+  tipo: 'ORDEN' | 'PRESUPUESTO';
   orden: string;
   matricula: string; // '' si no hay
   conLogo: boolean;
 };
+
+/** Cómo se llama lo que se manda. */
+const que = (d: DatosEmail) =>
+  d.tipo === 'PRESUPUESTO'
+    ? { el: 'el presupuesto', tu: 'Tu presupuesto', datos: 'DATOS DEL PRESUPUESTO', fila: 'Presupuesto', adjunta: 'adjunto', lo: 'Lo', duda: '¿Te parece bien? Responde a este correo o llámanos para darte cita. Si tienes alguna duda, también.' }
+    : { el: 'la orden de reparación', tu: 'Tu orden de reparación', datos: 'DATOS DE LA ORDEN', fila: 'Orden', adjunta: 'adjunta', lo: 'La', duda: '¿Alguna duda? Responde a este correo o llámanos.' };
 
 const AZUL = '#003172';
 
 export function emailTexto(d: DatosEmail) {
   return [
     'Hola:',
-    `Te enviamos adjunta la orden de reparación ${d.orden} de ${d.matricula ? `tu vehículo ${d.matricula}` : 'tu vehículo'}.`,
-    'Si tienes cualquier duda, responde a este correo o llámanos al 925 82 65 18.',
+    `Te enviamos ${que(d).adjunta} ${que(d).el} ${d.orden} de ${d.matricula ? `tu vehículo ${d.matricula}` : 'tu vehículo'}.`,
+    `${d.tipo === 'PRESUPUESTO' ? 'Si te parece bien o tienes' : 'Si tienes'} cualquier duda, responde a este correo o llámanos al 925 82 65 18.`,
     'Un saludo,\nTalleres MALU\nC/ Marconi, 393 · Pol. Ind. Torrehierro · 45600 Talavera de la Reina (Toledo)',
   ].join('\n\n');
 }
 
 export function emailHtml(d: DatosEmail) {
+  const q = que(d);
   const fila = (k: string, v: string) =>
     `<tr><td style="padding:10px 16px;font-size:14px;color:#64748b;border-top:1px solid #e2e8f0">${k}</td><td align="right" style="padding:10px 16px;font-size:16px;font-weight:bold;color:#0f2a44;border-top:1px solid #e2e8f0">${esc(v)}</td></tr>`;
   const logo = d.conLogo
     ? `<img src="cid:logo-malu" width="222" height="48" alt="Talleres MALU" style="display:block;border:0;width:222px;height:48px">`
     : `<span style="font-size:26px;color:${AZUL}">Talleres <b>MALU</b></span>`;
   return `<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>Orden de reparación</title></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${q.tu}</title></head>
 <body style="margin:0;padding:0;background:#eef2f7">
-<div style="display:none;max-height:0;overflow:hidden">Tu orden de reparación${d.matricula ? ` del ${esc(d.matricula)}` : ''}, en PDF.</div>
+<div style="display:none;max-height:0;overflow:hidden">${q.tu}${d.matricula ? ` del ${esc(d.matricula)}` : ''}, en PDF.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef2f7" style="background:#eef2f7"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Arial,Helvetica,sans-serif">
 <tr><td bgcolor="#ffffff" style="padding:22px 28px 22px ${d.conLogo ? 20 : 28}px;border-bottom:4px solid ${AZUL}">${logo}</td></tr>
 <tr><td style="padding:28px 28px 8px">
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;color:${AZUL}">Tu orden de reparación</h1>
-<p style="margin:0 0 18px;font-size:16px;line-height:1.55;color:#334155">Hola: te enviamos la orden de reparación de ${d.matricula ? 'tu vehículo' : 'tu vehículo.'}${d.matricula ? ` <b style="color:#0f2a44">${esc(d.matricula)}</b>.` : ''} La tienes <b style="color:#0f2a44">adjunta en PDF</b> en este correo.</p>
+<h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;color:${AZUL}">${q.tu}</h1>
+<p style="margin:0 0 18px;font-size:16px;line-height:1.55;color:#334155">Hola: te enviamos ${q.el} de ${d.matricula ? 'tu vehículo' : 'tu vehículo.'}${d.matricula ? ` <b style="color:#0f2a44">${esc(d.matricula)}</b>.` : ''} ${q.lo} tienes <b style="color:#0f2a44">${q.adjunta} en PDF</b> en este correo.</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:10px;border-collapse:separate;overflow:hidden">
-<tr><td colspan="2" bgcolor="#eef3fb" style="padding:9px 16px;background:#eef3fb;font-size:12px;font-weight:bold;letter-spacing:.05em;color:${AZUL}">DATOS DE LA ORDEN</td></tr>
-${fila('Orden', d.orden)}${d.matricula ? fila('Matrícula', d.matricula) : ''}
+<tr><td colspan="2" bgcolor="#eef3fb" style="padding:9px 16px;background:#eef3fb;font-size:12px;font-weight:bold;letter-spacing:.05em;color:${AZUL}">${q.datos}</td></tr>
+${fila(q.fila, d.orden)}${d.matricula ? fila('Matrícula', d.matricula) : ''}
 </table>
-<p style="margin:20px 0 0;font-size:15px;line-height:1.55;color:#334155">¿Alguna duda? Responde a este correo o llámanos.</p>
+<p style="margin:20px 0 0;font-size:15px;line-height:1.55;color:#334155">${q.duda}</p>
 </td></tr>
 <tr><td style="padding:14px 28px 28px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${AZUL}" style="background:${AZUL};border-radius:8px"><a href="tel:+34925826518" style="display:inline-block;padding:13px 24px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">Llamar al 925 82 65 18</a></td></tr></table></td></tr>
 <tr><td bgcolor="#f8fafc" style="padding:18px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12.5px;line-height:1.6;color:#64748b">

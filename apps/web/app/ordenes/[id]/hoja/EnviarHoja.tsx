@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconoCorreo, IconoWhatsapp } from "../../../components/ContactoCliente";
 import ComprobarEnPantalla, { useComprobar } from "../../../components/ComprobarEnPantalla";
-import { enviarPorCorreo, getContacto, getEnvios, prepararWhatsapp, verMovil, type Contacto, type Envio, type Whatsapp } from "../../../core/hojaEnvioApi";
+import { enviarPorCorreo, getContacto, getEnvios, prepararWhatsapp, verMovil, type Contacto, type Envio, type TipoHoja, type Whatsapp } from "../../../core/hojaEnvioApi";
 import type { Via } from "../../../core/pantallaCliente";
 
 /** En el ordenador, directo a WhatsApp Web (sin la página intermedia); en el móvil, la app. */
@@ -33,7 +33,7 @@ async function copiarImagen(url: string) {
 
 const cuando = (iso: string) => new Date(iso).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
 
-export default function EnviarHoja({ id }: { id: string }) {
+export default function EnviarHoja({ id, tipo = "ORDEN" }: { id: string; tipo?: TipoHoja }) {
   const [via, setVia] = useState<Via | null>(null);
   const [contacto, setContacto] = useState<Contacto | null>(null);
   const [envios, setEnvios] = useState<Envio[]>([]);
@@ -46,8 +46,8 @@ export default function EnviarHoja({ id }: { id: string }) {
   const pantalla = useComprobar(id, via, contacto ? para : null, (valor) => { setPara(valor); setError(""); });
 
   useEffect(() => {
-    getEnvios(id).then(setEnvios).catch(() => undefined);
-  }, [id]);
+    getEnvios(id, tipo).then(setEnvios).catch(() => undefined);
+  }, [id, tipo]);
 
   async function abrir(v: Via) {
     setVia(v);
@@ -75,11 +75,11 @@ export default function EnviarHoja({ id }: { id: string }) {
     const w = via === "WHATSAPP" ? window.open("about:blank", "_blank") : null;
     try {
       if (via === "EMAIL") {
-        setEnvios(await enviarPorCorreo(id, para));
-        setHecho(`Enviada a ${para.trim()}.`);
+        setEnvios(await enviarPorCorreo(id, para, tipo));
+        setHecho(`${tipo === "PRESUPUESTO" ? "Enviado" : "Enviada"} a ${para.trim()}.`);
         pantalla.quitar();
       } else {
-        const r = await prepararWhatsapp(id, para);
+        const r = await prepararWhatsapp(id, para, tipo);
         setEnvios(r.envios);
         setWa(r);
         if (w) { w.opener = null; w.location.href = chat(r); }

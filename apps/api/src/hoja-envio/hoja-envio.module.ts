@@ -5,9 +5,10 @@ import {
   HojaPublicaController,
 } from './hoja-envio.controller';
 import { HojaEnvioService } from './hoja-envio.service';
+import { PresupuestoModule } from '../presupuesto/presupuesto.module';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, PresupuestoModule],
   controllers: [HojaEnvioController, HojaPublicaController],
   providers: [HojaEnvioService],
 })
