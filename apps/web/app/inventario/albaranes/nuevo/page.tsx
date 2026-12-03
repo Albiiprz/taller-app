@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Empty, Field, I, inputCls, PageHeader, Sheet, Shell, TextLink } from "../../../components/ds";
+import { useEscaner } from "../../../components/EscanerFoto";
 import { encogerFoto, euros, fechaCorta, guardarAlbaran, leerAlbaran, proveedoresAlbaran, repetidosAlbaran, type AvisosRepetido, type Parecido, type PedidoDelAlbaran, type ProveedorAlbaran } from "../../../core/albaranesApi";
 import { ParaChip } from "../../../components/ParaQuien";
 import { fotoMaterial, getMaterial, mismaLinea, porLlegar, type Para } from "../../../core/materialApi";
@@ -94,8 +95,12 @@ export default function NuevoAlbaranPage() {
   const [verFoto, setVerFoto] = useState<string | null>(null);
   const [eligiendo, setEligiendo] = useState<number | null>(null);
   const [busca, setBusca] = useState("");
+  /** La última foto, si se ha recortado: por si se ha cortado algo y hay que leerla entera. */
+  const [recortada, setRecortada] = useState<File | null>(null);
   const camara = useRef<HTMLInputElement>(null);
   const galeria = useRef<HTMLInputElement>(null);
+
+  const escaner = useEscaner(() => camara.current?.click());
 
   useEffect(() => {
     listInventoryProducts().then((p) => setPiezas(p.filter((x) => x.kind === "pieza"))).catch(() => undefined);
@@ -136,15 +141,18 @@ export default function NuevoAlbaranPage() {
     return () => { vivo = false; clearTimeout(t); };
   }, [datos, lineas, leyendo, guardando]);
 
-  async function leer(files: FileList | null) {
+  async function leer(files: FileList | File[] | null, entera = false) {
     const lista = [...(files ?? [])];
     if (!lista.length) return;
     setLeyendo(true);
     setError("");
     try {
       for (const f of lista) {
-        const url = URL.createObjectURL(f);
+        const hoja = await escaner.preparar(f, entera);
+        if (!hoja) continue;
+        const url = hoja.url;
         try {
+          setRecortada(hoja.recortada ? f : null);
           const grande = await encogerFoto(url, 2400, 0.85);
           const chica = await encogerFoto(url, 1700, 0.75);
           setFotos((v) => [...v, chica]);
@@ -173,7 +181,7 @@ export default function NuevoAlbaranPage() {
           setLineas((v) => [...v, ...nuevas]);
           if (!nuevas.length) setError("No he encontrado piezas en la foto. Prueba con otra más cerca y con luz, o añádelas a mano.");
         } finally {
-          URL.revokeObjectURL(url);
+          hoja.soltar();
         }
       }
     } catch (e) {
@@ -241,6 +249,7 @@ export default function NuevoAlbaranPage() {
   if (!datos) {
     return (
       <Shell back="/inventario/albaranes">
+        {escaner.dialogo}
         {recibir
           ? <PageHeader title={`Recibir el pedido ${recibir.numero}`} subtitle={`${recibir.proveedor} · haz una foto del albarán que ha llegado`} />
           : <PageHeader title="Añadir albarán" subtitle="Haz una foto y se rellena solo" />}
@@ -270,6 +279,7 @@ export default function NuevoAlbaranPage() {
 
   return (
     <Shell back="/inventario/albaranes" wide>
+      {escaner.dialogo}
       <PageHeader title="Revisa el albarán" subtitle="Comprueba los datos y guarda" />
       {fotosInputs}
       <div className="lg:grid lg:grid-cols-[1fr_300px] lg:items-start lg:gap-8">
@@ -352,6 +362,12 @@ export default function NuevoAlbaranPage() {
               </button>
             ))}
           </div>
+          {recortada && fotos.length === 1 && !leyendo && (
+            <p className="mt-2 text-center"><TextLink onClick={() => {
+              setFotos([]); setLineas([]); setMarcas([]); setDatos(null); setPedido(null); setAvisos({ repetido: null, parecidos: [] });
+              void leer([recortada], true);
+            }}>¿Se ha cortado algo? Leer la foto entera</TextLink></p>
+          )}
           <Button kind="outline" size="sm" full icon="plus" className="mt-3" disabled={leyendo} onClick={() => galeria.current?.click()}>{leyendo ? "Leyendo…" : "Añadir otra hoja"}</Button>
           {pedido && fotosPedido.length > 0 && (
             <>

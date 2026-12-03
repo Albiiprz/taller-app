@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Field, I, inputCls } from "./ds";
+import { useEscaner } from "./EscanerFoto";
+import { Button, Field, I, inputCls, TextLink } from "./ds";
 import { Hojas } from "./MaterialPedido";
 import { encogerFoto, euros } from "../core/albaranesApi";
 import { leerVale } from "../core/pedidosApi";
@@ -19,7 +20,7 @@ const aLinea = (l: MaterialLeido["lineas"][number]): Linea => ({ key: siguiente+
 const vacia = (): Linea => ({ key: siguiente++, referencia: "", descripcion: "", cantidad: "1", precio: "", importe: "" });
 
 /** Pedido de material: se revisa lo leído en la foto y se guarda como pendiente de llegar. */
-export default function MaterialForm({ leido, foto }: { leido: MaterialLeido | null; foto: string | null }) {
+export default function MaterialForm({ leido, foto, onEntera }: { leido: MaterialLeido | null; foto: string | null; onEntera?: () => void }) {
   const router = useRouter();
   const [d, setD] = useState({
     proveedor: leido?.proveedor.nombre ?? "", cif: leido?.proveedor.cif ?? "", numero: leido?.numero ?? "", otros: (leido?.otros ?? []).join(", "),
@@ -35,6 +36,8 @@ export default function MaterialForm({ leido, foto }: { leido: MaterialLeido | n
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const galeria = useRef<HTMLInputElement>(null);
+
+  const escaner = useEscaner(() => galeria.current?.click());
 
   const campo = (k: keyof typeof d, c: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <input className={inputCls} value={d[k]} onChange={(e) => { setD({ ...d, [k]: e.target.value }); if (k === "numero" || k === "proveedor") setRepetido(null); }} {...c} />
@@ -54,8 +57,10 @@ export default function MaterialForm({ leido, foto }: { leido: MaterialLeido | n
     if (!f) return;
     setLeyendo(true);
     setError("");
-    const url = URL.createObjectURL(f);
+    const hoja = await escaner.preparar(f).catch(() => null);
     try {
+      if (!hoja) return;
+      const url = hoja.url;
       const v = await leerVale(await encogerFoto(url, 2400, 0.85));
       const chica = await encogerFoto(url, 1700, 0.75, v.giro);
       setFotos((x) => [...x, chica]);
@@ -64,7 +69,7 @@ export default function MaterialForm({ leido, foto }: { leido: MaterialLeido | n
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo leer la foto.");
     } finally {
-      URL.revokeObjectURL(url);
+      hoja?.soltar();
       setLeyendo(false);
       if (galeria.current) galeria.current.value = "";
     }
@@ -155,7 +160,9 @@ export default function MaterialForm({ leido, foto }: { leido: MaterialLeido | n
         <p className="text-center text-[15px] text-slate-500">El inventario no cambia hasta que llegue y añadas su albarán.</p>
       </div>
       <aside className="mt-6 lg:sticky lg:top-24 lg:mt-0">
+        {escaner.dialogo}
         <Hojas titulo="Foto del pedido" fotos={fotos} />
+        {onEntera && fotos.length === 1 && <p className="mt-2 text-center"><TextLink onClick={onEntera}>¿Se ha cortado algo? Leer la foto entera</TextLink></p>}
         <Button kind="outline" size="sm" full icon="plus" className="mt-3" disabled={leyendo} onClick={() => galeria.current?.click()}>{leyendo ? "Leyendo…" : fotos.length ? "Añadir otra hoja" : "Añadir foto"}</Button>
       </aside>
     </div>

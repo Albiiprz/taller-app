@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEscaner } from "../../../components/EscanerFoto";
 import MaterialForm from "../../../components/MaterialForm";
 import { Button, Field, I, inputCls, PageHeader, Shell, TextLink } from "../../../components/ds";
 import { encogerFoto, euros, fechaCorta } from "../../../core/albaranesApi";
@@ -31,19 +32,26 @@ export default function NuevoPedidoPage() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [grande, setGrande] = useState(false);
+  /** La foto, si se ha recortado: por si se ha cortado algo y hay que leerla entera. */
+  const [recortada, setRecortada] = useState<File | null>(null);
   const camara = useRef<HTMLInputElement>(null);
   const galeria = useRef<HTMLInputElement>(null);
 
+  const escaner = useEscaner(() => camara.current?.click());
+
   useEffect(() => { ayudaPedidos().then(setAyuda).catch(() => undefined); }, []);
 
-  async function leer(files: FileList | null) {
+  async function leer(files: FileList | File[] | null, entera = false) {
     const f = files?.[0];
     if (!f) return;
     setLeyendo(true);
     setError("");
     setRepetido(null);
-    const url = URL.createObjectURL(f);
+    const hoja = await escaner.preparar(f, entera).catch(() => null);
+    const url = hoja?.url ?? "";
     try {
+      if (!hoja) return;
+      setRecortada(hoja.recortada ? f : null);
       const buena = await encogerFoto(url, 2400, 0.85);
       setDerecho(null);
       setFoto(await encogerFoto(url, 1500, 0.75));
@@ -65,7 +73,7 @@ export default function NuevoPedidoPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo leer la foto.");
     } finally {
-      URL.revokeObjectURL(url);
+      hoja?.soltar();
       setLeyendo(false);
       if (camara.current) camara.current.value = "";
       if (galeria.current) galeria.current.value = "";
@@ -100,7 +108,7 @@ export default function NuevoPedidoPage() {
       <Shell back="/inventario/pedidos" wide>
         <p className="mb-2 hidden lg:block"><TextLink href="/inventario/pedidos">‹ Pedidos</TextLink></p>
         <PageHeader title="Revisa el pedido" subtitle="Comprueba los datos y guarda" />
-        <MaterialForm leido={material.leido} foto={material.foto} />
+        <MaterialForm leido={material.leido} foto={material.foto} onEntera={recortada ? () => { setMaterial(null); void leer([recortada], true); } : undefined} />
       </Shell>
     );
   }
@@ -119,6 +127,8 @@ export default function NuevoPedidoPage() {
         <Button full size={datos ? "md" : "lg"} kind={datos ? "outline" : "primary"} icon="camera" disabled={leyendo} onClick={() => camara.current?.click()}>{leyendo ? "Leyendo…" : datos ? "Otra foto" : "Hacer foto"}</Button>
         <Button full size={datos ? "md" : "lg"} kind="outline" icon="upload" disabled={leyendo} onClick={() => galeria.current?.click()}>Elegir una imagen</Button>
       </div>
+      {escaner.dialogo}
+      {recortada && datos && !leyendo && <p className="mt-3 text-center"><TextLink onClick={() => void leer([recortada], true)}>¿Se ha cortado algo? Leer la foto entera</TextLink></p>}
       {!datos && <p className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2"><TextLink onClick={() => setMaterial({ leido: null, foto })}>Escribir un pedido de material</TextLink><TextLink onClick={() => setDatos(VACIO)}>Escribir un vale de gasolina</TextLink></p>}
       {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
       {repetido && (
