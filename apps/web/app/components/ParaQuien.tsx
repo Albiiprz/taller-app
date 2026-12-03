@@ -33,7 +33,7 @@ export default function ParaQuien({ value, onChange, leido = false, falta = fals
   }, [texto]);
 
   const elegir = (p: Para) => { onChange(p); setEligiendo(false); setQ(""); };
-  const opcion = (si: boolean) => `flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-3 text-[18px] font-bold ${si ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white text-[#0f2a44]"}`;
+  const opcion = (si: boolean) => `flex min-h-14 items-center justify-center gap-2 whitespace-nowrap rounded-xl border-2 px-2 text-[18px] font-bold ${si ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white text-[#0f2a44]"}`;
   const buscando = eligiendo && !(value?.tipo === "taller");
 
   return (
