@@ -906,7 +906,10 @@ function limpiarReferencias(lineas: LineaAlbaran[]) {
   }
 }
 
-function totales(filas: Fila[], desde: number, suma: number) {
+function totales(filas: Fila[], desde: number, sumaLineas: number) {
+  // Abono: todo va en negativo (a veces la foto pierde algún «-»). Se hacen las cuentas sin signo y se pone al final.
+  const abono = sumaLineas < 0;
+  const suma = Math.abs(sumaLineas);
   let base: number | null = null;
   let iva: number | null = null;
   let total: number | null = null;
@@ -917,7 +920,8 @@ function totales(filas: Fila[], desde: number, suma: number) {
     .filter(
       (n): n is { p: Palabra; v: number } =>
         n.v !== null && /[.,]\d{2}/.test(n.p.t),
-    );
+    )
+    .map((n) => (abono ? { p: n.p, v: Math.abs(n.v) } : n));
   // Base + IVA = total: se busca el trío que cuadra (mejor si la base es la suma de las líneas)
   let puntos = -0.5;
   for (const b of nums)
@@ -970,6 +974,11 @@ function totales(filas: Fila[], desde: number, suma: number) {
       iva = red((base * tipo) / 100);
       total = red(base + iva);
     }
+  }
+  if (abono && base !== null) {
+    base = -base;
+    if (iva !== null) iva = -iva;
+    if (total !== null) total = -total;
   }
   return { base, iva, total };
 }
