@@ -274,6 +274,21 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       ALTER TABLE products ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'pieza';
       CREATE UNIQUE INDEX IF NOT EXISTS idx_products_barcode_not_null ON products(barcode) WHERE barcode IS NOT NULL;
 
+      -- Nombres y referencias que tuvo antes cada artículo: al cambiar el nombre se guarda solo el viejo,
+      -- para que las órdenes y albaranes que lo traen así no creen otro repetido.
+      CREATE TABLE IF NOT EXISTS product_aliases (
+        product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        alias TEXT NOT NULL,
+        PRIMARY KEY (product_id, alias)
+      );
+      CREATE OR REPLACE FUNCTION guardar_nombre_viejo() RETURNS trigger AS $fn$
+      BEGIN
+        INSERT INTO product_aliases (product_id, alias) VALUES (OLD.id, OLD.name) ON CONFLICT DO NOTHING;
+        RETURN NULL;
+      END $fn$ LANGUAGE plpgsql;
+      CREATE OR REPLACE TRIGGER productos_nombre_viejo AFTER UPDATE OF name ON products
+        FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name) EXECUTE FUNCTION guardar_nombre_viejo();
+
       CREATE TABLE IF NOT EXISTS stock_moves (
         id BIGSERIAL PRIMARY KEY,
         product_id TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,

@@ -582,9 +582,11 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     const targets = works.map(normWork).filter(Boolean);
     if (targets.length === 0) return null;
     const res = await this.db.query(
-      `SELECT id, name, price FROM products WHERE kind = 'servicio' ORDER BY LENGTH(name) DESC, id ASC`,
+      `SELECT p.id, p.name, p.price, x.n AS buscar FROM products p
+       CROSS JOIN LATERAL (SELECT p.name AS n UNION SELECT a.alias FROM product_aliases a WHERE a.product_id = p.id) x
+       WHERE p.kind = 'servicio' ORDER BY LENGTH(x.n) DESC, p.id ASC`,
     );
-    const catalog = res.rows.map((p) => ({ ...p, n: normWork(p.name) })).filter((p) => p.n);
+    const catalog = res.rows.map((p) => ({ ...p, n: normWork(p.buscar) })).filter((p) => p.n);
     for (const t of targets) {
       const exact = catalog.find((p) => p.n === t);
       if (exact) return exact;

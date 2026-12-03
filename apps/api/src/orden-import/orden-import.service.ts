@@ -9,6 +9,8 @@ import { DatabaseService } from '../database/database.service';
 import { findOrCreateVehicle, normalizePlate } from '../datos/datos.helpers';
 import {
   buscarEnCatalogo,
+  CATALOGO_SQL,
+  hayGenerico,
   nombreCatalogo,
   servicioGenerico,
   nuevoId,
@@ -201,7 +203,7 @@ export class OrdenImportService implements OnModuleInit {
 
   private async catalogo() {
     const res = await this.db.query<ProductoCatalogo>(
-      'SELECT id, name, kind, barcode, price FROM products',
+      CATALOGO_SQL,
     );
     return res.rows;
   }
@@ -246,7 +248,7 @@ export class OrdenImportService implements OnModuleInit {
         kind === 'servicio' ? servicioGenerico(l.descripcion) : null;
       const nombre =
         generico &&
-        !catalogo.some((p) => p.kind === kind && p.name === generico)
+        !hayGenerico(catalogo, kind, generico)
           ? generico
           : nombreCatalogo(l.descripcion || l.codigo || '');
       if (!nombre) {

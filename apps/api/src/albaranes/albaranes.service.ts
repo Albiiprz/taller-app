@@ -9,6 +9,7 @@ import {
 import { DatabaseService } from '../database/database.service';
 import {
   buscarEnCatalogo,
+  CATALOGO_SQL,
   nombreCatalogo,
   nuevoId,
   type ProductoCatalogo,
@@ -277,7 +278,7 @@ export class AlbaranesService implements OnModuleInit {
 
   async catalogo() {
     const res = await this.db.query<ProductoCatalogo>(
-      `SELECT id, name, kind, barcode, price FROM products WHERE COALESCE(kind, 'pieza') = 'pieza'`,
+      `${CATALOGO_SQL} WHERE COALESCE(p.kind, 'pieza') = 'pieza'`,
     );
     return res.rows;
   }

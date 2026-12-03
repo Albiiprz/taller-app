@@ -7,7 +7,13 @@ export type ProductoCatalogo = {
   kind: string;
   barcode: string | null;
   price: string | number | null;
+  /** Nombres y referencias que tuvo antes: con ellos se sigue reconociendo. */
+  alias?: string[];
 };
+export const CATALOGO_SQL =
+  'SELECT p.id, p.name, p.kind, p.barcode, p.price, ARRAY(SELECT a.alias FROM product_aliases a WHERE a.product_id = p.id) AS alias FROM products p';
+const seLlama = (p: ProductoCatalogo, nombre: string) =>
+  p.name === nombre || !!p.alias?.includes(nombre);
 export type Coincidencia = { id: string; name: string; puntos: number };
 
 const VACIAS = new Set([
@@ -73,6 +79,7 @@ export function palabras(v: string | null | undefined): string[] {
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .replace(/\ba\s*\/\s*a\b|\ba\.\s*a\./g, ' aire acondicionado ')
+    .replace(/(\d)\s+(v|w|a|ah|mm|ud)\b/g, '$1$2') // «24 V» es lo mismo que «24v»
     .replace(/\s+-\s+[a-z0-9]{4,}$/i, '') // «KIT … - E945144»: el código del final no cuenta en el nombre
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
@@ -160,6 +167,12 @@ export function servicioGenerico(
   return GENERICOS.find((g) => g.empieza.test(t))?.nombre ?? null;
 }
 
+export const hayGenerico = (
+  catalogo: ProductoCatalogo[],
+  kind: string,
+  generico: string,
+) => catalogo.some((p) => p.kind === kind && seLlama(p, generico));
+
 const codigoLimpio = (c: string | null | undefined) =>
   (c ?? '').trim().toUpperCase().replace(/\s+/g, '');
 
@@ -175,21 +188,28 @@ export function buscarEnCatalogo(
   const cod = codigoLimpio(linea.codigo);
   if (kind === 'pieza' && cod.length >= 3) {
     const porCodigo = catalogo.find(
-      (p) => p.id.toUpperCase() === cod || codigoLimpio(p.barcode) === cod,
+      (p) =>
+        p.id.toUpperCase() === cod ||
+        codigoLimpio(p.barcode) === cod ||
+        p.alias?.some((a) => codigoLimpio(a) === cod),
     );
     if (porCodigo) return { id: porCodigo.id, name: porCodigo.name, puntos: 1 };
   }
   const generico =
     kind === 'servicio' ? servicioGenerico(linea.descripcion) : null;
   if (generico) {
-    const p = catalogo.find((x) => x.kind === kind && x.name === generico);
+    const p = catalogo.find((x) => x.kind === kind && seLlama(x, generico));
     if (p) return { id: p.id, name: p.name, puntos: 1 };
     return null;
   }
   let mejor: Coincidencia | null = null;
   for (const p of catalogo) {
     if ((p.kind || 'pieza') !== kind) continue;
-    const s = parecido(linea.descripcion ?? '', p.name);
+    const s = Math.max(
+      ...[p.name, ...(p.alias ?? [])].map((n) =>
+        parecido(linea.descripcion ?? '', n),
+      ),
+    );
     if (s >= 0.8 && (!mejor || s > mejor.puntos))
       mejor = { id: p.id, name: p.name, puntos: Math.round(s * 100) / 100 };
   }
