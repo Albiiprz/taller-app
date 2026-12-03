@@ -1,12 +1,12 @@
 'use client';
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useEscaner } from "./EscanerFoto";
 import { Button, Field, I, inputCls, TextLink } from "./ds";
 import { Hojas } from "./MaterialPedido";
-import { encogerFoto, euros } from "../core/albaranesApi";
+import { encogerFoto, euros, proveedoresAlbaran, proveedorPorCif, type ProveedorAlbaran } from "../core/albaranesApi";
 import { leerVale } from "../core/pedidosApi";
 import ParaQuien from "./ParaQuien";
 import { guardarMaterial, type MaterialLeido, type Para } from "../core/materialApi";
@@ -39,8 +39,15 @@ export default function MaterialForm({ leido, foto, onEntera }: { leido: Materia
 
   const escaner = useEscaner(() => galeria.current?.click());
 
+  const [proveedores, setProveedores] = useState<ProveedorAlbaran[]>([]);
+  useEffect(() => { proveedoresAlbaran().then(setProveedores).catch(() => undefined); }, []);
+
   const campo = (k: keyof typeof d, c: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <input className={inputCls} value={d[k]} onChange={(e) => { setD({ ...d, [k]: e.target.value }); if (k === "numero" || k === "proveedor") setRepetido(null); }} {...c} />
+    <input className={inputCls} value={d[k]} onChange={(e) => {
+      // Un proveedor que ya tenemos: con el nombre se pone su CIF, y con el CIF su nombre
+      const p = k === "proveedor" ? proveedores.find((x) => x.nombre.toLowerCase() === e.target.value.trim().toLowerCase()) : undefined;
+      const x = k === "cif" ? proveedorPorCif(proveedores, e.target.value) : undefined;
+      setD({ ...d, [k]: e.target.value, ...(p?.cif ? { cif: p.cif } : {}), ...(x ? { proveedor: x.nombre } : {}) }); if (k === "numero" || k === "proveedor") setRepetido(null); }} {...c} />
   );
   const cambia = (key: number, c: Partial<Linea>) => setLineas((v) => v.map((l) => {
     if (l.key !== key) return l;
@@ -119,8 +126,9 @@ export default function MaterialForm({ leido, foto, onEntera }: { leido: Materia
           </p>
         )}
         <div ref={arriba} className="scroll-mt-24"><ParaQuien value={para} onChange={setPara} leido={!!para && para === leido?.para} falta={faltaPara} /></div>
+        <datalist id="proveedores-pedido">{proveedores.map((p) => <option key={p.carpeta} value={p.nombre} />)}</datalist>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Proveedor">{campo("proveedor", { placeholder: "Nombre del proveedor" })}</Field>
+          <Field label="Proveedor">{campo("proveedor", { placeholder: "Nombre del proveedor", list: "proveedores-pedido" })}</Field>
           <Field label="CIF">{campo("cif")}</Field>
           <Field label="Nº de pedido">{campo("numero")}</Field>
           <Field label="Otros números (SAP…)" hint="Con ellos se reconoce el albarán">{campo("otros")}</Field>

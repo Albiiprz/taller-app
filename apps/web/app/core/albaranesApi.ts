@@ -64,6 +64,11 @@ export async function repetidosAlbaran(a: Partial<Omit<NuevoAlbaran, "lineas">> 
 export async function proveedoresAlbaran() {
   return unwrap(await apiFetch<ProveedorAlbaran[]>("/albaranes/proveedores"));
 }
+/** El proveedor ya registrado con ese CIF. */
+export function proveedorPorCif(todos: ProveedorAlbaran[], cif: string) {
+  const c = cif.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return c.length >= 8 ? todos.find((p) => p.cif === c) : undefined;
+}
 export async function guardarAlbaran(a: NuevoAlbaran) {
   return unwrap(await apiFetch<AlbaranGuardado>("/albaranes", post(a)));
 }

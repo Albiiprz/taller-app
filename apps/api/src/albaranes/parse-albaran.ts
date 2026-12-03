@@ -872,7 +872,8 @@ function nombreProveedor(filas: Fila[]): string {
         // «JUCARS.L.»: el tipo de empresa pegado al nombre
         .replace(/([A-ZÁÉÍÓÚÑ]{4,})(S\.\s?[LA]\.)(?=$|\s)/, '$1 $2');
       const m = FORMA.exec(s);
-      if (!m || /\bMALU\b/i.test(s)) continue;
+      // «CLIENTE: … S.L.» es para quién es la pieza, no quién la vende
+      if (!m || /MALU\b|\bcliente ?:/i.test(s)) continue;
       // Hacia atrás desde la forma: solo las palabras del nombre («…contactar con TDN S A» → TDN)
       const antes = s.slice(0, m.index).split(' ').filter(Boolean);
       const nombre: string[] = [];
@@ -1200,6 +1201,39 @@ function conPortes(
   return { lineas, ...t };
 }
 
+/**
+ * Albarán de SAP (Aumovio, VDO…): «000010 2910003586700 DL4G Live Fast Package V2 LT 1 PCE 532,5 G».
+ * Se reconoce por la posición y por la medida, aunque no se lean los títulos (van sobre fondo oscuro).
+ */
+function lineaSap(f: Fila): LineaAlbaran | null {
+  if (f.length < 4 || !/^0{2,}\d{1,3}0$/.test(f[0].t)) return null;
+  const referencia = f[1].t.replace(/[.,]+$/, '');
+  if (!/\d{4}/.test(referencia)) return null;
+  const k = f.findIndex(
+    (p, i) => i > 1 && /^\d*(pce|pcs?|st|pza?s?|un|uds?)\.?$/i.test(p.t),
+  );
+  if (k < 0) return null;
+  const pegada = /^(\d+)[a-z]/i.exec(f[k].t);
+  const n = pegada ? Number(pegada[1]) : numero(f[k - 1].t);
+  if (n === null || !Number.isInteger(n) || n <= 0) return null;
+  const nombre = f.slice(2, pegada ? k : k - 1);
+  // El país de origen va en su columna, separado
+  const u = nombre[nombre.length - 1];
+  if (nombre.length > 1 && /^[A-Z]{2}$/.test(u.t)) {
+    const v = nombre[nombre.length - 2];
+    if (u.x0 - v.x1 > alto(u) * 1.5) nombre.pop();
+  }
+  return {
+    referencia,
+    descripcion: texto(nombre).trim(),
+    cantidad: n,
+    precio: null,
+    dto: null,
+    importe: null,
+    cuadra: false,
+  };
+}
+
 export function parseAlbaran(hoja: Hoja): Albaran {
   const filas = enFilas(hoja.palabras);
   const cab = cabecera(filas);
@@ -1245,6 +1279,9 @@ export function parseAlbaran(hoja: Hoja): Albaran {
           .trim();
     }
   }
+  const sap = filas.map(lineaSap).filter((l) => l !== null);
+  if (sap.length && lineas.every((l) => l.importe === null))
+    lineas.splice(0, lineas.length, ...sap);
   // Sin precios: si las demás llevan referencia, un renglón sin ella es texto («Custom Code: 82060000»)
   if (lineas.some((l) => /\d/.test(l.referencia) && l.importe === null)) {
     const con = lineas.filter(

@@ -71,6 +71,21 @@ const clave = (s: string | null | undefined) =>
   (s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 /** Referencia sin las letras que la foto confunde con cifras (TRI162815 y TR1162815). */
 const dudosa = (s: string) => clave(s).replace(/[IL]/g, '1').replace(/O/g, '0');
+/** Las palabras que distinguen a una empresa de otra. */
+const palabrasSuyas = (nombre: string) =>
+  nombre
+    .split(/[^A-Za-zÀ-ÿ0-9]+/)
+    .filter(
+      (w) =>
+        w.length >= 5 &&
+        !GENERICAS.test(igualarTexto(w)) &&
+        !/^(trading|spain|hispania|ferreteria)$/.test(igualarTexto(w)),
+    )
+    .map(igualar);
+/** La misma palabra, o con una letra mal leída (de 6 o más), o pegada a la siguiente. */
+const casiIgual = (leida: string, w: string) =>
+  leida.startsWith(w) ||
+  (w.length >= 6 && cambios(leida.slice(0, w.length), w) <= 1);
 /** Sin tildes y en minúsculas. */
 const igualarTexto = (s: string) =>
   s
@@ -267,7 +282,7 @@ export class AlbaranesService implements OnModuleInit {
     return res.rows;
   }
 
-  /** Proveedores con albaranes, el más reciente primero. */
+  /** Proveedores ya registrados, con albaranes o con pedidos. */
   async proveedores() {
     const res = await this.db.query<{
       supplier_key: string;
@@ -275,13 +290,21 @@ export class AlbaranesService implements OnModuleInit {
       supplier_cif: string;
     }>(
       `SELECT DISTINCT ON (supplier_key) supplier_key, supplier_name, supplier_cif
-       FROM delivery_notes WHERE voided_at IS NULL ORDER BY supplier_key, id DESC`,
+       FROM (SELECT supplier_key, supplier_name, supplier_cif, 1 AS orden, id FROM delivery_notes WHERE voided_at IS NULL
+             UNION ALL SELECT supplier_key, supplier_name, supplier_cif, 2, id FROM supplier_orders WHERE voided_at IS NULL) x
+       ORDER BY supplier_key, orden, id DESC`,
     );
-    return res.rows.map((r) => ({
+    const todos = res.rows.map((r) => ({
       carpeta: r.supplier_key,
       nombre: r.supplier_name,
       cif: r.supplier_cif,
     }));
+    // El mismo, guardado una vez sin CIF y otra con él: vale el que lo tiene
+    return todos.filter(
+      (p) =>
+        p.cif ||
+        !todos.some((o) => o.cif && clave(o.nombre) === clave(p.nombre)),
+    );
   }
 
   /** ¿Es un proveedor que ya tenemos? Por su CIF, por su nombre en la hoja o por sus teléfonos y correos. */
@@ -294,6 +317,11 @@ export class AlbaranesService implements OnModuleInit {
     const porCif =
       leido.cif && todos.find((p) => clave(p.cif) === clave(leido.cif));
     if (porCif) return porCif;
+    // Su CIF sale en la hoja, aunque pegado a otras letras
+    const enHoja = todos.filter(
+      (p) => p.cif && hoja.some((h) => h.includes(igualar(p.cif))),
+    );
+    if (enHoja.length === 1 && !leido.cif) return enHoja[0];
     const porNombre = todos.filter((p) => {
       const ws = p.nombre
         .split(/[^A-Za-zÀ-ÿ0-9]+/)
@@ -304,6 +332,14 @@ export class AlbaranesService implements OnModuleInit {
     // Con otro CIF a la vista no puede ser el mismo
     if (porNombre.length === 1 && (!leido.cif || !porNombre[0].cif))
       return porNombre[0];
+    // El nombre leído tiene alguna letra mal: «AUMOVID Trading Spain»
+    const suyas = palabrasSuyas(leido.nombre);
+    const casi = todos.filter((p) => {
+      const ws = palabrasSuyas(p.nombre);
+      const si = ws.filter((w) => suyas.some((s) => casiIgual(s, w)));
+      return si.length > 0 && si.length >= ws.length * 0.6;
+    });
+    if (casi.length === 1 && (!leido.cif || !casi[0].cif)) return casi[0];
     if (leido.cif || !huellas.length) return null;
     // Una marca que comparten dos proveedores (el transportista) no vale
     const res = await this.db.query<{ supplier_key: string; n: number }>(

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Empty, Field, I, inputCls, PageHeader, Sheet, Shell, TextLink } from "../../../components/ds";
 import { useEscaner } from "../../../components/EscanerFoto";
-import { encogerFoto, euros, fechaCorta, guardarAlbaran, leerAlbaran, proveedoresAlbaran, repetidosAlbaran, type AvisosRepetido, type Parecido, type PedidoDelAlbaran, type ProveedorAlbaran } from "../../../core/albaranesApi";
+import { encogerFoto, euros, fechaCorta, guardarAlbaran, leerAlbaran, proveedoresAlbaran, proveedorPorCif, repetidosAlbaran, type AvisosRepetido, type Parecido, type PedidoDelAlbaran, type ProveedorAlbaran } from "../../../core/albaranesApi";
 import { ParaChip } from "../../../components/ParaQuien";
 import { fotoMaterial, getMaterial, mismaLinea, porLlegar, type Para } from "../../../core/materialApi";
 import { listInventoryProducts, type InventoryProduct } from "../../../core/ordersApi";
@@ -273,7 +273,9 @@ export default function NuevoAlbaranPage() {
     <input className={inputCls} value={datos[k]} onChange={(e) => {
       // Al elegir un proveedor que ya tenemos, su CIF se pone solo
       const p = k === "proveedor" ? proveedores.find((x) => x.nombre.toLowerCase() === e.target.value.trim().toLowerCase()) : undefined;
-      setDatos({ ...datos, [k]: e.target.value, ...(p?.cif ? { cif: p.cif } : {}) });
+      // Y al escribir su CIF, se pone su nombre
+      const c = k === "cif" ? proveedorPorCif(proveedores, e.target.value) : undefined;
+      setDatos({ ...datos, [k]: e.target.value, ...(p?.cif ? { cif: p.cif } : {}), ...(c ? { proveedor: c.nombre } : {}) });
     }} {...c} />
   );
 
