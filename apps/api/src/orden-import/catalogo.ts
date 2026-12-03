@@ -115,7 +115,7 @@ function distancia(a: string, b: string) {
 }
 
 /** Dos palabras son la misma si son iguales, una empieza por la otra (≥5 letras) o solo cambia una letra (erratas). */
-function mismaPalabra(a: string, b: string) {
+export function mismaPalabra(a: string, b: string) {
   if (a === b) return true;
   if (/^\d+$/.test(a) || /^\d+$/.test(b)) return false;
   const [c, l] = a.length <= b.length ? [a, b] : [b, a];

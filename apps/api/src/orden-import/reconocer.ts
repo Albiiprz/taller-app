@@ -3,6 +3,7 @@
 
 import {
   buscarEnCatalogo,
+  mismaPalabra,
   palabras,
   parecido,
   type Coincidencia,
@@ -42,6 +43,9 @@ export function datosDe(texto: string): Datos {
         /\b(der|dch|dcha|dcho|derech[ao])\b/.test(t) && 'derecha',
         /\b(izq|izqd[ao]|izquierd[ao])\b/.test(t) && 'izquierda',
       ].filter((x): x is string => !!x),
+    ),
+    sitio: todos(
+      /\b(delanter|traser|lateral|superior|inferior|interior|exterior)/g,
     ),
     tipo: todos(/\b(macho|hembra)\b/g),
     presion: todos(/\b(alta|baja)\b/g),
@@ -125,6 +129,15 @@ function contenido(nombre: string, texto: string) {
   return n.length >= 3 && n.every((w) => t.has(w));
 }
 
+/** A los dos les sobra alguna palabra: no es el mismo nombre más corto, es otro. */
+function distintos(a: string, b: string) {
+  const [pa, pb] = [palabras(a), palabras(b)];
+  return (
+    pa.some((w) => !pb.some((x) => mismaPalabra(w, x))) &&
+    pb.some((w) => !pa.some((x) => mismaPalabra(w, x)))
+  );
+}
+
 export function reconocer(
   catalogo: ProductoCatalogo[],
   linea: { codigo?: string; descripcion?: string },
@@ -173,6 +186,8 @@ export function reconocer(
         const e = entero(n);
         let s = parecido(texto, e);
         if (s < 0.8 && contenido(e, texto)) s = 0.8;
+        // Cada uno con una palabra que el otro no tiene («retén lateral» y «retén trasero»)
+        if (s >= 0.8 && s < 0.97 && distintos(texto, e)) s = 0.75;
         if (s >= 0.8 && s < 0.97 && falta(suyos, d)) s = 0.75;
         if (s > puntos) puntos = s;
         if (s >= 0.97) entera = true;
