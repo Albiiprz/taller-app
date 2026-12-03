@@ -100,7 +100,7 @@ export default function NuevoPedidoPage() {
   return (
     <Shell back="/inventario/pedidos" wide>
       <p className="mb-2 hidden lg:block"><TextLink href="/inventario/pedidos">‹ Pedidos</TextLink></p>
-      <PageHeader title="Añadir vale" subtitle="Foto del vale rosa de la gasolinera" />
+      <PageHeader title="Añadir pedido" subtitle="Foto del vale rosa de la gasolinera" />
       <input ref={camara} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void leer(e.target.files)} />
       <input ref={galeria} type="file" accept="image/*" className="hidden" onChange={(e) => void leer(e.target.files)} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -111,7 +111,7 @@ export default function NuevoPedidoPage() {
       {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
       {repetido && (
         <p role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-[17px] font-bold text-red-700">
-          <span className="flex items-center gap-2"><I name="alert" className="h-6 w-6" />Este vale ya está guardado.</span>
+          <span className="flex items-center gap-2"><I name="alert" className="h-6 w-6" />Este pedido ya está guardado.</span>
           <Link href={`/inventario/pedidos/${repetido}`} className="underline underline-offset-4">Verlo</Link>
         </p>
       )}
@@ -126,7 +126,7 @@ export default function NuevoPedidoPage() {
           )}
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Nº de vale" hint={mira("numero")}><input className={cls("numero")} inputMode="numeric" value={datos.numero} onChange={(e) => cambia("numero", e.target.value)} /></Field>
+              <Field label="Nº de pedido" hint={mira("numero")}><input className={cls("numero")} inputMode="numeric" value={datos.numero} onChange={(e) => cambia("numero", e.target.value)} /></Field>
               <Field label="Fecha" hint={mira("fecha")}><input type="date" className={cls("fecha")} value={datos.fecha} onChange={(e) => cambia("fecha", e.target.value)} /></Field>
             </div>
             {fechas.length > 0 && (
@@ -155,7 +155,7 @@ export default function NuevoPedidoPage() {
             </div>
             <datalist id="personas-vales">{ayuda.personas.map((v) => <option key={v} value={v} />)}</datalist>
             <Field label="Gasolinera"><input className={inputCls} value={datos.proveedor} onChange={(e) => cambia("proveedor", e.target.value)} /></Field>
-            <Button full size="lg" disabled={guardando || leyendo || !!repetido} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar vale"}</Button>
+            <Button full size="lg" disabled={guardando || leyendo || !!repetido} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar pedido"}</Button>
           </div>
         </div>
       )}

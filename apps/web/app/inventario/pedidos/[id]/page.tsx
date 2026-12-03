@@ -23,7 +23,7 @@ export default function PedidoPage() {
         if (!vivo) return;
         setP(r);
         if (new URLSearchParams(window.location.search).has("nuevo")) {
-          setToast("Vale guardado.");
+          setToast("Pedido guardado.");
           setTimeout(() => setToast(""), 3000);
           window.history.replaceState(null, "", window.location.pathname);
         }
@@ -32,17 +32,17 @@ export default function PedidoPage() {
           if (vivo) setFoto(f.foto);
         }
       })
-      .catch((e) => vivo && setError(e instanceof Error ? e.message : "No se pudo abrir el vale."));
+      .catch((e) => vivo && setError(e instanceof Error ? e.message : "No se pudo abrir el pedido."));
     return () => { vivo = false; };
   }, [id]);
 
   async function anular() {
-    if (!p || busy || !window.confirm(`¿Anular el vale ${p.numero}? Dejará de sumar en el mes.`)) return;
+    if (!p || busy || !window.confirm(`¿Anular el pedido ${p.numero}? Dejará de sumar en el mes.`)) return;
     setBusy(true);
     setError("");
     try {
       setP(await anularPedido(id));
-      setToast("Vale anulado.");
+      setToast("Pedido anulado.");
       setTimeout(() => setToast(""), 3000);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo anular.");
@@ -61,7 +61,7 @@ export default function PedidoPage() {
       {error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
       {!p ? !error && <Empty>Cargando…</Empty> : (
         <>
-          <PageHeader title={`Vale ${p.numero}`} subtitle={`${p.proveedor} · ${fechaCorta(p.fecha)}`} />
+          <PageHeader title={`Pedido ${p.numero}`} subtitle={`${p.proveedor} · ${fechaCorta(p.fecha)}`} />
           {p.anulado && <p className="mb-4 rounded-xl bg-slate-100 px-4 py-3 text-[16px] font-semibold text-slate-700">Anulado{p.anuladoPor ? ` por ${p.anuladoPor}` : ""}.</p>}
           <div className="grid gap-6 lg:grid-cols-2">
             <div>
@@ -72,7 +72,7 @@ export default function PedidoPage() {
               {fila("Lo firma", p.firmadoPor)}
               {fila("CIF", p.cif)}
               {fila("Guardado", `${cuando(p.guardadoEl)}${p.guardadoPor ? ` · ${p.guardadoPor}` : ""}`)}
-              {!p.anulado && <p className="mt-5"><TextLink onClick={() => void anular()}>Anular este vale</TextLink></p>}
+              {!p.anulado && <p className="mt-5"><TextLink onClick={() => void anular()}>Anular este pedido</TextLink></p>}
             </div>
             {foto && (
               <a href={foto} target="_blank" rel="noopener" className="self-start overflow-hidden rounded-2xl border border-slate-200">

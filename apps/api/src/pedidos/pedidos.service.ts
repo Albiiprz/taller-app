@@ -265,25 +265,25 @@ export class PedidosService implements OnModuleInit {
     const litros = numero(b.litros);
     const producto = t(b.producto, 60);
     if (!proveedor) throw new BadRequestException('Falta la gasolinera');
-    if (!clave(num)) throw new BadRequestException('Falta el número del vale');
+    if (!clave(num)) throw new BadRequestException('Falta el número del pedido');
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(b.fecha ?? '') ||
       Number.isNaN(Date.parse(b.fecha!)) ||
       new Date(b.fecha!).toISOString().slice(0, 10) !== b.fecha
     )
-      throw new BadRequestException('Falta la fecha del vale');
+      throw new BadRequestException('Falta la fecha del pedido');
     if (Date.parse(b.fecha!) > Date.now() + 2 * 864e5)
-      throw new BadRequestException('La fecha del vale es del futuro');
+      throw new BadRequestException('La fecha del pedido es del futuro');
     if (!producto) throw new BadRequestException('Elige qué se ha echado');
     if (importe === null || importe <= 0 || importe > 5000)
-      throw new BadRequestException('Escribe el importe del vale');
+      throw new BadRequestException('Escribe el importe del pedido');
     if (litros !== null && (litros <= 0 || litros > 5000))
       throw new BadRequestException('Los litros no son válidos');
     const foto = (v: string | undefined) =>
       v && FOTO.test(v) && v.length <= MAX_FOTO ? v : null;
     const ya = await this.repetido(proveedor, cif, num);
     if (ya)
-      throw new ConflictException(`El vale ${num} ya está guardado en Pedidos`);
+      throw new ConflictException(`El pedido ${num} ya está guardado`);
     const res = await this.db.query<{ id: string }>(
       `INSERT INTO fuel_orders (supplier_name, supplier_cif, supplier_key, number, number_key, order_date, vehicle, product, liters, amount, signed_by, photo, straight, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
@@ -306,7 +306,7 @@ export class PedidosService implements OnModuleInit {
       ],
     );
     if (!res.rows[0])
-      throw new ConflictException(`El vale ${num} ya está guardado en Pedidos`);
+      throw new ConflictException(`El pedido ${num} ya está guardado`);
     return this.uno(String(res.rows[0].id));
   }
 
