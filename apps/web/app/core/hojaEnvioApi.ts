@@ -3,7 +3,8 @@ import { apiFetch, unwrap } from "./ordersApi";
 
 export type TipoHoja = "ORDEN" | "PRESUPUESTO";
 export type Contacto = { movil: string; email: string; correoListo: boolean };
-export type Envio = { canal: "WHATSAPP" | "EMAIL"; para: string; por: string | null; cuando: string };
+export type Envio = { canal: "WHATSAPP" | "EMAIL"; para: string; por: string | null; cuando: string; seSabe: boolean; abierta: string | null; veces: number; pdf: string | null };
+export type SinAbrir = { id: string; orden: string; numero: string; documento: string; canal: "WHATSAPP" | "EMAIL"; para: string; cuando: string; matricula: string; cliente: string };
 
 const post = (body: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -18,6 +19,12 @@ export async function getEnvios(id: string, tipo: TipoHoja): Promise<Envio[]> {
 }
 export async function enviarPorCorreo(id: string, email: string, tipo: TipoHoja): Promise<Envio[]> {
   return unwrap(await apiFetch<Envio[]>(`/work-orders/${id}/hoja/email`, post({ email, tipo })));
+}
+export async function getSinAbrir(): Promise<SinAbrir[]> {
+  return unwrap(await apiFetch<SinAbrir[]>("/work-orders/hoja/sin-abrir"));
+}
+export async function quitarSinAbrir(envio: string): Promise<SinAbrir[]> {
+  return unwrap(await apiFetch<SinAbrir[]>(`/work-orders/hoja/sin-abrir/${envio}`, { method: "POST" }));
 }
 export type Whatsapp = { numero: string; texto: string; imagen: string; envios: Envio[] };
 export async function prepararWhatsapp(id: string, movil: string, tipo: TipoHoja): Promise<Whatsapp> {

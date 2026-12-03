@@ -1,5 +1,6 @@
 // Lo que ve el cliente al abrir el enlace de WhatsApp: su hoja y el botón para guardarla. Sin sesión.
 import type { Metadata } from "next";
+import Visto from "./Visto";
 
 export const dynamic = "force-dynamic";
 const titulo = (tipo?: string) => (tipo === "PRESUPUESTO" ? "Tu presupuesto" : tipo === "RECEPCION" ? "Tu hoja de recepción" : "Tu orden de reparación");
@@ -42,6 +43,7 @@ export default async function HojaClientePage({ params }: { params: Promise<{ to
           </div>
         ) : (
           <>
+            <Visto token={token} />
             <h1 className="mt-4 text-[26px] font-extrabold tracking-tight">{titulo(h.tipo)}</h1>
             <a href={`/h/${token}/pdf`} className="mt-4 flex h-14 w-full items-center justify-center rounded-xl bg-[#003172] text-[19px] font-bold text-white">Guardar en PDF</a>
             <a href={`/h/${token}/pdf?ver=1`} className="mt-2 flex h-12 w-full items-center justify-center rounded-xl border border-slate-400 bg-white text-[17px] font-bold">Ver el PDF</a>
@@ -52,7 +54,7 @@ export default async function HojaClientePage({ params }: { params: Promise<{ to
               </a>
             )}
             <p className="mt-4 text-center text-[15px] text-slate-500">
-              Disponible hasta el {new Date(h.caduca).toLocaleDateString("es-ES", { day: "numeric", month: "long", timeZone: "Europe/Madrid" })}. ¿Dudas? <a href="tel:+34925826518" className="font-semibold underline">925 82 65 18</a>
+              Al abrirlo se guarda la hora, para saber que te ha llegado. Disponible hasta el {new Date(h.caduca).toLocaleDateString("es-ES", { day: "numeric", month: "long", timeZone: "Europe/Madrid" })}. ¿Dudas? <a href="tel:+34925826518" className="font-semibold underline">925 82 65 18</a>
             </p>
           </>
         )}

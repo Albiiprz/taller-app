@@ -82,6 +82,10 @@ export class HojaEnvioService implements OnModuleInit {
       ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'ORDEN';
       ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS copied_to TEXT[] NOT NULL DEFAULT '{}';
       ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS copy_tries INT NOT NULL DEFAULT 0;
+      ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS opened_at TIMESTAMPTZ;
+      ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS opens INT NOT NULL DEFAULT 0;
+      ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS pdf_at TIMESTAMPTZ;
+      ALTER TABLE sheet_deliveries ADD COLUMN IF NOT EXISTS dismissed_at TIMESTAMPTZ;
       CREATE INDEX IF NOT EXISTS idx_sheet_deliveries_wo ON sheet_deliveries(work_order_id);
     `);
   }
@@ -187,8 +191,12 @@ export class HojaEnvioService implements OnModuleInit {
       recipient: string;
       sent_by: string | null;
       created_at: string;
+      token: string | null;
+      opened_at: string | null;
+      opens: number;
+      pdf_at: string | null;
     }>(
-      'SELECT channel, recipient, sent_by, created_at FROM sheet_deliveries WHERE work_order_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 10',
+      'SELECT channel, recipient, sent_by, created_at, token, opened_at, opens, pdf_at FROM sheet_deliveries WHERE work_order_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 10',
       [o.id, this.que(o, tipo)],
     );
     return res.rows.map((r) => ({
@@ -196,6 +204,11 @@ export class HojaEnvioService implements OnModuleInit {
       para: r.recipient,
       por: r.sent_by,
       cuando: r.created_at,
+      // Los de antes no llevaban enlace: no se puede saber
+      seSabe: !!r.token,
+      abierta: r.opened_at,
+      veces: r.opens,
+      pdf: r.pdf_at,
     }));
   }
 
@@ -246,6 +259,102 @@ export class HojaEnvioService implements OnModuleInit {
       : `tu vehículo ${o.plate}`;
   }
 
+  private nuevoToken = () => randomBytes(18).toString('base64url');
+
+  private enlace(token: string) {
+    const base = (
+      process.env.PUBLIC_WEB_URL || 'https://taller-app.duckdns.org'
+    ).replace(/\/$/, '');
+    return `${base}/h/${token}`;
+  }
+
+  /** Apunta el envío con su enlace privado, que caduca. */
+  private async guardarEnvio(
+    o: Fila,
+    canal: 'WHATSAPP' | 'EMAIL',
+    para: string,
+    token: string,
+    hoja: { pdf: Buffer; imagen: Buffer; nombre: string },
+    doc: Documento,
+    a: Actor,
+  ) {
+    await this.db.query(
+      'UPDATE sheet_deliveries SET pdf = NULL, image = NULL WHERE expires_at < NOW() AND pdf IS NOT NULL',
+    );
+    await this.db.query(
+      `INSERT INTO sheet_deliveries (work_order_id, channel, recipient, token, filename, pdf, image, expires_at, sent_by, kind)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + ($8 || ' days')::interval, $9, $10)`,
+      [o.id, canal, para, token, hoja.nombre, hoja.pdf, hoja.imagen, String(DIAS), a.name, doc],
+    );
+  }
+
+  /** El cliente ha abierto su enlace o ha pulsado el PDF (lo avisa su propia página). Solo se guarda la hora. */
+  async visto(token: string, que: unknown) {
+    if (!/^[A-Za-z0-9_-]{24}$/.test(token)) throw new NotFoundException();
+    const pdf = que === 'pdf';
+    const r = await this.db.query(
+      `UPDATE sheet_deliveries SET opened_at = COALESCE(opened_at, NOW()),
+         opens = opens + CASE WHEN $2 THEN 0 ELSE 1 END,
+         pdf_at = CASE WHEN $2 THEN COALESCE(pdf_at, NOW()) ELSE pdf_at END
+       WHERE token = $1 AND expires_at > NOW() RETURNING 1`,
+      [token, pdf],
+    );
+    if (!r.rows[0]) throw new NotFoundException();
+  }
+
+  /** Enviadas hace más de un día que nadie ha abierto: para llamar al cliente. */
+  async sinAbrir(a: Actor) {
+    this.oficina(a);
+    const r = await this.db.query<{
+      id: string;
+      work_order_id: string;
+      kind: Documento;
+      channel: string;
+      recipient: string;
+      created_at: string;
+      plate: string | null;
+      name: string | null;
+      numero: string | null;
+    }>(
+      `SELECT * FROM (
+         SELECT DISTINCT ON (d.work_order_id, d.kind) d.id, d.work_order_id, d.kind, d.channel, d.recipient, d.created_at, d.dismissed_at,
+                w.plate, c.name, doc.data->>'numero' AS numero
+         FROM sheet_deliveries d
+         JOIN work_orders w ON w.id = d.work_order_id
+         LEFT JOIN clients c ON c.id = w.client_id
+         LEFT JOIN work_order_documents doc ON doc.work_order_id = w.id
+         WHERE d.token IS NOT NULL
+         ORDER BY d.work_order_id, d.kind, d.id DESC) u
+       WHERE u.dismissed_at IS NULL AND u.created_at < NOW() - interval '24 hours' AND u.created_at > NOW() - interval '14 days'
+         AND NOT EXISTS (SELECT 1 FROM sheet_deliveries o WHERE o.work_order_id = u.work_order_id AND o.kind = u.kind AND o.opened_at IS NOT NULL)
+         AND NOT (u.kind = 'PRESUPUESTO' AND EXISTS (SELECT 1 FROM work_order_quotes q WHERE q.work_order_id = u.work_order_id AND q.status <> 'PENDIENTE'))
+       ORDER BY u.created_at`,
+    );
+    return r.rows.map((x) => ({
+      id: String(x.id),
+      orden: String(x.work_order_id),
+      numero: x.numero || String(x.work_order_id),
+      documento: NOMBRE[x.kind],
+      canal: x.channel,
+      para: x.recipient,
+      cuando: x.created_at,
+      matricula: isPlaceholderPlate(x.plate) ? '' : (x.plate ?? ''),
+      cliente: isPlaceholderClient(x.name) ? '' : (x.name ?? ''),
+    }));
+  }
+
+  async quitarSinAbrir(envioId: string, a: Actor) {
+    this.oficina(a);
+    const n = Number(envioId);
+    if (!Number.isInteger(n) || n <= 0)
+      throw new BadRequestException('Envío no válido');
+    await this.db.query(
+      'UPDATE sheet_deliveries SET dismissed_at = NOW() WHERE id = $1',
+      [n],
+    );
+    return this.sinAbrir(a);
+  }
+
   async porCorreo(
     id: string,
     b: { email?: string },
@@ -260,12 +369,14 @@ export class HojaEnvioService implements OnModuleInit {
     const email = emailLimpio(b.email);
     if (!email) throw new BadRequestException('Escribe un correo válido');
     const o = await this.documento(id, tipo);
-    const { pdf, nombre } = await this.pdf(o, a, tipo);
+    const { pdf, imagen, nombre } = await this.pdf(o, a, tipo);
+    const token = this.nuevoToken();
     const doc = this.que(o, tipo);
     const datos = {
       tipo: doc,
       orden: o.numero || String(o.id),
       matricula: isPlaceholderPlate(o.plate) ? '' : (o.plate ?? ''),
+      enlace: this.enlace(token),
     };
     try {
       await mandarCorreo({
@@ -284,11 +395,7 @@ export class HojaEnvioService implements OnModuleInit {
       );
     }
     await this.guardarContacto(id, { email }, a);
-    const envio = await this.db.query<{ id: string }>(
-      `INSERT INTO sheet_deliveries (work_order_id, channel, recipient, filename, sent_by, kind) VALUES ($1, 'EMAIL', $2, $3, $4, $5) RETURNING id`,
-      [o.id, email, nombre, a.name, doc],
-    );
-    this.hechos.set(String(envio.rows[0].id), pdf);
+    await this.guardarEnvio(o, 'EMAIL', email, token, { pdf, imagen, nombre }, doc, a);
     await this.auditar(o.id, 'hoja-enviada', `${tipo === 'PRESUPUESTO' ? 'Presupuesto enviado' : 'Hoja enviada'} por correo a ${email}`, a);
     return this.envios(id, a, tipo);
   }
@@ -306,20 +413,10 @@ export class HojaEnvioService implements OnModuleInit {
     const o = await this.documento(id, tipo);
     const { pdf, imagen, nombre } = await this.pdf(o, a, tipo);
     await this.guardarContacto(id, { movil }, a);
-    const token = randomBytes(18).toString('base64url');
-    await this.db.query(
-      'UPDATE sheet_deliveries SET pdf = NULL, image = NULL WHERE expires_at < NOW() AND pdf IS NOT NULL',
-    );
-    await this.db.query(
-      `INSERT INTO sheet_deliveries (work_order_id, channel, recipient, token, filename, pdf, image, expires_at, sent_by, kind)
-       VALUES ($1, 'WHATSAPP', $2, $3, $4, $5, $6, NOW() + ($7 || ' days')::interval, $8, $9)`,
-      [o.id, movil, token, nombre, pdf, imagen, String(DIAS), a.name, this.que(o, tipo)],
-    );
+    const token = this.nuevoToken();
+    await this.guardarEnvio(o, 'WHATSAPP', movil, token, { pdf, imagen, nombre }, this.que(o, tipo), a);
     await this.auditar(o.id, 'hoja-enviada', `${tipo === 'PRESUPUESTO' ? 'Presupuesto preparado' : 'Hoja preparada'} para WhatsApp al ${movil}`, a);
-    const base = (
-      process.env.PUBLIC_WEB_URL || 'https://taller-app.duckdns.org'
-    ).replace(/\/$/, '');
-    const texto = `Hola, ${tipo === 'PRESUPUESTO' ? `te enviamos el presupuesto de ${this.vehiculo(o)}. Puedes verlo y guardarlo` : `te enviamos ${this.que(o, tipo) === 'RECEPCION' ? 'la hoja de recepción' : 'la orden de reparación'} de ${this.vehiculo(o)}. Puedes verla y guardarla`} aquí: ${base}/h/${token} (disponible ${DIAS} días).${tipo === 'PRESUPUESTO' ? ' Si te parece bien, contéstanos a este mensaje.' : ''} Un saludo, Talleres MALU.`;
+    const texto = `Hola, ${tipo === 'PRESUPUESTO' ? `te enviamos el presupuesto de ${this.vehiculo(o)}. Puedes verlo y guardarlo` : `te enviamos ${this.que(o, tipo) === 'RECEPCION' ? 'la hoja de recepción' : 'la orden de reparación'} de ${this.vehiculo(o)}. Puedes verla y guardarla`} aquí: ${this.enlace(token)} (disponible ${DIAS} días).${tipo === 'PRESUPUESTO' ? ' Si te parece bien, contéstanos a este mensaje.' : ''} Un saludo, Talleres MALU.`;
     return {
       numero: numeroWhatsapp(movil),
       texto,
@@ -330,8 +427,6 @@ export class HojaEnvioService implements OnModuleInit {
 
   private copiando = false;
   private pendiente = false;
-  /** PDF recién hecho de cada envío, para no hacerlo dos veces. */
-  private readonly hechos = new Map<string, Buffer>();
 
   /**
    * Copia de cada orden enviada para contabilidad y comunicación. Va aparte del envío al cliente: si falla, queda
@@ -387,7 +482,7 @@ export class HojaEnvioService implements OnModuleInit {
       let faltan = [...destinos];
       try {
         const o = await this.orden(String(e.work_order_id));
-        const guardado = this.hechos.get(String(e.id)) ?? e.pdf;
+        const guardado = e.pdf;
         const tipo = guardado ? e.kind : this.que(o, 'ORDEN');
         const hoja = guardado
           ? { pdf: guardado, nombre: e.filename || this.nombreArchivo(o, 'ORDEN') }
@@ -439,7 +534,6 @@ export class HojaEnvioService implements OnModuleInit {
         );
       }
       const ultima = vez.rows[0].copy_tries >= 5;
-      if (!faltan.length || ultima) this.hechos.delete(String(e.id));
       if (faltan.length && ultima)
         await this.auditar(
           e.work_order_id,

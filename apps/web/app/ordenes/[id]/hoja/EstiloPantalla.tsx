@@ -23,6 +23,7 @@ export default function EstiloPantalla() {
         .hoja-accion-ok { background: #003172; color: #fff; margin-left: 6px; }
         .hoja-accion-ok:hover { background: #0a418e; }
         .hoja-hecha { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; background: #16a34a; color: #fff; align-items: center; justify-content: center; font-size: 11px; line-height: 1; }
+        .hoja-abierta { width: auto; min-width: 26px; padding: 0 5px; border-radius: 9px; background: #0369a1; letter-spacing: -3px; padding-right: 8px; }
         .hoja-error { position: absolute; right: 16px; top: 100%; margin-top: 8px !important; max-width: min(460px, calc(100vw - 32px)); box-shadow: 0 4px 14px rgba(15, 42, 68, .12); }
         @media (max-width: 900px) {
           .hoja-barra { flex-wrap: wrap; gap: 6px 8px; padding: 8px 0 10px; }

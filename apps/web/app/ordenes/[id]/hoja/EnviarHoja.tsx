@@ -33,6 +33,23 @@ async function copiarImagen(url: string) {
 
 const cuando = (iso: string) => new Date(iso).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
 
+/** Qué ha pasado con cada envío: si el cliente lo ha abierto y si ha visto el PDF. */
+function Historial({ envios }: { envios: Envio[] }) {
+  if (!envios.length) return null;
+  return (
+    <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 px-3 text-[14px]">
+      {envios.slice(0, 4).map((e, i) => (
+        <li key={i} className="py-2">
+          <p className="text-slate-500">{e.canal === "EMAIL" ? "Enviado" : "Preparado"} el {cuando(e.cuando)} a <span className="break-all">{e.canal === "EMAIL" ? e.para : verMovil(e.para)}</span>{e.por ? ` (${e.por})` : ""}</p>
+          {!e.seSabe ? <p className="text-slate-400">De antes: no se sabe si lo abrió</p>
+            : e.abierta ? <p className="font-semibold text-green-700">✓ Abierto el {cuando(e.abierta)}{e.veces > 1 ? ` · ${e.veces} veces` : ""}{e.pdf ? ` · PDF el ${cuando(e.pdf)}` : " · PDF sin abrir"}</p>
+              : <p className="font-semibold text-amber-700">Enlace sin abrir{e.canal === "EMAIL" ? " (puede haber visto el adjunto)" : ""}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function EnviarHoja({ id, tipo = "ORDEN" }: { id: string; tipo?: TipoHoja }) {
   const [via, setVia] = useState<Via | null>(null);
   const [contacto, setContacto] = useState<Contacto | null>(null);
@@ -99,13 +116,18 @@ export default function EnviarHoja({ id, tipo = "ORDEN" }: { id: string; tipo?: 
     setVia(null);
   }
 
-  const ultimo = (v: Via) => envios.find((e) => e.canal === v);
+  const marca = (v: Via) => {
+    const suyos = envios.filter((e) => e.canal === v);
+    if (!suyos.length) return null;
+    const abierta = suyos.find((e) => e.abierta);
+    return <span className={`hoja-hecha${abierta ? " hoja-abierta" : ""}`} title={abierta ? `Abierta el ${cuando(abierta.abierta!)}` : v === "EMAIL" ? "Enviada" : "Preparada"}>{abierta ? "✓✓" : "✓"}</span>;
+  };
   const sinCorreo = via === "EMAIL" && contacto && !contacto.correoListo;
 
   return (
     <>
-      <button type="button" className="hoja-accion hoja-accion-wa" title="Enviar por WhatsApp" onClick={() => void abrir("WHATSAPP")}><IconoWhatsapp className="h-5 w-5" /><span>WhatsApp</span>{ultimo("WHATSAPP") && <span className="hoja-hecha" title="Ya se preparó">✓</span>}</button>
-      <button type="button" className="hoja-accion" title="Enviar por email" onClick={() => void abrir("EMAIL")}><IconoCorreo className="h-5 w-5" /><span>Email</span>{ultimo("EMAIL") && <span className="hoja-hecha" title="Ya se envió">✓</span>}</button>
+      <button type="button" className="hoja-accion hoja-accion-wa" title="Enviar por WhatsApp" onClick={() => void abrir("WHATSAPP")}><IconoWhatsapp className="h-5 w-5" /><span>WhatsApp</span>{marca("WHATSAPP")}</button>
+      <button type="button" className="hoja-accion" title="Enviar por email" onClick={() => void abrir("EMAIL")}><IconoCorreo className="h-5 w-5" /><span>Email</span>{marca("EMAIL")}</button>
 
       {via && createPortal(
         <div className="ds ds-fade fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/50 print:hidden sm:items-center" onClick={() => !busy && cerrar()}>
@@ -123,7 +145,7 @@ export default function EnviarHoja({ id, tipo = "ORDEN" }: { id: string; tipo?: 
                 </label>
                 <p className="mt-1.5 text-[14px] text-slate-500">Si lo cambias, se queda guardado en la ficha del cliente.</p>
                 <ComprobarEnPantalla pantalla={pantalla} via={via} />
-                {ultimo(via) && <p className="mt-2 text-[14px] text-slate-500">{via === "EMAIL" ? "Ya se envió" : "Ya se preparó"} a {ultimo(via)!.para} el {cuando(ultimo(via)!.cuando)}{ultimo(via)!.por ? ` (${ultimo(via)!.por})` : ""}.</p>}
+                <Historial envios={envios.filter((e) => e.canal === via)} />
                 {sinCorreo && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[15px] text-amber-900">Falta poner el correo del taller en el servidor. Hasta entonces no se puede enviar por email.</p>}
                 {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[15px] font-semibold text-red-600">{error}</p>}
                 {hecho && <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-[15px] font-semibold text-green-700">{hecho}</p>}

@@ -19,6 +19,7 @@ import {
 } from "../core/ordenApi";
 import SignaturePad from "./SignaturePad";
 import FirmarEnOtraPantalla from "./FirmarEnOtraPantalla";
+import SinAbrir from "./SinAbrir";
 import ContactoCliente, { useContacto } from "./ContactoCliente";
 import { decirFirma } from "../core/pantallaCliente";
 import type { OtItem } from "../core/workflow";
@@ -444,6 +445,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
               <I name="chevron" className="h-5 w-5 text-slate-400" />
             </Link>
           )}
+          {isOffice && <SinAbrir />}
           {isOffice && borradores > 0 && (
             <Link href="/citas/borradores" className="mt-3 flex w-full items-center gap-3 rounded-xl border border-slate-300 px-4 py-3 text-left text-[17px] font-semibold text-[#0f2a44]">
               <I name="calendar" className="h-6 w-6 shrink-0 text-slate-500" />

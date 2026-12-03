@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   Post,
@@ -38,6 +39,16 @@ const tipoDe = (t: string | undefined): Tipo =>
 @UseGuards(JwtAuthGuard)
 export class HojaEnvioController {
   constructor(private readonly svc: HojaEnvioService) {}
+
+  @Get('hoja/sin-abrir')
+  sinAbrir(@Req() req: Request) {
+    return this.svc.sinAbrir(actor(req));
+  }
+
+  @Post('hoja/sin-abrir/:envio')
+  quitarSinAbrir(@Param('envio') envio: string, @Req() req: Request) {
+    return this.svc.quitarSinAbrir(envio, actor(req));
+  }
 
   @Get(':id/contacto')
   contacto(@Param('id') id: string, @Req() req: Request) {
@@ -99,6 +110,12 @@ export class HojaPublicaController {
     res
       .set(PRIVADO)
       .json({ caduca: h.expires_at, imagen: !!h.image, tipo: h.kind });
+  }
+
+  @Post(':token/visto')
+  @HttpCode(204)
+  async visto(@Param('token') token: string, @Query('que') que?: string) {
+    await this.svc.visto(token, que);
   }
 
   @Get(':token/imagen')

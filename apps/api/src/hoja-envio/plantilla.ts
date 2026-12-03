@@ -8,6 +8,8 @@ export type DatosEmail = {
   orden: string;
   matricula: string; // '' si no hay
   conLogo: boolean;
+  /** Enlace privado del cliente a su hoja. */
+  enlace?: string;
   /** Copia para el taller: a quién y cómo se ha enviado. */
   copia?: Copia;
 };
@@ -56,6 +58,7 @@ export function emailTexto(d: DatosEmail) {
   return [
     'Hola:',
     `Te enviamos ${que(d).adjunta} ${que(d).el} ${d.orden} de ${d.matricula ? `tu vehículo ${d.matricula}` : 'tu vehículo'}.`,
+    ...(d.enlace ? [`También puedes verla aquí: ${d.enlace}`.replace('verla', d.tipo === 'PRESUPUESTO' ? 'verlo' : 'verla')] : []),
     `${d.tipo === 'PRESUPUESTO' ? 'Si te parece bien o tienes' : 'Si tienes'} cualquier duda, responde a este correo o llámanos al 925 82 65 18.`,
     'Un saludo,\nTalleres MALU\nC/ Marconi, 393 · Pol. Ind. Torrehierro · 45600 Talavera de la Reina (Toledo)',
   ].join('\n\n');
@@ -85,7 +88,7 @@ ${fila(q.fila, d.orden)}${d.matricula ? fila('Matrícula', d.matricula) : ''}${c
 </table>
 <p style="margin:20px 0 0;font-size:15px;line-height:1.55;color:#334155">${q.duda}</p>
 </td></tr>
-${c ? '' : `<tr><td style="padding:14px 28px 28px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${AZUL}" style="background:${AZUL};border-radius:8px"><a href="tel:+34925826518" style="display:inline-block;padding:13px 24px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">Llamar al 925 82 65 18</a></td></tr></table></td></tr>`}
+${c ? '' : `<tr><td style="padding:14px 28px 28px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>${d.enlace ? `<td bgcolor="${AZUL}" style="background:${AZUL};border-radius:8px"><a href="${esc(d.enlace)}" style="display:inline-block;padding:13px 24px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">${d.tipo === 'PRESUPUESTO' ? 'Ver mi presupuesto' : d.tipo === 'RECEPCION' ? 'Ver mi hoja' : 'Ver mi orden'}</a></td></tr><tr><td style="padding-top:14px;font-size:15px;color:#334155">Teléfono: <a href="tel:+34925826518" style="color:${AZUL};font-weight:bold;text-decoration:none">925 82 65 18</a></td>` : `<td bgcolor="${AZUL}" style="background:${AZUL};border-radius:8px"><a href="tel:+34925826518" style="display:inline-block;padding:13px 24px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">Llamar al 925 82 65 18</a></td>`}</tr></table></td></tr>`}
 <tr><td bgcolor="#f8fafc" style="padding:18px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12.5px;line-height:1.6;color:#64748b">
 <b style="color:#0f2a44">Talleres MALU, S.L.U.</b><br>C/ Marconi, 393 · Pol. Ind. Torrehierro · 45600 Talavera de la Reina (Toledo)<br>Servicio Oficial Thermo King · Centro Técnico de Tacógrafos · Electricidad V.I. · Aire acondicionado<br><a href="https://talleresmalu.es" style="color:${AZUL};font-weight:bold;text-decoration:none">talleresmalu.es</a>
 </td></tr>
