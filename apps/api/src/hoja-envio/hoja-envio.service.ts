@@ -17,6 +17,7 @@ import {
 } from './contacto';
 import { correoListo, mandarCorreo } from './correo';
 import { hojaEnPdf } from './pdf';
+import { emailHtml, emailTexto } from './plantilla';
 
 export type Actor = { roles: string[]; name: string | null; token: string };
 const OFICINA = ['Administración', 'Oficina', 'Jefe de Taller', 'Contabilidad'];
@@ -204,11 +205,16 @@ export class HojaEnvioService implements OnModuleInit {
     if (!email) throw new BadRequestException('Escribe un correo válido');
     const o = await this.orden(id);
     const { pdf, nombre } = await this.pdf(o, a);
+    const datos = {
+      orden: o.numero || String(o.id),
+      matricula: isPlaceholderPlate(o.plate) ? '' : (o.plate ?? ''),
+    };
     try {
       await mandarCorreo({
         para: email,
         asunto: `Orden de reparación ${o.numero || o.id}${isPlaceholderPlate(o.plate) ? '' : ` · ${o.plate}`} · Talleres MALU`,
-        texto: `Hola:\n\nTe enviamos adjunta la orden de reparación de ${this.vehiculo(o)}.\n\nUn saludo,\nTalleres MALU\nTel. 925 82 65 18`,
+        texto: emailTexto({ ...datos, conLogo: false }),
+        html: (conLogo) => emailHtml({ ...datos, conLogo }),
         adjunto: { nombre, pdf },
       });
     } catch (e) {
