@@ -192,19 +192,21 @@ export class PresupuestoService implements OnModuleInit {
       if (r.rows[0]) await this.auditar(f.id, `Presupuesto ${f.numero} ofrecido otra vez`, a);
       return this.ver(id, a);
     }
-    // El candado evita dos presupuestos con el mismo número.
-    const r = await this.db.query<{ seq: number }>(
-      `WITH c AS MATERIALIZED (SELECT pg_advisory_xact_lock(72026)),
-            y AS (SELECT EXTRACT(YEAR FROM NOW() AT TIME ZONE 'Europe/Madrid')::int AS y FROM c)
-       INSERT INTO work_order_quotes (work_order_id, year, seq, valid_until, created_by)
-       SELECT $1, y.y, COALESCE((SELECT MAX(q.seq) FROM work_order_quotes q WHERE q.year = y.y), 0) + 1, ${hasta}, $2 FROM y
-       ON CONFLICT DO NOTHING RETURNING seq`,
-      [f.id, a.name],
-    );
-    const nuevo = await this.fila(id);
-    if (!nuevo.numero) throw new BadRequestException('No se ha podido dar número. Vuelve a probar.');
-    if (r.rows[0]) await this.auditar(f.id, `Presupuesto ${nuevo.numero} hecho`, a);
-    return this.ver(id, a);
+    // Si otro se lleva el mismo número a la vez, la base de datos no lo deja repetir y se coge el siguiente.
+    for (let i = 0; i < 20; i++) {
+      const r = await this.db.query(
+        `WITH y AS (SELECT EXTRACT(YEAR FROM NOW() AT TIME ZONE 'Europe/Madrid')::int AS y)
+         INSERT INTO work_order_quotes (work_order_id, year, seq, valid_until, created_by)
+         SELECT $1, y.y, COALESCE((SELECT MAX(q.seq) FROM work_order_quotes q WHERE q.year = y.y), 0) + 1, ${hasta}, $2 FROM y
+         ON CONFLICT DO NOTHING RETURNING 1`,
+        [f.id, a.name],
+      );
+      const { numero } = await this.fila(id);
+      if (!numero) continue;
+      if (r.rows[0]) await this.auditar(f.id, `Presupuesto ${numero} hecho`, a);
+      return this.ver(id, a);
+    }
+    throw new BadRequestException('No se ha podido dar número. Vuelve a probar.');
   }
 
   async decidir(

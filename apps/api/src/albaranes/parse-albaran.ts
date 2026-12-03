@@ -946,6 +946,31 @@ function totales(filas: Fila[], desde: number, suma: number) {
     const b = nums.find((n) => Math.abs(n.v - suma) < 0.011);
     if (b && suma > 0) base = b.v;
   }
+  // «21 % I.V.A. SOBRE 0,96»: con la base y el tipo impresos, la cuota y el total salen de la cuenta
+  if (base !== null && total === null) {
+    const todas = filas.slice(desde).flat();
+    const sobre = todas.find(
+      (p, i) =>
+        /sobre/i.test(p.t) &&
+        /[i1l]\.?v\.?a\.?\s?sobre/i.test(
+          `${todas[i - 1]?.t ?? ''} ${p.t}`.replace(/\s+(?=sobre)/i, ''),
+        ),
+    );
+    const tipo =
+      sobre &&
+      todas
+        .filter(
+          (p) =>
+            /^(21|10|4)([.,]00)?$/.test(p.t) &&
+            p.x1 < sobre.x1 &&
+            Math.abs(medio(p) - medio(sobre)) < alto(sobre) * 1.5,
+        )
+        .map((p) => numero(p.t))[0];
+    if (tipo) {
+      iva = red((base * tipo) / 100);
+      total = red(base + iva);
+    }
+  }
   return { base, iva, total };
 }
 
