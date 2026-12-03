@@ -1,8 +1,11 @@
 'use client';
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Empty, PageHeader, Shell, TextLink, Toast } from "../../../components/ds";
+import { Hojas } from "../../../components/MaterialPedido";
+import { fotoMaterial } from "../../../core/materialApi";
 import { anularAlbaran, euros, fechaCorta, fotoAlbaran, getAlbaran, type AlbaranGuardado } from "../../../core/albaranesApi";
 
 const cuando = (iso: string) => new Date(iso).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
@@ -11,6 +14,7 @@ export default function AlbaranPage() {
   const { id } = useParams<{ id: string }>();
   const [a, setA] = useState<AlbaranGuardado | null>(null);
   const [fotos, setFotos] = useState<string[]>([]);
+  const [pedidos, setPedidos] = useState<Record<string, string[]>>({});
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,6 +33,11 @@ export default function AlbaranPage() {
         for (let n = 1; n <= r.fotos; n++) {
           const f = await fotoAlbaran(id, n);
           if (vivo) setFotos((v) => [...v.slice(0, n - 1), f]);
+        }
+        for (const p of r.pedidos) {
+          const g: string[] = [];
+          for (let n = 1; n <= p.fotos; n++) g.push(await fotoMaterial(p.id, n));
+          if (vivo) setPedidos((x) => ({ ...x, [p.id]: g }));
         }
       })
       .catch((e) => vivo && setError(e instanceof Error ? e.message : "No se pudo abrir el albarán."));
@@ -84,10 +93,11 @@ export default function AlbaranPage() {
               <p className="mt-5 text-[15px] text-slate-500">Guardado el {cuando(a.guardadoEl)}{a.guardadoPor ? ` por ${a.guardadoPor}` : ""}.</p>
               {!a.anuladoEl && <p className="mt-3"><TextLink onClick={() => void anular()}>{busy ? "Anulando…" : "Anular este albarán"}</TextLink></p>}
             </div>
-            <aside className="mt-6 space-y-3 lg:mt-0">
-              {fotos.map((f, i) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img key={i} src={f} alt={`Foto ${i + 1} del albarán`} className="w-full rounded-xl border border-slate-200" />
+            <aside className="mt-6 space-y-6 lg:mt-0">
+              <Hojas titulo={`Albarán ${a.numero}`} fotos={fotos} />
+              {a.pedidos.map((p) => (
+                <Hojas key={p.id} titulo={`Pedido ${p.numero}`} fotos={pedidos[p.id] ?? []}
+                  boton={<Link href={`/inventario/pedidos/material/${p.id}`} className="shrink-0 rounded-lg border border-slate-300 px-3 py-1.5 text-[16px] font-bold text-[#0f2a44] hover:bg-slate-50">Ver pedido</Link>} />
               ))}
             </aside>
           </div>

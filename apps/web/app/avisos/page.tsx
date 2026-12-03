@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { LinkRow, PageHeader, SectionHeader, Shell } from "../components/ds";
+import { FilaMaterial } from "../components/MaterialPedido";
+import { misPendientes, type Material } from "../core/materialApi";
 import { useSession } from "../components/useSession";
 import { AvisosEstado } from "../components/AvisosActivar";
 import { listAvisos, marcarAvisosLeidos, prefsAvisos, setPrefAviso, type Aviso, type PrefAviso } from "../core/avisosApi";
@@ -25,6 +27,7 @@ export default function AvisosPage() {
   const oficina = roles.includes("Oficina") || roles.includes("Administración");
   const [items, setItems] = useState<Aviso[] | null>(null);
   const [prefs, setPrefs] = useState<PrefAviso[]>([]);
+  const [porLlegar, setPorLlegar] = useState<Material[]>([]);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -38,6 +41,8 @@ export default function AvisosPage() {
         }
       })
       .catch(() => alive && setError(true));
+    // Solo los de Almacén reciben pedidos aquí
+    misPendientes().then((p) => alive && setPorLlegar(p)).catch(() => undefined);
     prefsAvisos().then((p) => alive && setPrefs(p)).catch(() => undefined);
     return () => { alive = false; };
   }, []);
@@ -56,6 +61,13 @@ export default function AvisosPage() {
         <div className="mt-4 border-t border-slate-200">
           <LinkRow icon="whatsapp" label="Citas de mañana: recordar al cliente" href="/avisos/manana" />
         </div>
+      )}
+
+      {porLlegar.length > 0 && (
+        <>
+          <SectionHeader title="Pedidos por llegar" right={porLlegar.length} />
+          {porLlegar.map((m) => <FilaMaterial key={m.id} m={m} />)}
+        </>
       )}
 
       <SectionHeader title="Últimos avisos" />

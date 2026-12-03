@@ -7,5 +7,6 @@ import { AlbaranesService } from './albaranes.service';
   imports: [AuthModule],
   controllers: [AlbaranesController],
   providers: [AlbaranesService],
+  exports: [AlbaranesService],
 })
 export class AlbaranesModule {}

@@ -55,8 +55,8 @@ export class AlbaranesController {
 
   /** Lee una foto y propone los datos (no guarda nada). */
   @Post('leer')
-  leer(@Body() body: { foto?: string }) {
-    return this.svc.leer(body?.foto);
+  leer(@Body() body: { foto?: string; pedidoId?: string }) {
+    return this.svc.leer(body?.foto, body?.pedidoId);
   }
 
   /** ¿Puede estar ya guardado? Se comprueba mientras se rellena. */

@@ -122,7 +122,7 @@ const TITULOS: Array<[Tipo, RegExp]> = [
   ['iva', /^(iva|%iva|i\.v\.a)\.?$/],
   [
     'otro',
-    /^(familia|fam|marca|almacen|alm|lote|pedido|fecha|bultos|ubicacion|linea|lin|pos|agente)\.?$/,
+    /^(familia|fam|marca|almacen|alm|lote|pedido|fecha|bultos|ubicacion|linea|lin|pos|posicion|agente)\.?$/,
   ],
 ];
 const tipoTitulo = (w: string): Tipo | null => {
@@ -438,7 +438,7 @@ function fechaDe(filas: Fila[]): string {
 }
 
 /** Lo que hay debajo (o a la derecha) de un título. */
-function valorDe(
+export function valorDe(
   filas: Fila[],
   i: number,
   x0: number,
@@ -496,11 +496,26 @@ function numeroAlbaran(filas: Fila[]): string {
     );
     if (v.some((p) => esNum(p.t))) return texto(v).trim();
   }
+  // Casilla «Albarán» con el número unos renglones más abajo («Número de entrega»)
+  const todas = filas.flat();
+  for (const t of todas.filter((p) => /^albaran$/.test(limpio(p.t)))) {
+    const v = todas
+      .filter(
+        (p) =>
+          /^\d{6,}$/.test(p.t) &&
+          p.y0 > t.y0 &&
+          p.y0 - t.y0 < alto(t) * 6 &&
+          p.x0 < t.x1 &&
+          p.x1 > t.x0,
+      )
+      .sort((a, b) => a.y0 - b.y0)[0];
+    if (v) return v.t;
+  }
   return '';
 }
 
 const CIF =
-  /(?<![A-Z0-9])([ABCDEFGHJNPQRSUVW][-. ]?\d{2}[. ]?\d{3}[. ]?\d{3}|\d{8}-?[A-Z])(?![A-Z0-9])/g;
+  /(?<![A-Z0-9])(?:ES[-. ]?)?([ABCDEFGHJNPQRSUVW][-. ]?\d{2}[. ]?\d{3}[. ]?\d{3}|\d{8}-?[A-Z])(?![A-Z0-9])/g;
 const cifLimpio = (s: string) => s.replace(/[^A-Z0-9]/gi, '').toUpperCase();
 
 function proveedorDe(filas: Fila[]): { nombre: string; cif: string } {
@@ -735,6 +750,21 @@ function limpiarReferencias(lineas: LineaAlbaran[]) {
       .replace(/\s/g, '')
       .replace(/\d/g, '9')
       .replace(/[A-Za-z]/g, 'A');
+  for (const l of lineas) {
+    // «000010 1381-90030300 PAPEL…»: la primera es la posición (SAP); la referencia es la segunda
+    const [cod, ...demas] = l.descripcion.split(' ');
+    if (
+      /^0{2,}\d{1,3}0$/.test(l.referencia) &&
+      demas.length &&
+      /\d{4}/.test(cod)
+    ) {
+      l.referencia = cod;
+      l.descripcion = demas
+        .join(' ')
+        .replace(/(\s+[A-Z]{2})?\s+(PCE|PCS)\.?$/, '')
+        .trim();
+    }
+  }
   const cuenta = new Map<string, number>();
   for (const l of lineas)
     if (l.referencia)

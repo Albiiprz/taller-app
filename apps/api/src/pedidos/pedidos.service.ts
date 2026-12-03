@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { leerHoja } from '../albaranes/ocr';
+import { MaterialService } from './material.service';
 import { esVale, leerVale, matricula, PRODUCTOS } from './leer-vale';
 
 export type Actor = { name: string | null };
@@ -37,7 +38,10 @@ const numero = (v: unknown) =>
 /** Pedidos: los vales de crédito de la gasolinera (papel rosa, relleno a boli). */
 @Injectable()
 export class PedidosService implements OnModuleInit {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly material: MaterialService,
+  ) {}
 
   async onModuleInit() {
     await this.db.query(`
@@ -184,7 +188,9 @@ export class PedidosService implements OnModuleInit {
         giro: hoja.giro,
         repetido: null as string | null,
       };
-      if (!esVale(hoja.palabras)) return vacio;
+      // Si no es un vale de la gasolinera, es un pedido de material
+      if (!esVale(hoja.palabras))
+        return { ...vacio, material: await this.material.leer(hoja) };
       const previos = await this.db.query<{
         number: string;
         fecha: string;
@@ -265,7 +271,8 @@ export class PedidosService implements OnModuleInit {
     const litros = numero(b.litros);
     const producto = t(b.producto, 60);
     if (!proveedor) throw new BadRequestException('Falta la gasolinera');
-    if (!clave(num)) throw new BadRequestException('Falta el número del pedido');
+    if (!clave(num))
+      throw new BadRequestException('Falta el número del pedido');
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(b.fecha ?? '') ||
       Number.isNaN(Date.parse(b.fecha!)) ||
@@ -282,8 +289,7 @@ export class PedidosService implements OnModuleInit {
     const foto = (v: string | undefined) =>
       v && FOTO.test(v) && v.length <= MAX_FOTO ? v : null;
     const ya = await this.repetido(proveedor, cif, num);
-    if (ya)
-      throw new ConflictException(`El pedido ${num} ya está guardado`);
+    if (ya) throw new ConflictException(`El pedido ${num} ya está guardado`);
     const res = await this.db.query<{ id: string }>(
       `INSERT INTO fuel_orders (supplier_name, supplier_cif, supplier_key, number, number_key, order_date, vehicle, product, liters, amount, signed_by, photo, straight, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)

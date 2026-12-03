@@ -13,9 +13,14 @@ export type Parecido = {
 /** «repetido»: ya está guardado. «parecidos»: puede que sí (se avisa y se puede guardar). */
 export type AvisosRepetido = { repetido: Parecido | null; parecidos: Parecido[] };
 export type ProveedorAlbaran = { carpeta: string; nombre: string; cif: string };
+/** El pedido que llega con este albarán y en qué coinciden las dos hojas. */
+export type PedidoDelAlbaran = {
+  id: string; proveedor: string; numero: string; coincideNumero: string | null; coincideProveedor: boolean;
+  lineas: Array<{ n: number; referencia: string; descripcion: string; cantidad: number; recibidas: number; precio: number | null }>;
+};
 export type AlbaranLeido = {
   proveedor: { nombre: string; cif: string }; numero: string; fecha: string;
-  base: number | null; iva: number | null; total: number | null; lineas: LineaLeida[]; marcas: string[]; repetido: Parecido | null; parecidos: Parecido[];
+  base: number | null; iva: number | null; total: number | null; lineas: LineaLeida[]; marcas: string[]; pedido: PedidoDelAlbaran | null; repetido: Parecido | null; parecidos: Parecido[];
   /** Grados que hay que girar la foto para verla derecha. */
   giro: number;
 };
@@ -24,6 +29,7 @@ export type AlbaranResumen = {
   lineas: number; texto: string; guardadoPor: string | null; guardadoEl: string; anulado: boolean;
 };
 export type AlbaranGuardado = {
+  pedidos: Array<{ id: string; numero: string; proveedor: string; fotos: number }>;
   id: string; carpeta: string; proveedor: { nombre: string; cif: string }; numero: string; fecha: string;
   base: number | null; iva: number | null; total: number | null; fotos: number;
   guardadoPor: string | null; guardadoEl: string; anuladoPor: string | null; anuladoEl: string | null;
@@ -34,7 +40,7 @@ export type AlbaranGuardado = {
 };
 export type NuevoAlbaran = {
   proveedor: { nombre: string; cif: string }; numero: string; fecha: string;
-  base: number | null; iva: number | null; total: number | null; fotos: string[]; marcas: string[]; aunqueParezcaRepetido: boolean;
+  base: number | null; iva: number | null; total: number | null; fotos: string[]; marcas: string[]; aunqueParezcaRepetido: boolean; pedidoId: string | null;
   lineas: Array<{ referencia: string; descripcion: string; cantidad: number; precio: number | null; dto: number | null; importe: number | null; productId: string | null; fuera: boolean }>;
 };
 
@@ -49,8 +55,8 @@ export async function getAlbaran(id: string) {
 export async function fotoAlbaran(id: string, n: number) {
   return unwrap(await apiFetch<{ foto: string }>(`/albaranes/${id}/foto/${n}`)).foto;
 }
-export async function leerAlbaran(foto: string) {
-  return unwrap(await apiFetch<AlbaranLeido>("/albaranes/leer", post({ foto })));
+export async function leerAlbaran(foto: string, pedidoId?: string | null) {
+  return unwrap(await apiFetch<AlbaranLeido>("/albaranes/leer", post({ foto, pedidoId })));
 }
 export async function repetidosAlbaran(a: Partial<Omit<NuevoAlbaran, "lineas">> & { lineas: Array<{ referencia: string; descripcion: string; cantidad: number | null }> }) {
   return unwrap(await apiFetch<AvisosRepetido>("/albaranes/repetidos", post(a)));

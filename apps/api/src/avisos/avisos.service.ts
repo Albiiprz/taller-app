@@ -30,6 +30,7 @@ export const TIPOS_AVISO = {
   FICHAJE_FIRMAS_PENDIENTES: { label: 'Quién no ha firmado sus fichajes del mes', para: 'oficina' },
   CITA_TUYA: { label: 'Te dan, cambian o quitan una cita', para: 'taller' },
   CORRECCION_RESPUESTA: { label: 'Te aprueban o rechazan una corrección de fichaje', para: 'taller' },
+  PEDIDO_LLEGAR: { label: 'Pedidos de material por llegar', para: 'almacen' },
   EXTRA_RESPUESTA: {
     label: 'El cliente responde a un extra que pediste',
     para: 'taller',
@@ -187,6 +188,28 @@ export class AvisosService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Quién lleva el Almacén (ajuste «almacen_usuarios»; la primera vez, Víctor y Marisa). */
+  async almacen(): Promise<number[]> {
+    const r = await this.db.query<{ value: string }>(
+      `SELECT value FROM app_settings WHERE key = 'almacen_usuarios'`,
+    );
+    if (r.rows[0])
+      return r.rows[0].value
+        .split(',')
+        .map(Number)
+        .filter((n) => n > 0);
+    const u = await this.db.query<{ id: number }>(
+      `SELECT id FROM users WHERE is_active AND name IN ('Victor', 'Víctor', 'Marisa') ORDER BY id`,
+    );
+    const ids = u.rows.map((x) => Number(x.id));
+    if (ids.length)
+      await this.db.query(
+        `INSERT INTO app_settings (key, value, updated_at) VALUES ('almacen_usuarios', $1, NOW()) ON CONFLICT (key) DO NOTHING`,
+        [ids.join(',')],
+      );
+    return ids;
+  }
+
   // ── Bandeja ──────────────────────────────────────────────
 
   async list(userId: number) {
@@ -243,8 +266,11 @@ export class AvisosService implements OnModuleInit, OnModuleDestroy {
       : [];
     const oficina = roles.some((x) => OFICINA_AVISOS.includes(x));
     const taller = roles.includes('Técnico');
+    const almacen = (await this.almacen()).includes(userId);
     return (Object.keys(TIPOS_AVISO) as TipoAviso[])
-      .filter((t) => (TIPOS_AVISO[t].para === 'oficina' ? oficina : taller))
+      .filter((t) => 
+        ({ oficina, taller, almacen })[TIPOS_AVISO[t].para],
+      )
       .map((t) => ({
         tipo: t,
         label: TIPOS_AVISO[t].label,

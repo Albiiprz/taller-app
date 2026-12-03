@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Empty, Field, I, inputCls, PageHeader, Sheet, Shell, TextLink } from "../../../components/ds";
-import { encogerFoto, euros, fechaCorta, guardarAlbaran, leerAlbaran, proveedoresAlbaran, repetidosAlbaran, type AvisosRepetido, type Parecido, type ProveedorAlbaran } from "../../../core/albaranesApi";
+import { encogerFoto, euros, fechaCorta, guardarAlbaran, leerAlbaran, proveedoresAlbaran, repetidosAlbaran, type AvisosRepetido, type Parecido, type PedidoDelAlbaran, type ProveedorAlbaran } from "../../../core/albaranesApi";
+import { fotoMaterial, getMaterial, mismaLinea, porLlegar } from "../../../core/materialApi";
 import { listInventoryProducts, type InventoryProduct } from "../../../core/ordersApi";
 
 type Linea = {
@@ -45,6 +46,33 @@ function AvisoRepetido({ titulo, lista, rojo = false }: { titulo: string; lista:
   );
 }
 
+/** La comprobación de las dos hojas: número, proveedor y unidades de cada pieza. */
+function Comprobacion({ pedido, lineas, onQuitar }: { pedido: PedidoDelAlbaran; lineas: Linea[]; onQuitar: () => void }) {
+  const filas = pedido.lineas.map((o) => {
+    const llegan = lineas.filter((l) => mismaLinea(l, o)).reduce((s, l) => s + (num(l.cantidad) || 0), 0);
+    const faltaban = Math.max(0, o.cantidad - o.recibidas);
+    return { o, llegan, faltaban, bien: llegan === faltaban };
+  }).filter((f) => f.faltaban > 0 || f.llegan > 0);
+  const extra = lineas.filter((l) => !l.fuera && !pedido.lineas.some((o) => mismaLinea(l, o)));
+  const bien = !!pedido.coincideNumero && pedido.coincideProveedor && filas.every((f) => f.bien) && extra.length === 0;
+  const dato = (ok: boolean, t: React.ReactNode) => (
+    <li className="flex items-start gap-2 py-1 text-[16px]"><I name={ok ? "check" : "alert"} className={`mt-0.5 h-5 w-5 shrink-0 ${ok ? "text-green-700" : "text-amber-700"}`} strokeWidth={2.6} /><span className="text-slate-800">{t}</span></li>
+  );
+  return (
+    <div role="status" className={`rounded-2xl border px-4 py-3 ${bien ? "border-green-600 bg-green-50" : "border-amber-400 bg-amber-50"}`}>
+      <p className={`text-[18px] font-extrabold ${bien ? "text-green-800" : "text-amber-900"}`}>{bien ? `Coincide con el pedido ${pedido.numero}` : `Pedido ${pedido.numero}: hay algo que mirar`}</p>
+      <ul className="mt-1">
+        {dato(!!pedido.coincideNumero, pedido.coincideNumero ? <>El número <b>{pedido.coincideNumero}</b> sale en las dos hojas</> : "El número del pedido no se ve en el albarán")}
+        {dato(pedido.coincideProveedor, pedido.coincideProveedor ? <>Mismo proveedor: <b>{pedido.proveedor}</b></> : <>El proveedor <b>{pedido.proveedor}</b> no se ve en el albarán</>)}
+        {filas.map(({ o, llegan, faltaban, bien: ok }) => <span key={o.n}>{dato(ok, <><b>{o.descripcion || o.referencia}</b>: {llegan === 0 ? `no viene (faltan ${faltaban})` : ok ? `llegan las ${llegan}` : llegan < faltaban ? `llegan ${llegan} de ${faltaban}, faltan ${faltaban - llegan}` : `llegan ${llegan} y faltaban ${faltaban}, sobran ${llegan - faltaban}`}</>)}</span>)}
+        {extra.map((l) => <span key={l.key}>{dato(false, <><b>{l.descripcion || l.referencia}</b> no estaba en el pedido</>)}</span>)}
+      </ul>
+      {!bien && filas.some((f) => f.llegan < f.faltaban) && <p className="mt-1 text-[15px] text-amber-900">Lo que falta seguirá pendiente de llegar.</p>}
+      <p className="mt-2"><TextLink onClick={onQuitar}>No es de este pedido</TextLink></p>
+    </div>
+  );
+}
+
 export default function NuevoAlbaranPage() {
   const router = useRouter();
   const [piezas, setPiezas] = useState<InventoryProduct[]>([]);
@@ -54,6 +82,10 @@ export default function NuevoAlbaranPage() {
   const [avisos, setAvisos] = useState<AvisosRepetido>({ repetido: null, parecidos: [] });
   const [marcas, setMarcas] = useState<string[]>([]);
   const [proveedores, setProveedores] = useState<ProveedorAlbaran[]>([]);
+  /** Pedido que se está recibiendo: el que se abrió con «Recibido» o el que se reconoce en la foto. */
+  const [pedido, setPedido] = useState<PedidoDelAlbaran | null>(null);
+  const [recibir, setRecibir] = useState<{ id: string; numero: string; proveedor: string } | null>(null);
+  const [fotosPedido, setFotosPedido] = useState<string[]>([]);
   const [leyendo, setLeyendo] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
@@ -66,7 +98,25 @@ export default function NuevoAlbaranPage() {
   useEffect(() => {
     listInventoryProducts().then((p) => setPiezas(p.filter((x) => x.kind === "pieza"))).catch(() => undefined);
     proveedoresAlbaran().then(setProveedores).catch(() => undefined);
+    const id = new URLSearchParams(window.location.search).get("pedido");
+    if (id) getMaterial(id).then((m) => {
+      if (porLlegar(m)) setRecibir({ id: m.id, numero: m.numero, proveedor: m.proveedor });
+      else setError(`El pedido ${m.numero} ya no está por llegar.`);
+    }).catch(() => setError("No se pudo abrir el pedido."));
   }, []);
+
+  // La hoja del pedido, al lado del albarán para compararlas
+  const pedidoId = pedido?.id;
+  useEffect(() => {
+    if (!pedidoId) return;
+    let vivo = true;
+    getMaterial(pedidoId).then(async (m) => {
+      const f: string[] = [];
+      for (let n = 1; n <= m.fotos; n++) f.push(await fotoMaterial(pedidoId, n));
+      if (vivo) setFotosPedido(f);
+    }).catch(() => undefined);
+    return () => { vivo = false; };
+  }, [pedidoId]);
 
   // Mientras se rellena, se mira si puede estar ya guardado
   useEffect(() => {
@@ -96,7 +146,8 @@ export default function NuevoAlbaranPage() {
           setFotos((v) => [...v, chica]);
           // Aunque no se pueda leer, la foto se queda y se rellena a mano
           setDatos((d) => d ?? { proveedor: "", cif: "", numero: "", fecha: "", base: "", iva: "", total: "" });
-          const a = await leerAlbaran(grande);
+          const a = await leerAlbaran(grande, recibir?.id ?? pedido?.id);
+          if (a.pedido) setPedido((x) => (x && x.id === a.pedido!.id ? { ...a.pedido!, coincideNumero: x.coincideNumero ?? a.pedido!.coincideNumero, coincideProveedor: x.coincideProveedor || a.pedido!.coincideProveedor } : a.pedido));
           if (a.giro) {
             const derecha = await encogerFoto(url, 1700, 0.75, a.giro);
             setFotos((v) => v.map((x) => (x === chica ? derecha : x)));
@@ -157,7 +208,7 @@ export default function NuevoAlbaranPage() {
     try {
       const a = await guardarAlbaran({
         proveedor: { nombre: datos.proveedor.trim(), cif: datos.cif.trim() }, numero: datos.numero.trim(), fecha: datos.fecha,
-        base: num(datos.base), iva: num(datos.iva), total: num(datos.total), fotos, marcas, aunqueParezcaRepetido: avisos.parecidos.length > 0,
+        base: num(datos.base), iva: num(datos.iva), total: num(datos.total), fotos, marcas, pedidoId: pedido?.id ?? null, aunqueParezcaRepetido: avisos.parecidos.length > 0,
         lineas: lineas.map((l) => ({
           referencia: l.referencia.trim(), descripcion: l.descripcion.trim(), cantidad: num(l.cantidad)!, precio: num(l.precio),
           dto: num(l.dto), importe: num(l.importe), productId: l.productId, fuera: l.fuera,
@@ -186,7 +237,9 @@ export default function NuevoAlbaranPage() {
   if (!datos) {
     return (
       <Shell back="/inventario/albaranes">
-        <PageHeader title="Añadir albarán" subtitle="Haz una foto y se rellena solo" />
+        {recibir
+          ? <PageHeader title={`Recibir el pedido ${recibir.numero}`} subtitle={`${recibir.proveedor} · haz una foto del albarán que ha llegado`} />
+          : <PageHeader title="Añadir albarán" subtitle="Haz una foto y se rellena solo" />}
         {fotosInputs}
         <div className="mx-auto max-w-md space-y-3">
           {leyendo ? <Empty>Leyendo la foto…</Empty> : (
@@ -219,6 +272,7 @@ export default function NuevoAlbaranPage() {
           <datalist id="proveedores-albaran">{proveedores.map((p) => <option key={p.carpeta} value={p.nombre} />)}</datalist>
           {avisos.repetido ? <AvisoRepetido titulo="Este albarán ya está guardado" lista={[avisos.repetido]} rojo />
             : avisos.parecidos.length > 0 && <AvisoRepetido titulo="Posible duplicado: puede que ya esté guardado" lista={avisos.parecidos} />}
+          {pedido && <Comprobacion pedido={pedido} lineas={lineas} onQuitar={() => { setPedido(null); setRecibir(null); }} />}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Proveedor">{campo("proveedor", { placeholder: "Nombre del proveedor", list: "proveedores-albaran" })}</Field>
             <Field label="CIF">{campo("cif")}</Field>
@@ -278,7 +332,7 @@ export default function NuevoAlbaranPage() {
           )}
           {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
           <Button full size="lg" disabled={guardando || leyendo || !!avisos.repetido} onClick={() => void guardar()}>
-            {guardando ? "Guardando…" : avisos.repetido ? "Ya está guardado" : avisos.parecidos.length ? "Es otro: guardar de todas formas" : "Guardar y sumar al inventario"}
+            {guardando ? "Guardando…" : avisos.repetido ? "Ya está guardado" : avisos.parecidos.length ? "Es otro: guardar de todas formas" : pedido ? "Recibido: guardar y sumar al inventario" : "Guardar y sumar al inventario"}
           </Button>
         </div>
 
@@ -293,6 +347,19 @@ export default function NuevoAlbaranPage() {
             ))}
           </div>
           <Button kind="outline" size="sm" full icon="plus" className="mt-3" disabled={leyendo} onClick={() => galeria.current?.click()}>{leyendo ? "Leyendo…" : "Añadir otra hoja"}</Button>
+          {pedido && fotosPedido.length > 0 && (
+            <>
+              <p className="mb-2 mt-5 text-[16px] font-semibold text-slate-700">Foto del pedido {pedido.numero}</p>
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+                {fotosPedido.map((f, i) => (
+                  <button key={i} type="button" onClick={() => setVerFoto(f)} className="overflow-hidden rounded-xl border border-slate-200">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f} alt={`Pedido ${pedido.numero}, hoja ${i + 1}`} className="max-h-72 w-full object-contain" />
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </aside>
       </div>
 

@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import MaterialForm from "../../../components/MaterialForm";
 import { Button, Field, I, inputCls, PageHeader, Shell, TextLink } from "../../../components/ds";
 import { encogerFoto, euros, fechaCorta } from "../../../core/albaranesApi";
+import type { MaterialLeido } from "../../../core/materialApi";
 import { ayudaPedidos, guardarPedido, leerVale, type AyudaPedido } from "../../../core/pedidosApi";
 
 type Datos = { proveedor: string; cif: string; numero: string; fecha: string; vehiculo: string; producto: string; litros: string; importe: string; firmadoPor: string };
@@ -12,7 +14,7 @@ const VACIO: Datos = { proveedor: "Pérez Carvajal, C.B.", cif: "E45248317", num
 const num = (v: string) => (v.trim() === "" ? null : Number(v.trim().replace(/\s|€/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(/[,']/g, ".")));
 const eur2 = (n: number | null) => (n === null ? "" : n.toFixed(2).replace(".", ","));
 
-/** Añadir un vale de la gasolinera: foto → se lee solo → se comprueba → se guarda. */
+/** Añadir un pedido (material o vale de la gasolinera): foto → se lee solo → se comprueba → se guarda. */
 export default function NuevoPedidoPage() {
   const router = useRouter();
   const [ayuda, setAyuda] = useState<AyudaPedido>({ vehiculos: [], personas: [], productos: [] });
@@ -23,6 +25,8 @@ export default function NuevoPedidoPage() {
   const [importes, setImportes] = useState<number[]>([]);
   const [dudas, setDudas] = useState<string[]>([]);
   const [repetido, setRepetido] = useState<string | null>(null);
+  /** No es un vale de la gasolinera: es un pedido de material. */
+  const [material, setMaterial] = useState<{ leido: MaterialLeido | null; foto: string | null } | null>(null);
   const [leyendo, setLeyendo] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
@@ -43,12 +47,10 @@ export default function NuevoPedidoPage() {
       const buena = await encogerFoto(url, 2400, 0.85);
       setDerecho(null);
       setFoto(await encogerFoto(url, 1500, 0.75));
-      setDatos((d) => d ?? VACIO);
       const v = await leerVale(buena);
       if (v.giro) setFoto(await encogerFoto(url, 1500, 0.75, v.giro));
       if (!v.esVale) {
-        setDudas([]);
-        setError("No parece un vale de la gasolinera. Si lo es, prueba con otra foto más cerca y con luz, o rellénalo a mano.");
+        setMaterial({ leido: v.material ?? null, foto: await encogerFoto(url, 1700, 0.75, v.giro) });
         return;
       }
       setDerecho(v.derecho);
@@ -93,6 +95,16 @@ export default function NuevoPedidoPage() {
     }
   }
 
+  if (material) {
+    return (
+      <Shell back="/inventario/pedidos" wide>
+        <p className="mb-2 hidden lg:block"><TextLink href="/inventario/pedidos">‹ Pedidos</TextLink></p>
+        <PageHeader title="Revisa el pedido" subtitle="Comprueba los datos y guarda" />
+        <MaterialForm leido={material.leido} foto={material.foto} />
+      </Shell>
+    );
+  }
+
   const cls = (k: string) => `${inputCls} ${dudas.includes(k) ? "!border-amber-500 bg-amber-50" : ""}`;
   const mira = (k: string) => (dudas.includes(k) ? "Míralo: no se ha leído seguro." : undefined);
   const chip = "rounded-full border border-slate-300 bg-white px-3 py-1 text-[15px] font-semibold text-[#0f2a44]";
@@ -100,14 +112,14 @@ export default function NuevoPedidoPage() {
   return (
     <Shell back="/inventario/pedidos" wide>
       <p className="mb-2 hidden lg:block"><TextLink href="/inventario/pedidos">‹ Pedidos</TextLink></p>
-      <PageHeader title="Añadir pedido" subtitle="Foto del vale rosa de la gasolinera" />
+      <PageHeader title="Añadir pedido" subtitle="Foto del pedido de material o del vale de la gasolinera" />
       <input ref={camara} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void leer(e.target.files)} />
       <input ref={galeria} type="file" accept="image/*" className="hidden" onChange={(e) => void leer(e.target.files)} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Button full size={datos ? "md" : "lg"} kind={datos ? "outline" : "primary"} icon="camera" disabled={leyendo} onClick={() => camara.current?.click()}>{leyendo ? "Leyendo…" : datos ? "Otra foto" : "Hacer foto"}</Button>
         <Button full size={datos ? "md" : "lg"} kind="outline" icon="upload" disabled={leyendo} onClick={() => galeria.current?.click()}>Elegir una imagen</Button>
       </div>
-      {!datos && <p className="mt-4 text-center"><TextLink onClick={() => setDatos(VACIO)}>Rellenarlo a mano</TextLink></p>}
+      {!datos && <p className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2"><TextLink onClick={() => setMaterial({ leido: null, foto })}>Escribir un pedido de material</TextLink><TextLink onClick={() => setDatos(VACIO)}>Escribir un vale de gasolina</TextLink></p>}
       {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
       {repetido && (
         <p role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-[17px] font-bold text-red-700">

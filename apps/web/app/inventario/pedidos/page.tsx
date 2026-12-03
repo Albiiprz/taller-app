@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import AlmacenTabs from "../../components/AlmacenTabs";
-import { Button, Empty, I, PageHeader, SearchBox, Shell } from "../../components/ds";
+import { Button, Empty, I, PageHeader, SearchBox, Segmented, Shell } from "../../components/ds";
+import { FilaMaterial } from "../../components/MaterialPedido";
 import { euros, fechaCorta } from "../../core/albaranesApi";
+import { listarMaterial, porLlegar, type Material } from "../../core/materialApi";
 import { listarPedidos, type Pedido } from "../../core/pedidosApi";
 
 const plano = (v: string) => v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -14,14 +16,17 @@ const mesDe = (ymd: string) => {
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
-/** Pedidos: los vales de la gasolinera, por meses y con su total (para cuadrar la factura). */
+/** Pedidos: los de material (por llegar y recibidos) y los vales de la gasolinera, por meses y con su total. */
 export default function PedidosPage() {
   const router = useRouter();
   const [lista, setLista] = useState<Pedido[] | null>(null);
+  const [material, setMaterial] = useState<Material[] | null>(null);
+  const [parte, setParte] = useState<"llegar" | "recibidos" | "gasolina">("llegar");
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
 
   useEffect(() => {
+    listarMaterial().then(setMaterial).catch((e) => setError(e instanceof Error ? e.message : "No se pudieron cargar los pedidos."));
     listarPedidos().then(setLista).catch((e) => setError(e instanceof Error ? e.message : "No se pudieron cargar los pedidos."));
   }, []);
 
@@ -33,16 +38,29 @@ export default function PedidosPage() {
     return [...m.values()];
   }, [lista, q]);
 
+  const pendientes = (material ?? []).filter(porLlegar);
+  const t = plano(q.trim());
+  const vistos = (parte === "llegar" ? pendientes : (material ?? []).filter((m) => !porLlegar(m)).reverse())
+    .filter((m) => !t || plano([m.proveedor, m.numero, ...m.otros, m.nuestra, ...m.albaranes.map((a) => a.numero), ...m.lineas.flatMap((l) => [l.referencia, l.descripcion])].join(" ")).includes(t));
+
   return (
     <Shell wide>
       <PageHeader title="Almacén" />
       <AlmacenTabs />
       <Button full size="lg" icon="camera" onClick={() => router.push("/inventario/pedidos/nuevo")}>Añadir pedido</Button>
-      <div className="mt-5"><SearchBox value={q} onChange={setQ} placeholder="Buscar: número, vehículo, importe o quién firma" /></div>
+      <div className="mt-5"><Segmented value={parte} onChange={setParte} options={[{ value: "llegar", label: `Por llegar${pendientes.length ? ` (${pendientes.length})` : ""}` }, { value: "recibidos", label: "Recibidos" }, { value: "gasolina", label: "Gasolina" }]} /></div>
+      <div className="mt-3"><SearchBox value={q} onChange={setQ} placeholder={parte === "gasolina" ? "Buscar: número, vehículo, importe o quién firma" : "Buscar: proveedor, número o pieza"} /></div>
       {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
-      {!lista && !error && <Empty>Cargando…</Empty>}
-      {lista && meses.length === 0 && <Empty>{q.trim() ? "No hay ninguno con eso." : "Todavía no hay pedidos. Haz una foto al primero."}</Empty>}
-      {meses.map((ps) => {
+      {parte !== "gasolina" && (
+        <div className="mt-3">
+          {!material && !error && <Empty>Cargando…</Empty>}
+          {material && vistos.length === 0 && <Empty>{t ? "No hay ninguno con eso." : parte === "llegar" ? "No hay ningún pedido por llegar." : "Todavía no se ha recibido ninguno."}</Empty>}
+          {vistos.map((m) => <FilaMaterial key={m.id} m={m} />)}
+        </div>
+      )}
+      {parte === "gasolina" && !lista && !error && <Empty>Cargando…</Empty>}
+      {parte === "gasolina" && lista && meses.length === 0 && <Empty>{q.trim() ? "No hay ninguno con eso." : "Todavía no hay vales. Haz una foto al primero."}</Empty>}
+      {parte === "gasolina" && meses.map((ps) => {
         const buenos = ps.filter((p) => !p.anulado);
         return (
           <section key={ps[0].fecha.slice(0, 7)} className="mt-6">

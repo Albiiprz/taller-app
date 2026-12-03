@@ -14,6 +14,18 @@ import {
   type ProductoCatalogo,
 } from '../orden-import/catalogo';
 import { esVale } from '../pedidos/leer-vale';
+import {
+  coincidencias,
+  conElPedido,
+  mismaLinea,
+  pedidoDe,
+  tipoHoja,
+} from '../pedidos/parse-pedido';
+import {
+  pedidosPendientes,
+  TABLAS_PEDIDOS,
+  type Db,
+} from '../pedidos/pendientes';
 import { leerFoto } from './ocr';
 import { GENERICAS, igualar, marcas, parseAlbaran } from './parse-albaran';
 
@@ -41,6 +53,8 @@ export type NuevoAlbaran = {
   fotos?: string[];
   /** Teléfonos y correos leídos en la hoja. */
   marcas?: string[];
+  /** Pedido que llega con este albarán. */
+  pedidoId?: string | null;
   /** Ya se ha avisado de que puede estar repetido y se guarda igual. */
   aunqueParezcaRepetido?: boolean;
 };
@@ -125,13 +139,14 @@ export class AlbaranesService implements OnModuleInit {
         PRIMARY KEY (supplier_key, mark)
       );
     `);
+    await this.db.query(TABLAS_PEDIDOS);
   }
 
   private claveProveedor(p: { nombre?: string; cif?: string } | undefined) {
     return clave(p?.cif) || clave(p?.nombre);
   }
 
-  async leer(foto: string | undefined) {
+  async leer(foto: string | undefined, pedidoId?: string | null) {
     const m = FOTO.exec(foto ?? '');
     if (!m)
       throw new BadRequestException(
@@ -152,7 +167,23 @@ export class AlbaranesService implements OnModuleInit {
       throw new BadRequestException(
         'Esto es un vale de la gasolinera: se añade en Almacén → Pedidos.',
       );
+    if (tipoHoja(hoja) === 'pedido')
+      throw new BadRequestException(
+        pedidoId
+          ? 'Esta es la hoja del pedido. Aquí va la foto del albarán que ha llegado.'
+          : 'Esto es un pedido, no un albarán: se añade en Almacén → Pedidos.',
+      );
     const a = parseAlbaran(hoja);
+
+    // ¿De qué pedido es? El que se ha abierto o el que se reconoce por sus números
+    const pendientes = await pedidosPendientes(this.db);
+    const elegido = pedidoId
+      ? pendientes.find((p) => p.id === String(pedidoId))
+      : undefined;
+    const casado = elegido
+      ? { p: elegido, c: coincidencias(elegido, hoja.palabras) }
+      : pedidoDe(pendientes, hoja.palabras);
+    if (casado) a.lineas = conElPedido(casado.p, a.lineas, hoja.palabras);
 
     const huellas = marcas(hoja);
     const conocido = await this.conocido(
@@ -164,6 +195,12 @@ export class AlbaranesService implements OnModuleInit {
       a.proveedor = {
         nombre: conocido.nombre,
         cif: conocido.cif || a.proveedor.cif,
+      };
+    // Los datos del pedido ya los revisó alguien: su nombre vale más que el leído en la foto
+    else if (casado?.c.proveedor)
+      a.proveedor = {
+        nombre: casado.p.proveedor,
+        cif: a.proveedor.cif || casado.p.cif,
       };
     const key = this.claveProveedor(a.proveedor);
     const catalogo = await this.catalogo();
@@ -201,11 +238,19 @@ export class AlbaranesService implements OnModuleInit {
       lineas,
       giro: hoja.giro,
       marcas: huellas,
+      pedido: casado && {
+        id: casado.p.id,
+        proveedor: casado.p.proveedor,
+        numero: casado.p.numero,
+        coincideNumero: casado.c.numero,
+        coincideProveedor: casado.c.proveedor,
+        lineas: casado.p.lineas,
+      },
       ...(await this.avisos({ ...a, lineas })),
     };
   }
 
-  private async catalogo() {
+  async catalogo() {
     const res = await this.db.query<ProductoCatalogo>(
       `SELECT id, name, kind, barcode, price FROM products WHERE COALESCE(kind, 'pieza') = 'pieza'`,
     );
@@ -230,7 +275,7 @@ export class AlbaranesService implements OnModuleInit {
   }
 
   /** ¿Es un proveedor que ya tenemos? Por su CIF, por su nombre en la hoja o por sus teléfonos y correos. */
-  private async conocido(
+  async conocido(
     leido: { nombre: string; cif: string },
     hoja: string[],
     huellas: string[],
@@ -491,6 +536,13 @@ export class AlbaranesService implements OnModuleInit {
             ],
           );
         }
+        if (body.pedidoId)
+          await this.recibir(
+            tx,
+            this.id(String(body.pedidoId)),
+            noteId,
+            lineas,
+          );
         return noteId;
       })
       .catch((e: { code?: string; constraint?: string }) => {
@@ -501,6 +553,61 @@ export class AlbaranesService implements OnModuleInit {
         throw e;
       });
     return this.uno(String(id));
+  }
+
+  /** Apunta en el pedido lo que ha llegado con este albarán y deja las dos hojas unidas. */
+  private async recibir(
+    tx: Db,
+    pedidoId: number,
+    noteId: string,
+    lineas: LineaNueva[],
+  ) {
+    await tx.query('SELECT id FROM supplier_orders WHERE id = $1 FOR UPDATE', [
+      pedidoId,
+    ]);
+    const [p] = await pedidosPendientes(tx, pedidoId);
+    if (!p)
+      throw new ConflictException(
+        'Ese pedido ya está recibido o anulado. Vuelve a abrir la lista de pedidos.',
+      );
+    let algo = false;
+    for (const [i, l] of lineas.entries()) {
+      let quedan = Number(l.cantidad);
+      if (quedan <= 0) continue;
+      const suyas = p.lineas.filter((o) => mismaLinea(l, o));
+      for (const [k, o] of suyas.entries()) {
+        // Lo que sobra se apunta en la última
+        const toca =
+          k === suyas.length - 1
+            ? quedan
+            : Math.min(quedan, Math.max(0, o.cantidad - o.recibidas));
+        if (toca <= 0) continue;
+        await tx.query(
+          'INSERT INTO supplier_order_receipts (order_id, line_no, note_id, note_line_no, qty) VALUES ($1, $2, $3, $4, $5)',
+          [pedidoId, o.n, noteId, i + 1, toca],
+        );
+        o.recibidas += toca;
+        quedan -= toca;
+        algo = true;
+      }
+    }
+    if (!algo)
+      throw new BadRequestException(
+        `Ninguna pieza de este albarán es del pedido ${p.numero}. Mira las referencias o quita el pedido.`,
+      );
+    if (p.lineas.every((o) => o.recibidas >= o.cantidad)) {
+      const quedan = (await pedidosPendientes(tx)).length > 0;
+      await tx.query(
+        `DELETE FROM user_notifications WHERE type = 'PEDIDO_LLEGAR' AND url = ANY($1::text[])`,
+        [
+          [
+            `/inventario/pedidos/material/${pedidoId}`,
+            // El aviso del día, si ya no queda ninguno
+            ...(quedan ? [] : ['/inventario/pedidos']),
+          ],
+        ],
+      );
+    }
   }
 
   private movimiento(
@@ -597,8 +704,24 @@ export class AlbaranesService implements OnModuleInit {
       `SELECT l.*, p.name AS product_name, p.stock FROM delivery_note_lines l LEFT JOIN products p ON p.id = l.product_id WHERE l.note_id = $1 ORDER BY l.line_no`,
       [nid],
     );
+    const pedidos = await this.db.query<{
+      id: string;
+      number: string;
+      supplier_name: string;
+      fotos: number;
+    }>(
+      `SELECT o.id, o.number, o.supplier_name, (SELECT COUNT(*)::int FROM supplier_order_photos f WHERE f.order_id = o.id) AS fotos
+       FROM supplier_orders o WHERE o.id IN (SELECT order_id FROM supplier_order_receipts WHERE note_id = $1) ORDER BY o.id`,
+      [nid],
+    );
     return {
       id: String(n.id),
+      pedidos: pedidos.rows.map((p) => ({
+        id: String(p.id),
+        numero: p.number,
+        proveedor: p.supplier_name,
+        fotos: p.fotos,
+      })),
       carpeta: n.supplier_key,
       proveedor: { nombre: n.supplier_name, cif: n.supplier_cif },
       numero: n.number,

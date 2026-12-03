@@ -1,11 +1,14 @@
 // Pedidos: los vales de crédito de la gasolinera (ver apps/api/src/pedidos).
 import { apiFetch, unwrap } from "./ordersApi";
+import type { MaterialLeido } from "./materialApi";
 
 export type Pedido = {
   id: string; proveedor: string; cif: string; numero: string; fecha: string; vehiculo: string; producto: string; litros: number | null; importe: number;
   firmadoPor: string; guardadoPor: string | null; guardadoEl: string; anulado: boolean; anuladoPor: string | null; conFoto: boolean;
 };
 export type ValeLeido = {
+  /** Si no es un vale de la gasolinera: lo leído como pedido de material. */
+  material?: MaterialLeido;
   esVale: boolean; proveedor: string; cif: string; numero: string; fecha: string; fechas: string[]; producto: string; importe: number | null; importes: number[];
   vehiculo: string;
   /** Lo que no se ha leído seguro: se marca para mirarlo. */

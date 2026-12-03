@@ -1,11 +1,15 @@
 import { Module } from '@nestjs/common';
+import { AlbaranesModule } from '../albaranes/albaranes.module';
 import { AuthModule } from '../auth/auth.module';
+import { AvisosModule } from '../avisos/avisos.module';
+import { MaterialController } from './material.controller';
+import { MaterialService } from './material.service';
 import { PedidosController } from './pedidos.controller';
 import { PedidosService } from './pedidos.service';
 
 @Module({
-  imports: [AuthModule],
-  controllers: [PedidosController],
-  providers: [PedidosService],
+  imports: [AuthModule, AlbaranesModule, AvisosModule],
+  controllers: [PedidosController, MaterialController],
+  providers: [PedidosService, MaterialService],
 })
 export class PedidosModule {}
