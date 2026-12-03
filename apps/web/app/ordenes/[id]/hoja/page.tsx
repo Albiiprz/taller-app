@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { getWorkOrderById } from "../../../core/ordersApi";
+import { cleanClientName, getWorkOrderById, hasNoPlate } from "../../../core/ordersApi";
 import { conIva, eur, getBudget, getSummary, IVA_PCT, listSignatures, type OrdenBudget, type OrdenSignature, type OrdenSummary } from "../../../core/ordenApi";
 import type { OtItem } from "../../../core/workflow";
 import { I } from "../../../components/ds";
@@ -61,15 +61,19 @@ export default function HojaOrdenPage() {
   return (
     <main className="hoja-screen">
       <div className="hoja-toolbar">
-        <Link href={`/ordenes/${id}`} className="inline-flex items-center gap-1 rounded-xl border border-slate-400 bg-white px-4 py-2.5 text-[17px] font-bold text-[#0f2a44]">
-          <I name="back" className="h-5 w-5" /> Volver
-        </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          {esOficina && <ImportarOrden id={id} actual={doc} onDone={(n) => void recargar(n)} />}
-          {esOficina && <EnviarHoja id={id} />}
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-[#0f2a44] px-4 py-2.5 text-[17px] font-bold text-white">
-            <I name="download" className="h-5 w-5" /> Imprimir o guardar PDF
-          </button>
+        <div className="hoja-barra">
+          <Link href={`/ordenes/${id}`} className="hoja-volver" aria-label="Volver a la orden"><I name="back" className="h-6 w-6" /></Link>
+          <div className="hoja-titulo">
+            <p>Hoja para el cliente</p>
+            <span>{[`Orden ${doc?.datos.numero || ot.id}`, hasNoPlate(ot.plate) ? "" : ot.plate, cleanClientName(ot.clientName) ?? ""].filter(Boolean).join(" · ")}</span>
+          </div>
+          <div className={`hoja-acciones${esOficina ? "" : " hoja-acciones1"}`}>
+            {esOficina && <ImportarOrden id={id} actual={doc} onDone={(n) => void recargar(n)} />}
+            {esOficina && <EnviarHoja id={id} />}
+            <button type="button" onClick={() => window.print()} className="hoja-accion hoja-accion-ok" title="Imprimir o guardar en PDF">
+              <I name="download" className="h-5 w-5" /><span>Imprimir <span className="hoja-largo">o PDF</span></span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -162,8 +166,36 @@ export default function HojaOrdenPage() {
       )}
 
       <style jsx global>{`
-        .hoja-screen { min-height: 100vh; background: #f1f5f9; padding: 16px; }
-        .hoja-toolbar { max-width: 1060px; margin: 0 auto 12px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+        .hoja-screen { min-height: 100vh; background: #f1f5f9; padding: 0 0 24px !important; }
+        .hoja-screen > article { max-width: min(210mm, calc(100% - 32px)); }
+        .hoja-toolbar { position: sticky; top: 0; z-index: 20; margin: 0 0 18px; padding: env(safe-area-inset-top) 16px 0; background: #fff; border-bottom: 1px solid #e2e8f0; box-shadow: 0 1px 8px rgba(15, 42, 68, .05); font-family: Inter, Arial, sans-serif; color: #0f2a44; }
+        .hoja-barra { max-width: 1180px; min-height: 68px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+        .hoja-volver { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; transition: background .15s; }
+        .hoja-volver:hover { background: #f1f5f9; }
+        .hoja-titulo { min-width: 0; flex: 1; }
+        .hoja-titulo p { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+        .hoja-titulo span { display: block; font-size: 14px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .hoja-acciones { flex: none; display: flex; align-items: center; gap: 8px; }
+        .hoja-accion { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 15px; border-radius: 12px; background: #f1f5f9; font-size: 15px; font-weight: 700; white-space: nowrap; transition: background .15s, transform .1s; }
+        .hoja-accion:hover { background: #e2e8f0; }
+        .hoja-accion:active { transform: scale(.97); }
+        .hoja-accion:disabled { opacity: .5; }
+        .hoja-accion-wa { background: #e7f8ee; color: #0b6b34; }
+        .hoja-accion-wa:hover { background: #d3f2e0; }
+        .hoja-accion-ok { background: #003172; color: #fff; margin-left: 6px; }
+        .hoja-accion-ok:hover { background: #0a418e; }
+        .hoja-hecha { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; background: #16a34a; color: #fff; align-items: center; justify-content: center; font-size: 11px; line-height: 1; }
+        .hoja-error { position: absolute; right: 16px; top: 100%; margin-top: 8px !important; max-width: min(460px, calc(100vw - 32px)); box-shadow: 0 4px 14px rgba(15, 42, 68, .12); }
+        @media (max-width: 900px) {
+          .hoja-barra { flex-wrap: wrap; gap: 6px 8px; padding: 8px 0 10px; }
+          .hoja-titulo { flex: 1 1 calc(100% - 60px); }
+          .hoja-acciones { flex: 1 1 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+          .hoja-acciones1 { grid-template-columns: 1fr; }
+          .hoja-accion { flex-direction: column; gap: 2px; height: 56px; min-width: 0; padding: 0 2px; font-size: 12.5px !important; position: relative; }
+          .hoja-accion-ok { margin-left: 0; }
+          .hoja-hecha { position: absolute; top: 5px; right: 8px; }
+          .hoja-largo { display: none; }
+        }
         .hoja { max-width: 210mm; margin: 0 auto; background: #fff; color: #0f172a; padding: 14mm; font-family: Inter, Arial, sans-serif; font-size: 12px; line-height: 1.45; box-shadow: 0 1px 3px rgba(15, 42, 68, .12); }
         .hoja-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; }
         .hoja-brand { font-size: 22px; color: #0f2a44; margin: 0 0 4px; letter-spacing: -0.01em; }
@@ -194,14 +226,16 @@ export default function HojaOrdenPage() {
         .hoja-garantia { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0 10px; break-inside: avoid; }
         .hoja-garantia p { margin: 0; }
         @media (max-width: 640px) {
-          .hoja-screen { padding: 12px; }
+          .hoja-screen > article { max-width: calc(100% - 24px); }
+          .hoja-toolbar { margin-bottom: 14px; padding-left: 12px; padding-right: 12px; }
           .hoja { padding: 16px; }
           .hoja-head { flex-direction: column; }
           .hoja-ref { text-align: left; }
           .hoja-signs { grid-template-columns: 1fr; }
         }
         @media print {
-          .hoja-screen { background: #fff; padding: 0; }
+          .hoja-screen { background: #fff; padding: 0 !important; }
+          .hoja-screen > article { max-width: none; }
           .hoja-toolbar, nav, [aria-label="Activar avisos"] { display: none !important; }
           .hoja { padding: 0 1.5mm; max-width: none; box-shadow: none; }
           .hoja-total { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

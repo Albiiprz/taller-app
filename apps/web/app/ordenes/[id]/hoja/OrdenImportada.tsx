@@ -4,6 +4,7 @@
 // y el botón para importar ese PDF (leer → revisar → aplicar a la orden, la cita y el presupuesto).
 
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { I } from "../../../components/ds";
 import Sello from "./Sello";
 import { eur, type OrdenSignature } from "../../../core/ordenApi";
@@ -317,14 +318,14 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
   return (
     <>
       <button type="button" onClick={() => fileRef.current?.click()} disabled={busy}
-        className="inline-flex items-center gap-2 rounded-xl border border-slate-400 bg-white px-4 py-2.5 text-[17px] font-bold text-[#0f2a44] disabled:opacity-50">
-        <I name="upload" className="h-5 w-5" /> {busy && !datos ? "Leyendo…" : actual ? "Volver a importar" : "Importar orden (PDF)"}
+        className="hoja-accion" title={actual ? "Volver a importar la orden (PDF)" : "Importar la orden (PDF)"}>
+        <I name="upload" className="h-5 w-5" /><span>{busy && !datos ? "Leyendo…" : <>Importar <span className="hoja-largo">orden</span></>}</span>
       </button>
       <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void elegir(f); }} />
-      {error && !datos && <p className="w-full rounded-lg bg-red-50 px-3 py-2 text-[15px] font-semibold text-red-600">{error}</p>}
+      {error && !datos && <p className="hoja-error rounded-lg bg-red-50 px-3 py-2 text-[15px] font-semibold text-red-600">{error}</p>}
 
-      {datos && (
-        <div className="ds-fade fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/50 sm:items-center" onClick={() => !busy && setDatos(null)}>
+      {datos && createPortal(
+        <div className="ds ds-fade fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/50 print:hidden sm:items-center" onClick={() => !busy && setDatos(null)}>
           <div className="ds-sheet max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-[21px] font-extrabold text-[#0f2a44]">Revisa los datos de la orden</h3>
@@ -403,7 +404,8 @@ export function ImportarOrden({ id, actual, onDone }: { id: string; actual: Docu
               <I name="check" className="h-5 w-5" /> {busy ? "Aplicando…" : "Aplicar a la orden y hacer la hoja"}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

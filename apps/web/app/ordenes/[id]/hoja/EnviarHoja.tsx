@@ -3,11 +3,11 @@
 // Botones de la hoja: mandarla al cliente por WhatsApp o por correo con el PDF.
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { IconoCorreo, IconoWhatsapp } from "../../../components/ContactoCliente";
 import { enviarPorCorreo, getContacto, getEnvios, prepararWhatsapp, verMovil, type Contacto, type Envio, type Whatsapp } from "../../../core/hojaEnvioApi";
 
 type Via = "WHATSAPP" | "EMAIL";
-const boton = "inline-flex items-center gap-2 rounded-xl border border-slate-400 bg-white px-4 py-2.5 text-[17px] font-bold text-[#0f2a44]";
 /** En el ordenador, directo a WhatsApp Web (sin la página intermedia); en el móvil, la app. */
 const chat = (w: Whatsapp) => {
   const texto = encodeURIComponent(w.texto);
@@ -93,11 +93,11 @@ export default function EnviarHoja({ id }: { id: string }) {
 
   return (
     <>
-      <button type="button" className={boton} onClick={() => void abrir("WHATSAPP")}><IconoWhatsapp className="h-5 w-5" /> WhatsApp</button>
-      <button type="button" className={boton} onClick={() => void abrir("EMAIL")}><IconoCorreo className="h-5 w-5" /> Email</button>
+      <button type="button" className="hoja-accion hoja-accion-wa" title="Enviar por WhatsApp" onClick={() => void abrir("WHATSAPP")}><IconoWhatsapp className="h-5 w-5" /><span>WhatsApp</span>{ultimo("WHATSAPP") && <span className="hoja-hecha" title="Ya se preparó">✓</span>}</button>
+      <button type="button" className="hoja-accion" title="Enviar por email" onClick={() => void abrir("EMAIL")}><IconoCorreo className="h-5 w-5" /><span>Email</span>{ultimo("EMAIL") && <span className="hoja-hecha" title="Ya se envió">✓</span>}</button>
 
-      {via && (
-        <div className="ds-fade fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/50 print:hidden sm:items-center" onClick={() => !busy && setVia(null)}>
+      {via && createPortal(
+        <div className="ds ds-fade fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/50 print:hidden sm:items-center" onClick={() => !busy && setVia(null)}>
           <div className="ds-sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-[21px] font-extrabold text-[#0f2a44]">{via === "EMAIL" ? <IconoCorreo /> : <IconoWhatsapp />} {via === "EMAIL" ? "Enviar por email" : "Enviar por WhatsApp"}</h3>
@@ -129,7 +129,8 @@ export default function EnviarHoja({ id }: { id: string }) {
               </>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
