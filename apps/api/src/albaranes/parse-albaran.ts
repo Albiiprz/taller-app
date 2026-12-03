@@ -466,6 +466,8 @@ function lineaDe(f: Fila, cols: Columna[]): LineaAlbaran | null {
     const cola = resto.slice(i);
     return (
       i >= 2 &&
+      // Una sola palabra floja («5 L.») puede ser impresa
+      cola.length >= 2 &&
       cola[0].propio !== undefined &&
       cola[0].propio < 0.9 &&
       // Un paréntesis impreso se lee flojo y no es boli
