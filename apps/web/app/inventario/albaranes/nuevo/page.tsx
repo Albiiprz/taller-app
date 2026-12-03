@@ -49,7 +49,7 @@ function AvisoRepetido({ titulo, lista, rojo = false }: { titulo: string; lista:
 }
 
 /** La comprobación de las dos hojas: número, proveedor y unidades de cada pieza. */
-function Comprobacion({ pedido, lineas, onQuitar }: { pedido: PedidoDelAlbaran; lineas: Linea[]; onQuitar: () => void }) {
+function Comprobacion({ pedido, lineas, manual, onQuitar }: { pedido: PedidoDelAlbaran; lineas: Linea[]; manual: boolean; onQuitar: () => void }) {
   const filas = pedido.lineas.map((o) => {
     const llegan = lineas.filter((l) => mismaLinea(l, o)).reduce((s, l) => s + (num(l.cantidad) || 0), 0);
     const faltaban = Math.max(0, o.cantidad - o.recibidas);
@@ -64,8 +64,8 @@ function Comprobacion({ pedido, lineas, onQuitar }: { pedido: PedidoDelAlbaran; 
     <div role="status" className={`rounded-2xl border px-4 py-3 ${bien ? "border-green-600 bg-green-50" : "border-amber-400 bg-amber-50"}`}>
       <p className={`text-[18px] font-extrabold ${bien ? "text-green-800" : "text-amber-900"}`}>{bien ? `Coincide con el pedido ${pedido.numero}` : `Pedido ${pedido.numero}: hay algo que mirar`}</p>
       <ul className="mt-1">
-        {dato(!!pedido.coincideNumero, pedido.coincideNumero ? <>El número <b>{pedido.coincideNumero}</b> sale en las dos hojas</> : "El número del pedido no se ve en el albarán")}
-        {dato(pedido.coincideProveedor, pedido.coincideProveedor ? <>Mismo proveedor: <b>{pedido.proveedor}</b></> : <>El proveedor <b>{pedido.proveedor}</b> no se ve en el albarán</>)}
+        {!manual && dato(!!pedido.coincideNumero, pedido.coincideNumero ? <>El número <b>{pedido.coincideNumero}</b> sale en las dos hojas</> : "El número del pedido no se ve en el albarán")}
+        {!manual && dato(pedido.coincideProveedor, pedido.coincideProveedor ? <>Mismo proveedor: <b>{pedido.proveedor}</b></> : <>El proveedor <b>{pedido.proveedor}</b> no se ve en el albarán</>)}
         {filas.map(({ o, llegan, faltaban, bien: ok }) => <span key={o.n}>{dato(ok, <><b>{o.descripcion || o.referencia}</b>: {llegan === 0 ? `no viene (faltan ${faltaban})` : ok ? `llegan las ${llegan}` : llegan < faltaban ? `llegan ${llegan} de ${faltaban}, faltan ${faltaban - llegan}` : `llegan ${llegan} y faltaban ${faltaban}, sobran ${llegan - faltaban}`}</>)}</span>)}
         {extra.map((l) => <span key={l.key}>{dato(false, <><b>{l.descripcion || l.referencia}</b> no estaba en el pedido</>)}</span>)}
       </ul>
@@ -86,9 +86,11 @@ export default function NuevoAlbaranPage() {
   const [proveedores, setProveedores] = useState<ProveedorAlbaran[]>([]);
   /** Pedido que se está recibiendo: el que se abrió con «Recibido» o el que se reconoce en la foto. */
   const [pedido, setPedido] = useState<PedidoDelAlbaran | null>(null);
-  const [recibir, setRecibir] = useState<{ id: string; numero: string; proveedor: string } | null>(null);
+  const [recibir, setRecibir] = useState<{ id: string; numero: string; proveedor: string; cif: string; lineas: PedidoDelAlbaran["lineas"] } | null>(null);
   const [para, setPara] = useState<Para | null>(null);
   const [fotosPedido, setFotosPedido] = useState<string[]>([]);
+  /** Se escribe a mano: las fotos, si se ponen, solo se guardan. */
+  const [manual, setManual] = useState(false);
   const [leyendo, setLeyendo] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
@@ -108,7 +110,7 @@ export default function NuevoAlbaranPage() {
     const id = new URLSearchParams(window.location.search).get("pedido");
     if (id) getMaterial(id).then((m) => {
       setPara(m.para);
-      if (porLlegar(m)) setRecibir({ id: m.id, numero: m.numero, proveedor: m.proveedor });
+      if (porLlegar(m)) setRecibir({ id: m.id, numero: m.numero, proveedor: m.proveedor, cif: m.cif, lineas: m.lineas });
       else setError(`El pedido ${m.numero} ya no está por llegar.`);
     }).catch(() => setError("No se pudo abrir el pedido."));
   }, []);
@@ -153,6 +155,18 @@ export default function NuevoAlbaranPage() {
         const url = hoja.url;
         try {
           setRecortada(hoja.recortada ? f : null);
+          if (manual) {
+            const sola = await encogerFoto(url, 1700, 0.75);
+            setFotos((v) => [...v, sola]);
+            // Solo para ponerla derecha y reconocer al proveedor otra vez: lo escrito no se toca
+            const l = await leerAlbaran(await encogerFoto(url, 2400, 0.85)).catch(() => null);
+            if (l?.giro) {
+              const derecha = await encogerFoto(url, 1700, 0.75, l.giro);
+              setFotos((v) => v.map((x) => (x === sola ? derecha : x)));
+            }
+            if (l) setMarcas((m) => [...new Set([...m, ...l.marcas])]);
+            continue;
+          }
           const grande = await encogerFoto(url, 2400, 0.85);
           const chica = await encogerFoto(url, 1700, 0.75);
           setFotos((v) => [...v, chica]);
@@ -193,6 +207,18 @@ export default function NuevoAlbaranPage() {
     }
   }
 
+  /** Sin foto: la hoja en blanco, o con lo que falta por llegar si se está recibiendo un pedido. */
+  function aMano() {
+    const faltan = (recibir?.lineas ?? []).filter((l) => l.cantidad > l.recibidas);
+    setError("");
+    setManual(true);
+    setDatos({ proveedor: recibir?.proveedor ?? "", cif: recibir?.cif ?? "", numero: "", fecha: new Date().toLocaleDateString("en-CA"), base: "", iva: "", total: "" });
+    setLineas(faltan.length
+      ? faltan.map((l) => ({ ...lineaVacia(), referencia: l.referencia, descripcion: l.descripcion, cantidad: txt(l.cantidad - l.recibidas), precio: txt(l.precio), importe: l.precio === null ? "" : eur2(red((l.cantidad - l.recibidas) * l.precio)) }))
+      : [lineaVacia()]);
+    if (recibir) setPedido({ id: recibir.id, proveedor: recibir.proveedor, numero: recibir.numero, coincideNumero: recibir.numero, coincideProveedor: true, lineas: recibir.lineas });
+  }
+
   const cambia = (key: number, c: Partial<Linea>) => setLineas((v) => v.map((l) => (l.key === key ? { ...l, ...c } : l)));
   /** Al cambiar cantidad, precio o descuento, el importe se calcula solo. */
   const cambiaNumero = (l: Linea, c: Partial<Linea>) => {
@@ -216,6 +242,7 @@ export default function NuevoAlbaranPage() {
     if (mala >= 0) return setError(`Línea ${mala + 1}: la cantidad tiene que ser un número entero.`);
     const invalido = lineas.findIndex((l) => [l.precio, l.dto, l.importe].some((v) => Number.isNaN(num(v))));
     if (invalido >= 0) return setError(`Línea ${invalido + 1}: hay un número mal escrito.`);
+    if (!fotos.length && !window.confirm("No has añadido la foto del albarán. ¿Guardarlo sin foto?")) return;
     setGuardando(true);
     try {
       const a = await guardarAlbaran({
@@ -261,6 +288,7 @@ export default function NuevoAlbaranPage() {
               <Button full size="lg" icon="camera" className="lg:hidden" onClick={() => camara.current?.click()}>Hacer foto</Button>
               <Button full size="lg" kind="outline" icon="upload" onClick={() => galeria.current?.click()}>Elegir foto</Button>
               <p className="pt-2 text-center text-[15px] text-slate-500">Que salga la hoja entera, con luz y sin dobleces. Da igual que esté girada.</p>
+              <p className="pt-2 text-center"><TextLink onClick={aMano}>Escribirlo a mano</TextLink></p>
             </>
           )}
           {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-[16px] font-semibold text-red-600">{error}</p>}
@@ -282,7 +310,7 @@ export default function NuevoAlbaranPage() {
   return (
     <Shell back="/inventario/albaranes" wide>
       {escaner.dialogo}
-      <PageHeader title="Revisa el albarán" subtitle="Comprueba los datos y guarda" />
+      <PageHeader title={manual ? "Albarán a mano" : "Revisa el albarán"} subtitle={manual ? "Añade la foto, rellena los datos y guarda" : "Comprueba los datos y guarda"} />
       {fotosInputs}
       <div className="lg:grid lg:grid-cols-[1fr_300px] lg:items-start lg:gap-8">
         <div className="space-y-5">
@@ -290,7 +318,16 @@ export default function NuevoAlbaranPage() {
           {avisos.repetido ? <AvisoRepetido titulo="Este albarán ya está guardado" lista={[avisos.repetido]} rojo />
             : avisos.parecidos.length > 0 && <AvisoRepetido titulo="Posible duplicado: puede que ya esté guardado" lista={avisos.parecidos} />}
           {pedido && para && <p><ParaChip para={para} grande /></p>}
-          {pedido && <Comprobacion pedido={pedido} lineas={lineas} onQuitar={() => { setPedido(null); setRecibir(null); }} />}
+          {manual && (
+            <div className={`rounded-2xl border p-4 ${fotos.length ? "border-slate-200" : "border-amber-400 bg-amber-50/50"}`}>
+              <p className="mb-3 text-[17px] font-bold text-[#0f2a44]">{fotos.length ? `Foto añadida${fotos.length > 1 ? ` (${fotos.length})` : ""}` : "Añade la foto del albarán"}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button full size="sm" kind={fotos.length ? "outline" : "primary"} icon="camera" disabled={leyendo} onClick={() => camara.current?.click()}>{leyendo ? "Preparando…" : "Hacer foto"}</Button>
+                <Button full size="sm" kind="outline" icon="upload" disabled={leyendo} onClick={() => galeria.current?.click()}>Elegir foto</Button>
+              </div>
+            </div>
+          )}
+          {pedido && <Comprobacion pedido={pedido} lineas={lineas} manual={manual} onQuitar={() => { setPedido(null); setRecibir(null); }} />}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Proveedor">{campo("proveedor", { placeholder: "Nombre del proveedor", list: "proveedores-albaran" })}</Field>
             <Field label="CIF">{campo("cif")}</Field>
@@ -364,13 +401,13 @@ export default function NuevoAlbaranPage() {
               </button>
             ))}
           </div>
-          {recortada && fotos.length === 1 && !leyendo && (
+          {recortada && !manual && fotos.length === 1 && !leyendo && (
             <p className="mt-2 text-center"><TextLink onClick={() => {
               setFotos([]); setLineas([]); setMarcas([]); setDatos(null); setPedido(null); setAvisos({ repetido: null, parecidos: [] });
               void leer([recortada], true);
             }}>¿Se ha cortado algo? Leer la foto entera</TextLink></p>
           )}
-          <Button kind="outline" size="sm" full icon="plus" className="mt-3" disabled={leyendo} onClick={() => galeria.current?.click()}>{leyendo ? "Leyendo…" : "Añadir otra hoja"}</Button>
+          <Button kind="outline" size="sm" full icon="plus" className="mt-3" disabled={leyendo} onClick={() => galeria.current?.click()}>{leyendo ? (manual ? "Preparando…" : "Leyendo…") : fotos.length ? "Añadir otra hoja" : "Añadir foto"}</Button>
           {pedido && fotosPedido.length > 0 && (
             <>
               <p className="mb-2 mt-5 text-[16px] font-semibold text-slate-700">Foto del pedido {pedido.numero}</p>

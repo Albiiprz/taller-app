@@ -1234,6 +1234,32 @@ function lineaSap(f: Fila): LineaAlbaran | null {
   };
 }
 
+function lineasSap(filas: Fila[]): LineaAlbaran[] {
+  const out: LineaAlbaran[] = [];
+  filas.forEach((f, i) => {
+    const l = lineaSap(f);
+    if (!l) return;
+    out.push(l);
+    // El nombre puede seguir justo debajo, en su columna
+    const ini = f.find((p, k) => k > 1 && l.descripcion.startsWith(p.t));
+    if (!ini) return;
+    const debajo = filas
+      .slice(i + 1, i + 3)
+      .flat()
+      .filter(
+        (p) =>
+          medio(p) - medio(ini) > alto(ini) * 0.4 &&
+          medio(p) - medio(ini) < alto(ini) * 1.3,
+      );
+    const k = debajo.findIndex(
+      (p) => Math.abs(p.x0 - ini.x0) < alto(ini) * 0.6,
+    );
+    if (k >= 0 && /[A-Za-z]{3}/.test(debajo[k].t))
+      l.descripcion = `${l.descripcion} ${debajo[k].t}`;
+  });
+  return out;
+}
+
 export function parseAlbaran(hoja: Hoja): Albaran {
   const filas = enFilas(hoja.palabras);
   const cab = cabecera(filas);
@@ -1279,9 +1305,11 @@ export function parseAlbaran(hoja: Hoja): Albaran {
           .trim();
     }
   }
-  const sap = filas.map(lineaSap).filter((l) => l !== null);
-  if (sap.length && lineas.every((l) => l.importe === null))
-    lineas.splice(0, lineas.length, ...sap);
+  // Los pesos («0,001 KG 0,001 KG») no son precios: solo los hay si se ven sus columnas
+  const sap = cab?.cols.some((c) => c.tipo === 'precio' || c.tipo === 'importe')
+    ? []
+    : lineasSap(filas);
+  if (sap.length) lineas.splice(0, lineas.length, ...sap);
   // Sin precios: si las demás llevan referencia, un renglón sin ella es texto («Custom Code: 82060000»)
   if (lineas.some((l) => /\d/.test(l.referencia) && l.importe === null)) {
     const con = lineas.filter(
