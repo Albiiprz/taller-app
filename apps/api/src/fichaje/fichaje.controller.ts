@@ -74,16 +74,16 @@ export class FichajeController {
     return ok(await this.fichaje.pedirCorreccion(userIdOf(req), body ?? {}));
   }
 
-  /** Correcciones pendientes (o ?estado=todas) para oficina y Administración. */
+  /** Correcciones pendientes (o ?estado=todas): solo Administración (Admin, Sara y Marisa). */
   @Get('correcciones')
-  @Roles('ADMIN', 'OFICINA')
+  @Roles('ADMIN')
   async correcciones(@Query('estado') estado?: string) {
     return ok(await this.fichaje.correcciones(estado));
   }
 
   /** Aprobar o rechazar: { decision: "aprobar" | "rechazar", comentario? }. */
   @Post('correcciones/:id')
-  @Roles('ADMIN', 'OFICINA')
+  @Roles('ADMIN')
   async decidir(@Req() req: { user?: { sub?: string } }, @Param('id') id: string, @Body() body: { decision?: string; comentario?: string }) {
     return ok(await this.fichaje.decidirCorreccion(userIdOf(req), id, body ?? {}));
   }

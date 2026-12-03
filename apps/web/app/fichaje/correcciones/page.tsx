@@ -17,10 +17,10 @@ const ESTADO: Record<Correccion["estado"], { t: string; c: string }> = {
   cancelled: { t: "Anulada", c: "bg-slate-100 text-slate-500" },
 };
 
-/** Solicitudes de corrección de fichaje del personal (oficina y Administración). Quedan registradas en Tolday. */
+/** Solicitudes de corrección de fichaje del personal (solo Administración). Quedan registradas en Tolday. */
 export default function CorreccionesPage() {
   const { hasRole } = useSession();
-  const isAdmin = hasRole("Administración") || hasRole("Oficina");
+  const isAdmin = hasRole("Administración");
   const [todas, setTodas] = useState(false);
   const [lista, setLista] = useState<Correccion[] | null>(null);
   const [error, setError] = useState("");
@@ -56,7 +56,7 @@ export default function CorreccionesPage() {
     return (
       <Shell back="/fichaje">
         <PageHeader title="Solicitudes de fichaje" />
-        <Empty>Solo oficina y Administración pueden entrar aquí.</Empty>
+        <Empty>Solo Administración puede entrar aquí.</Empty>
       </Shell>
     );
   }

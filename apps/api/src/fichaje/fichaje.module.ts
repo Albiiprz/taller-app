@@ -6,10 +6,12 @@ import { FichajeController } from './fichaje.controller';
 import { FichajeService } from './fichaje.service';
 import { FirmasController } from './firmas.controller';
 import { FirmasService } from './firmas.service';
+import { HistorialController } from './historial.controller';
+import { HistorialService } from './historial.service';
 
 @Module({
   imports: [DatabaseModule, AuthModule, AvisosModule],
-  controllers: [FichajeController, FirmasController],
-  providers: [FichajeService, FirmasService],
+  controllers: [FichajeController, FirmasController, HistorialController],
+  providers: [FichajeService, FirmasService, HistorialService],
 })
 export class FichajeModule {}

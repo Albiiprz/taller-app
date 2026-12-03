@@ -901,6 +901,34 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     return { ok: true };
   }
 
+  /** Todos los fichajes de Tolday entre dos días, tal cual (para el historial de Administración). */
+  async eventos(desde: string, hasta: string, employeeId?: string) {
+    return this.tolday<{
+      truncated: boolean;
+      events: Array<{
+        id: string;
+        employeeId: string;
+        employeeName: string;
+        type: string;
+        adjustedType: string | null;
+        at: string;
+        recordedAt: string;
+        source: string;
+        automatic: boolean;
+        latitude: number | null;
+        longitude: number | null;
+        accuracy: number | null;
+        notes: string | null;
+        correction: {
+          reason: string | null;
+          status: string;
+          reviewComment: string | null;
+          changes: Array<{ eventType: string; originalValue: string | null; proposedValue: string }>;
+        } | null;
+      }>;
+    }>(`/events?from=${desde}&to=${hasta}${employeeId ? `&employeeId=${employeeId}` : ''}`);
+  }
+
   async correcciones(estado?: string) {
     if (!this.configured) return { activo: false, correcciones: [] };
     const q = estado === 'todas' ? '' : '?status=pending';
@@ -921,7 +949,7 @@ export class FichajeService implements OnModuleInit, OnModuleDestroy {
     const c = corrections.find((x) => x.id === id);
     const propio = (await this.db.query<{ tolday_employee_id: string | null }>('SELECT tolday_employee_id FROM users WHERE id = $1', [adminId])).rows[0]?.tolday_employee_id;
     if (propio && c?.employeeId === propio)
-      throw new BadRequestException('No puedes revisar tu propia corrección. Que la revise otra persona de oficina.');
+      throw new BadRequestException('No puedes revisar tu propia corrección. Que la revise otra persona de Administración.');
     await this.tolday('/corrections', {
       method: 'POST',
       body: JSON.stringify({

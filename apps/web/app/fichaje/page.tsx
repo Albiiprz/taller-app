@@ -73,12 +73,12 @@ export default function FichajePage() {
     fin: "bg-sky-50",
   }[fase];
 
-  // Gestión del equipo (oficina y Administración): solicitudes pendientes y accesos.
+  // Gestión del equipo: accesos de oficina; las solicitudes y el historial, solo Administración.
   const [pendientes, setPendientes] = useState(0);
   useEffect(() => {
-    if (!oficina) return;
+    if (!admin) return;
     getCorrecciones(false).then((r) => setPendientes(r.correcciones.length)).catch(() => setPendientes(0));
-  }, [oficina]);
+  }, [admin]);
   const accesos = oficina && (
     <div>
       <p className="mb-3 text-[18px] font-bold text-[#0f2a44]">Gestión del equipo</p>
@@ -92,8 +92,9 @@ export default function FichajePage() {
       <div className="grid grid-cols-2 gap-3">
         {[
           { href: "/fichaje/equipo", icon: "user" as const, texto: "Equipo", sub: "Quién está", solo: "lg:hidden" },
-          { href: "/fichaje/correcciones", icon: "clipboard" as const, texto: "Solicitudes", sub: "Aprobar o rechazar", solo: "" },
+          ...(admin ? [{ href: "/fichaje/correcciones", icon: "clipboard" as const, texto: "Solicitudes", sub: "Aprobar o rechazar", solo: "" }] : []),
           { href: "/fichaje/anadir", icon: "plus" as const, texto: "Añadir fichaje", sub: "A otra persona", solo: "" },
+          ...(admin ? [{ href: "/fichaje/historial", icon: "history" as const, texto: "Historial", sub: "Cuándo y dónde", solo: "" }] : []),
           ...(admin ? [{ href: "/ajustes/fichaje", icon: "settings" as const, texto: "Zona", sub: "Dónde se puede fichar", solo: "" }] : []),
         ].map((l) => (
           <Link key={l.href} href={l.href} className={`flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm transition hover:bg-slate-50 ${l.solo}`}>
