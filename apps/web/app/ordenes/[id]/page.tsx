@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "../../components/useSession";
-import CasillasEntrega, { elegidas, SIN_MARCAR, type Marcadas } from "../../components/CasillasEntrega";
+import CasillasEntrega, { POR_DEFECTO } from "../../components/CasillasEntrega";
 import RevisarOrden from "../../components/RevisarOrden";
 import SignaturePad from "../../components/SignaturePad";
 import FirmarEnOtraPantalla from "../../components/FirmarEnOtraPantalla";
@@ -202,7 +202,7 @@ export default function OrdenPage() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
-  const [marcadas, setMarcadas] = useState<Marcadas>(SIN_MARCAR);
+  const [marcadas, setMarcadas] = useState(POR_DEFECTO);
   const [sheet, setSheet] = useState<"" | "entrada" | "entrega" | "linea" | "extra">("");
   const [panel, setPanel] = useState<"" | "fotos" | "historial">("");
   const [via, setVia] = useState<AuthVia>("WhatsApp");
@@ -488,7 +488,7 @@ export default function OrdenPage() {
             <div className="mb-4"><CasillasEntrega valor={marcadas} onChange={setMarcadas} /></div>
             <ContactoCliente contacto={contacto} />
           </>
-        )} text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { const elecciones = elegidas(marcadas); if (!elecciones) throw new Error("Marca antes las tres opciones del cliente."); await contacto.guardar(); await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl, elecciones }); decirFirma({ tipo: "quitar", id }); setSheet(""); router.push(`/ordenes/${id}/hoja`); }, "Vehículo entregado.")} />
+        )} text={salidaText} defaultName={entrada?.signerName ?? ot.clientName ?? ""} onSave={(name, dataUrl) => run(async () => { await contacto.guardar(); await addSignature(id, { moment: "ENTREGA", signerName: name, dataUrl, elecciones: marcadas }); decirFirma({ tipo: "quitar", id }); setSheet(""); router.push(`/ordenes/${id}/hoja`); }, "Vehículo entregado.")} />
       </Sheet>
       <Sheet open={sheet === "linea"} title="Añadir al presupuesto" onClose={() => setSheet("")}>
         <CatalogSearch products={products} onPick={(p) => { void saveLines([...budget.lines, { id: `${Date.now()}`, concept: p.name, qty: 1, price: Number(p.price ?? 0), productId: p.id }]); setSheet(""); }} />

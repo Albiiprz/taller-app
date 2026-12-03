@@ -72,7 +72,7 @@ export type OrdenSummary = {
 };
 
 /** Lo que el cliente marca antes de firmar la entrega. */
-export type Elecciones = { piezas: "SI" | "NO"; imprevisto: "AVISO" | "PROCEDER"; autorizo: true };
+export type Elecciones = { piezas: "SI" | "NO"; imprevisto: "AVISO" | "PROCEDER" };
 export type OrdenSignature = {
   id: string;
   moment: "ENTRADA" | "ENTREGA";

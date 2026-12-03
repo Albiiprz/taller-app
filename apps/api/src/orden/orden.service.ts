@@ -61,7 +61,7 @@ function normWork(v: string | null | undefined) {
     .trim();
 }
 
-type Elecciones = { piezas: 'SI' | 'NO'; imprevisto: 'AVISO' | 'PROCEDER'; autorizo: true };
+type Elecciones = { piezas: 'SI' | 'NO'; imprevisto: 'AVISO' | 'PROCEDER' };
 
 @Injectable()
 export class OrdenService implements OnModuleInit, OnModuleDestroy {
@@ -455,7 +455,7 @@ export class OrdenService implements OnModuleInit, OnModuleDestroy {
     const e = (v ?? {}) as Partial<Elecciones>;
     const piezas = e.piezas === 'SI' || e.piezas === 'NO' ? e.piezas : null;
     const imprevisto = e.imprevisto === 'AVISO' || e.imprevisto === 'PROCEDER' ? e.imprevisto : null;
-    return piezas && imprevisto && e.autorizo === true ? { piezas, imprevisto, autorizo: true } : null;
+    return piezas && imprevisto ? { piezas, imprevisto } : null;
   }
 
   async addSignature(id: string, body: { moment?: string; signerName?: string; dataUrl?: string; elecciones?: unknown }, actor: Actor) {

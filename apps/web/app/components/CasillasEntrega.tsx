@@ -1,17 +1,13 @@
 'use client';
 
-// Lo que el cliente marca al revisar la orden, antes de firmar la entrega. Luego sale marcado en su hoja.
+// Lo que el cliente puede cambiar al revisar la orden, antes de firmar la entrega. Sale marcado en su hoja.
 
 import type { Elecciones } from "../core/ordenApi";
 
-export type Marcadas = { piezas: Elecciones["piezas"] | null; imprevisto: Elecciones["imprevisto"] | null; autorizo: boolean };
-export const SIN_MARCAR: Marcadas = { piezas: null, imprevisto: null, autorizo: false };
-/** Las tres contestadas (o null si falta alguna). */
-export function elegidas(m: Marcadas): Elecciones | null {
-  return m.piezas && m.imprevisto && m.autorizo ? { piezas: m.piezas, imprevisto: m.imprevisto, autorizo: true } : null;
-}
+/** Si no toca nada: no recoge las piezas y, si surge algo, se procede. */
+export const POR_DEFECTO: Elecciones = { piezas: "NO", imprevisto: "PROCEDER" };
 
-export default function CasillasEntrega({ valor, onChange, grande = false }: { valor: Marcadas; onChange: (m: Marcadas) => void; grande?: boolean }) {
+export default function CasillasEntrega({ valor, onChange, grande = false }: { valor: Elecciones; onChange: (m: Elecciones) => void; grande?: boolean }) {
   const t = grande ? "text-[18px]" : "text-[15px]";
   const boton = (on: boolean) => `flex flex-1 items-center justify-center rounded-xl border-2 px-3 font-bold ${grande ? "min-h-14 text-[19px]" : "min-h-11 text-[16px]"} ${on ? "border-[#0f2a44] bg-[#0f2a44] text-white" : "border-slate-300 bg-white text-[#0f2a44]"}`;
   return (
@@ -30,11 +26,6 @@ export default function CasillasEntrega({ valor, onChange, grande = false }: { v
           <button type="button" role="radio" aria-checked={valor.imprevisto === "PROCEDER"} className={boton(valor.imprevisto === "PROCEDER")} onClick={() => onChange({ ...valor, imprevisto: "PROCEDER" })}>Proceder</button>
         </div>
       </div>
-      <button type="button" role="checkbox" aria-checked={valor.autorizo} onClick={() => onChange({ ...valor, autorizo: !valor.autorizo })}
-        className={`flex w-full items-center gap-3 rounded-xl border-2 px-3 py-2.5 text-left ${valor.autorizo ? "border-[#0f2a44] bg-slate-50" : "border-slate-300 bg-white"}`}>
-        <span aria-hidden className={`grid shrink-0 place-items-center rounded-md border-2 font-extrabold ${grande ? "h-9 w-9 text-[22px]" : "h-7 w-7 text-[17px]"} ${valor.autorizo ? "border-[#0f2a44] bg-[#0f2a44] text-white" : "border-slate-400"}`}>{valor.autorizo ? "✓" : ""}</span>
-        <span>Autorizo al taller a realizar estas operaciones y la prueba de mi vehículo fuera del taller por personal del mismo.</span>
-      </button>
     </div>
   );
 }

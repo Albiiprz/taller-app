@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import SignaturePad from "../components/SignaturePad";
 import ContactoCliente, { useContacto } from "../components/ContactoCliente";
 import { Button } from "../components/ds";
-import CasillasEntrega, { elegidas, SIN_MARCAR, type Marcadas } from "../components/CasillasEntrega";
+import CasillasEntrega, { POR_DEFECTO } from "../components/CasillasEntrega";
 import RevisarOrden from "../components/RevisarOrden";
 import Comprobar from "./Comprobar";
 import FirmarPresupuesto from "./FirmarPresupuesto";
@@ -51,7 +51,7 @@ export default function FirmarPage() {
   const [comprobar, setComprobar] = useState<{ id: string; via: Via; clave: number } | null>(null);
   const [presupuesto, setPresupuesto] = useState<{ id: string; clave: number } | null>(null);
   const [revisada, setRevisada] = useState(false);
-  const [marcadas, setMarcadas] = useState<Marcadas>(SIN_MARCAR);
+  const [marcadas, setMarcadas] = useState(POR_DEFECTO);
   const [oficina, setOficina] = useState<string | null>(null);
   const [gracias, setGracias] = useState("");
   const [error, setError] = useState("");
@@ -77,7 +77,7 @@ export default function FirmarPage() {
       setComprobar(null);
       setPresupuesto(null);
       setRevisada(false);
-      setMarcadas(SIN_MARCAR);
+      setMarcadas(POR_DEFECTO);
       setFirma({ id, momento, clave: Date.now() });
       window.history.replaceState(null, "", `/firmar?id=${encodeURIComponent(id)}&m=${momento}`);
     };
@@ -173,7 +173,7 @@ export default function FirmarPage() {
     setError("");
     try {
       await contacto.guardar();
-      await addSignature(firma.id, { moment: firma.momento, signerName: name, dataUrl, elecciones: firma.momento === "ENTREGA" ? elegidas(marcadas) : null });
+      await addSignature(firma.id, { moment: firma.momento, signerName: name, dataUrl, elecciones: firma.momento === "ENTREGA" ? marcadas : null });
       canal.current?.decir({ tipo: "firmado", id: firma.id, momento: firma.momento });
       limpiar();
       setGracias("Tu firma se ha guardado.");
@@ -220,11 +220,10 @@ export default function FirmarPage() {
               <RevisarOrden key={firma.clave} id={firma.id} grande />
             </div>
             <div>
-              <h2 className="mb-3 text-[24px] font-extrabold tracking-tight">Antes de firmar, marca:</h2>
               <CasillasEntrega grande valor={marcadas} onChange={setMarcadas} />
               <div className="sticky bottom-0 z-10 mt-4 bg-white pb-2 pt-2">
-                <button type="button" disabled={!elegidas(marcadas)} onClick={() => setRevisada(true)} className="h-20 w-full rounded-2xl bg-[#0f2a44] px-4 text-[24px] font-bold text-white disabled:opacity-40">Está bien, continuar para firmar</button>
-                <p className="mt-2 text-center text-[17px] text-slate-500">{elegidas(marcadas) ? "Si algo no está bien, díselo a la oficina antes de firmar." : "Marca las tres opciones para continuar."}</p>
+                <button type="button" onClick={() => setRevisada(true)} className="h-20 w-full rounded-2xl bg-[#0f2a44] px-4 text-[24px] font-bold text-white">Está bien, continuar para firmar</button>
+                <p className="mt-2 text-center text-[17px] text-slate-500">Si algo no está bien, díselo a la oficina antes de firmar.</p>
               </div>
             </div>
           </div>

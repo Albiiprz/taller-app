@@ -218,7 +218,7 @@ export function HojaOrdenImportada({ d, firmaEntrada, firmaEntrega }: { d: Orden
         <div className="oi-cond">
           <p><Casilla si={marcado?.piezas === "SI"} /> Sí <Casilla si={marcado?.piezas === "NO"} /> No &nbsp;Deseo recoger las piezas sustituidas de mi vehículo.</p>
           <p>En el caso de surgir algún imprevisto: <Casilla si={marcado?.imprevisto === "AVISO"} /> Aviso por teléfono <Casilla si={marcado?.imprevisto === "PROCEDER"} /> Proceder</p>
-          <p className="oi-small">{marcado?.autorizo && <Casilla si />} Autorizo al taller a realizar estas operaciones y la prueba de mi vehículo fuera del taller por personal del mismo.</p>
+          <p className="oi-small">Autorizo al taller a realizar estas operaciones y la prueba de mi vehículo fuera del taller por personal del mismo.</p>
         </div>
         <div className="oi-totals">
           <p><span>Mano de obra</span><span>{n(t.manoObra)}</span></p>
