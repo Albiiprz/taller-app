@@ -197,7 +197,7 @@ export default function FirmarPage() {
               </div>
             )}
             <ContactoCliente contacto={contacto} enCliente />
-            <SignaturePad key={firma.clave} grande text={datos.texto} defaultName={datos.cliente} onSave={guardar} />
+            <SignaturePad key={firma.clave} grande orden={firma.id} text={datos.texto} defaultName={datos.cliente} onSave={guardar} />
             {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[18px] font-semibold text-red-600">{error}</p>}
           </>
         )}

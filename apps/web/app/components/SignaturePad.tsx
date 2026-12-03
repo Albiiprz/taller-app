@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from "react";
+import { cleanClientName } from "../core/ordersApi";
+import { canalFirma, decirFirma } from "../core/pantallaCliente";
 import { Button, Field, inputCls } from "./ds";
 
 // Recuadro para que el cliente firme con el dedo. Devuelve el nombre y la firma (PNG).
@@ -22,15 +24,28 @@ function recortada(c: HTMLCanvasElement) {
   return r.toDataURL("image/png");
 }
 
-/** `grande`: para la pantalla del cliente (otro monitor). */
-export default function SignaturePad({ text, defaultName, onSave, confirmLabel = "Confirmar firma", grande = false, avisoLegal = false }: {
-  text: string; defaultName: string; onSave: (name: string, dataUrl: string) => Promise<void>; confirmLabel?: string; grande?: boolean; avisoLegal?: boolean;
+/** `grande`: para la pantalla del cliente (otro monitor): no se escribe. Con `orden`, el nombre lo pone la oficina y el cliente lo ve al momento. */
+export default function SignaturePad({ text, defaultName, onSave, confirmLabel = "Confirmar firma", grande = false, avisoLegal = false, orden }: {
+  text: string; defaultName: string; onSave: (name: string, dataUrl: string) => Promise<void>; confirmLabel?: string; grande?: boolean; avisoLegal?: boolean; orden?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawing = useRef(false);
   const [hasInk, setHasInk] = useState(false);
   const [name, setName] = useState(defaultName);
   const [busy, setBusy] = useState(false);
+  const nombre = useRef(name);
+  useEffect(() => { nombre.current = name; });
+
+  useEffect(() => {
+    if (!orden) return;
+    const c = canalFirma((m) => {
+      if (!("id" in m) || m.id !== orden) return;
+      if (grande && m.tipo === "nombre") setName(cleanClientName(m.nombre) ?? "");
+      if (!grande && m.tipo === "dame") c.decir({ tipo: "nombre", id: orden, nombre: nombre.current });
+    });
+    if (grande) c.decir({ tipo: "dame", id: orden });
+    return c.cerrar;
+  }, [orden, grande]);
 
   function reset() {
     const c = canvasRef.current;
@@ -90,7 +105,11 @@ export default function SignaturePad({ text, defaultName, onSave, confirmLabel =
         <p className="font-semibold">{text}</p>
         {avisoLegal && <p className="mt-1 text-[13px] text-amber-700">Texto legal pendiente de aprobación por el abogado.</p>}
       </div>
-      <Field label="Nombre de quien firma"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      {grande ? (
+        <p className="text-[18px] text-slate-600">Firma: <strong className="text-[20px] text-[#0f2a44]">{name.trim() || "dile tu nombre a la oficina"}</strong></p>
+      ) : (
+        <Field label="Nombre de quien firma"><input className={inputCls} value={name} onChange={(e) => { setName(e.target.value); if (orden) decirFirma({ tipo: "nombre", id: orden, nombre: e.target.value }); }} /></Field>
+      )}
       <div>
         <p className="mb-1.5 text-[16px] font-semibold text-slate-700">{grande ? "Firma aquí" : "Firma con el dedo"}</p>
         <canvas

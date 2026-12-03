@@ -584,7 +584,7 @@ export default function TodayBoard({ mode }: { mode: Mode }) {
               )}
               <FirmarEnOtraPantalla id={arrival.id} momento="ENTRADA" onFirmado={() => { say(`${carName(arrival)}: ya en el taller. Entrada firmada.`); setArrival(null); void load(); }} />
               <ContactoCliente contacto={contacto} />
-              <SignaturePad text={text} defaultName={arrival.clientName ?? ""} confirmLabel="Firmar y pasar a En taller" onSave={signArrival} />
+              <SignaturePad orden={arrival.id} text={text} defaultName={arrival.clientName ?? ""} confirmLabel="Firmar y pasar a En taller" onSave={signArrival} />
               <p className="text-center">
                 <TextLink onClick={() => { const o = arrival; setArrival(null); void moveTo(o, "taller", { sinFirma: true }); }}>Ha llegado, pero firma luego</TextLink>
               </p>

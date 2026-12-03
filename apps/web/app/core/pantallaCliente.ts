@@ -15,6 +15,7 @@ export type MensajeFirma =
   | { tipo: "comprobado"; id: string; via: Via; valor: string }
   | { tipo: "no-es"; id: string; via: Via } // el cliente dice que no es correcto
   | { tipo: "contacto"; id: string; movil: string; email: string } // lo mismo que «valor», al firmar
+  | { tipo: "nombre"; id: string; nombre: string } // quién firma
   | { tipo: "dame"; id: string } // la pantalla del cliente pide lo último que ha escrito la oficina
   | { tipo: "quitar"; id: string }
   | { tipo: "firmado"; id: string; momento: Momento };
