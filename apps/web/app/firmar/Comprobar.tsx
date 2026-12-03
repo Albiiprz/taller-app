@@ -1,15 +1,15 @@
 'use client';
 
-// Antes de mandarle la hoja, el cliente comprueba en su pantalla su móvil o su correo. Si lo cambia, se queda en su ficha.
+// Antes de mandarle la hoja, el cliente comprueba en su pantalla su móvil o su correo. En su pantalla no se escribe: lo cambia la oficina y él lo ve al momento.
 
 import { useEffect, useState } from "react";
 import { IconoCorreo, IconoWhatsapp } from "../components/ContactoCliente";
 import { getContacto, guardarContacto, verMovil } from "../core/hojaEnvioApi";
-import type { Via } from "../core/pantallaCliente";
+import { decirFirma, type Via } from "../core/pantallaCliente";
 
-export default function Comprobar({ id, via, oficina, onSi }: { id: string; via: Via; oficina: string | null; onSi: (valor: string) => void }) {
+export default function Comprobar({ id, via, oficina, onSi, onNo }: { id: string; via: Via; oficina: string | null; onSi: (valor: string) => void; onNo: () => void }) {
   const [ficha, setFicha] = useState<string | null>(null);
-  const [escrito, setEscrito] = useState<string | null>(null);
+  const [no, setNo] = useState(false);
   const [vista, setVista] = useState(oficina);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -18,19 +18,19 @@ export default function Comprobar({ id, via, oficina, onSi }: { id: string; via:
   // Si la oficina lo cambia, manda lo último que ha escrito.
   if (vista !== oficina) {
     setVista(oficina);
-    setEscrito(null);
+    setNo(false);
     setError("");
   }
 
   useEffect(() => {
     let vivo = true;
     getContacto(id)
-      .then((c) => { if (vivo) setFicha(wa ? verMovil(c.movil) : c.email); })
+      .then((c) => { if (!vivo) return; setFicha(wa ? verMovil(c.movil) : c.email); decirFirma({ tipo: "dame", id }); })
       .catch(() => { if (vivo) setFicha(""); });
     return () => { vivo = false; };
   }, [id, wa]);
 
-  const valor = escrito ?? oficina ?? ficha ?? "";
+  const valor = oficina ?? ficha ?? "";
 
   async function si() {
     setBusy(true);
@@ -52,13 +52,15 @@ export default function Comprobar({ id, via, oficina, onSi }: { id: string; via:
         {valor ? (wa ? "¿Es este tu WhatsApp?" : "¿Es este tu correo?") : wa ? "¿Cuál es tu WhatsApp?" : "¿Cuál es tu correo?"}
       </h1>
       <p className="mt-1 text-[20px] text-slate-600">Te vamos a mandar aquí la hoja de tu reparación.</p>
-      <input className="mt-6 w-full rounded-2xl border-2 border-slate-300 px-5 text-center font-extrabold tabular-nums text-[#0f2a44] outline-none focus:border-[#0f2a44]" style={{ fontSize: wa ? 48 : 36, height: 92 }}
-        type={wa ? "tel" : "email"} inputMode={wa ? "tel" : "email"} autoComplete="off" aria-label={wa ? "Móvil para WhatsApp" : "Correo electrónico"}
-        placeholder={wa ? "Móvil" : "Correo"} value={valor} onChange={(e) => setEscrito(e.target.value)} />
-      <p className="mt-2 text-[18px] text-slate-500">Si ha cambiado, escríbelo aquí o díselo a la oficina.</p>
+      <p className={`mt-6 flex min-h-28 items-center justify-center rounded-2xl border-2 border-slate-300 px-5 py-4 font-extrabold tabular-nums break-all ${wa ? "text-[52px]" : "text-[36px]"}`}>{valor || <span className="font-normal text-slate-300">—</span>}</p>
+      <p className={`mt-3 text-[22px] ${no || !valor ? "font-bold" : "text-slate-500"}`}>{no || !valor ? "Dile a la oficina el correcto. Lo verás cambiar aquí." : "Si no es correcto, lo cambia la oficina."}</p>
       {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[18px] font-semibold text-red-600">{error}</p>}
-      <button type="button" disabled={busy || !valor.trim()} onClick={() => void si()}
-        className="mt-6 h-20 w-full rounded-2xl bg-[#0f2a44] text-[28px] font-bold text-white disabled:opacity-40">{busy ? "Un momento…" : "Sí, es correcto"}</button>
+      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        <button type="button" disabled={busy || no || !valor} onClick={() => { setNo(true); onNo(); }}
+          className="h-20 rounded-2xl border-2 border-slate-300 text-[26px] font-bold disabled:opacity-40">No, ha cambiado</button>
+        <button type="button" disabled={busy || no || !valor.trim()} onClick={() => void si()}
+          className="h-20 rounded-2xl bg-[#0f2a44] text-[26px] font-bold text-white disabled:opacity-40">{busy ? "Un momento…" : "Sí, es correcto"}</button>
+      </div>
     </div>
   );
 }

@@ -52,7 +52,7 @@ export default function FirmarPage() {
   const [completa, setCompleta] = useState(true);
   const canal = useRef<ReturnType<typeof canalFirma> | null>(null);
   const version = useRef("");
-  const contacto = useContacto(firma?.id ?? null);
+  const contacto = useContacto(firma?.id ?? null, true);
 
   function limpiar() {
     setFirma(null);
@@ -175,7 +175,7 @@ export default function FirmarPage() {
             <p className="mt-2 text-[22px] text-slate-600">{gracias}</p>
           </div>
         ) : comprobar ? (
-          <Comprobar key={comprobar.clave} id={comprobar.id} via={comprobar.via} oficina={oficina} onSi={(valor) => {
+          <Comprobar key={comprobar.clave} id={comprobar.id} via={comprobar.via} oficina={oficina} onNo={() => canal.current?.decir({ tipo: "no-es", id: comprobar.id, via: comprobar.via })} onSi={(valor) => {
             canal.current?.decir({ tipo: "comprobado", id: comprobar.id, via: comprobar.via, valor });
             limpiar();
             setGracias(`Te mandamos la hoja a ${valor}`);
@@ -196,7 +196,7 @@ export default function FirmarPage() {
                 <div className="flex justify-between py-2 text-[20px] font-extrabold"><span>Total con IVA</span><span className="tabular-nums">{eur(datos.total)}</span></div>
               </div>
             )}
-            <ContactoCliente contacto={contacto} grande />
+            <ContactoCliente contacto={contacto} enCliente />
             <SignaturePad key={firma.clave} grande text={datos.texto} defaultName={datos.cliente} onSave={guardar} />
             {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[18px] font-semibold text-red-600">{error}</p>}
           </>

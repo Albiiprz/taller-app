@@ -9,17 +9,21 @@ import { consejoDe, instalada } from "./FirmarEnOtraPantalla";
 
 type Estado = "" | "viendo" | "si" | "otra-vez" | "bloqueada";
 
-export function useComprobar(id: string, via: Via | null, onSi: (valor: string) => void) {
+export function useComprobar(id: string, via: Via | null, para: string | null, onSi: (valor: string) => void) {
   const [estado, setEstado] = useState<Estado>("");
   const [consejo, setConsejo] = useState("");
   const [faltaCompleta, setFaltaCompleta] = useState(false);
+  const [dijoNo, setDijoNo] = useState(false);
   const avisar = useRef(onSi);
-  useEffect(() => { avisar.current = onSi; });
+  const ahora = useRef(para);
+  useEffect(() => { avisar.current = onSi; ahora.current = para; });
 
   useEffect(() => {
     if (!via) return;
     const c = canalFirma((m) => {
       if (m.tipo === "comprobado" && m.id === id && m.via === via) { avisar.current(m.valor); setEstado("si"); }
+      if (m.tipo === "no-es" && m.id === id && m.via === via) setDijoNo(true);
+      if (m.tipo === "dame" && m.id === id && ahora.current !== null) c.decir({ tipo: "valor", id, valor: ahora.current });
       if (m.tipo === "completa" && m.si) setFaltaCompleta(false);
     });
     return c.cerrar;
@@ -31,17 +35,19 @@ export function useComprobar(id: string, via: Via | null, onSi: (valor: string) 
 
   function poner(r: Resultado | null) {
     if (!r) return;
+    setDijoNo(false);
     setConsejo(consejoDe(r));
     setFaltaCompleta(r === "falta-completa");
     setEstado(r === "bloqueada" || r === "otra-vez" ? r : "viendo");
   }
 
   return {
-    estado, consejo, faltaCompleta,
+    estado, consejo, faltaCompleta, dijoNo,
     alPulsar: (v: Via) => { setEstado(""); void mostrarSiSeUsa(id, v).then(poner); },
     mostrar: (v: Via) => { void mostrarFirma(id, v).then(poner); },
     valor: (valor: string) => {
       if (estado === "si") setEstado("");
+      setDijoNo(false);
       if (viendo) decirFirma({ tipo: "valor", id, valor });
     },
     quitar: () => setEstado((e) => (e === "si" ? e : "")),
@@ -49,13 +55,15 @@ export function useComprobar(id: string, via: Via | null, onSi: (valor: string) 
 }
 
 export default function ComprobarEnPantalla({ pantalla, via }: { pantalla: ReturnType<typeof useComprobar>; via: Via }) {
-  const { estado, consejo, faltaCompleta } = pantalla;
+  const { estado, consejo, faltaCompleta, dijoNo } = pantalla;
   return (
     <div className="mt-3 hidden lg:block">
       {estado === "si" ? (
         <p className="rounded-lg bg-green-50 px-3 py-2 text-[15px] font-semibold text-green-700">✓ El cliente ha dicho en su pantalla que es correcto.</p>
+      ) : estado === "viendo" && dijoNo ? (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-[15px] font-semibold text-amber-900">El cliente dice que no es correcto. Pregúntale y cámbialo arriba: lo ve al momento en su pantalla.</p>
       ) : estado === "viendo" ? (
-        <p className="rounded-lg bg-slate-100 px-3 py-2 text-[15px] text-slate-700">El cliente lo está viendo en su pantalla para comprobarlo…</p>
+        <p className="rounded-lg bg-slate-100 px-3 py-2 text-[15px] text-slate-700">El cliente lo está viendo en su pantalla para comprobarlo. Si lo cambias aquí, lo ve al momento.</p>
       ) : (
         <Button kind="outline" full onClick={() => pantalla.mostrar(via)}>Que lo compruebe en su pantalla</Button>
       )}

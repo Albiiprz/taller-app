@@ -2,8 +2,9 @@
 
 // Móvil (WhatsApp) y correo del cliente, para comprobarlos al firmar. Si cambian, se quedan en su ficha.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getContacto, guardarContacto, verMovil } from "../core/hojaEnvioApi";
+import { canalFirma, decirFirma } from "../core/pantallaCliente";
 
 export function IconoWhatsapp({ className = "h-6 w-6" }: { className?: string }) {
   return (
@@ -21,8 +22,10 @@ export function IconoCorreo({ className = "h-6 w-6" }: { className?: string }) {
   );
 }
 
-/** Los datos del cliente de una orden. `guardar` se llama antes de guardar la firma: si algo está mal escrito, avisa y no sigue. */
-export function useContacto(id: string | null) {
+/**
+ * Los datos del cliente de una orden. En su pantalla (`enCliente`) no se puede escribir: sale lo que cambia la oficina, al momento.
+ * `guardar` se llama antes de guardar la firma: si algo está mal escrito, avisa y no sigue. */
+export function useContacto(id: string | null, enCliente = false) {
   const [cargado, setCargado] = useState("");
   const [movil, setMovil] = useState("");
   const [email, setEmail] = useState("");
@@ -39,10 +42,30 @@ export function useContacto(id: string | null) {
         setEmail(c.email);
         setInicial({ movil: m, email: c.email });
         setCargado(id);
+        if (enCliente) decirFirma({ tipo: "dame", id });
       })
       .catch(() => { if (vivo) setCargado(""); });
     return () => { vivo = false; };
-  }, [id]);
+  }, [id, enCliente]);
+
+  const escrito = useRef<{ id: string; movil: string; email: string } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    const c = canalFirma((m) => {
+      if (!("id" in m) || m.id !== id) return;
+      if (enCliente && m.tipo === "contacto") { setMovil(m.movil); setEmail(m.email); }
+      if (!enCliente && m.tipo === "dame" && escrito.current?.id === id) c.decir({ tipo: "contacto", ...escrito.current });
+    });
+    return () => { escrito.current = null; c.cerrar(); };
+  }, [id, enCliente]);
+
+  function escribir(m: string, e: string) {
+    setMovil(m);
+    setEmail(e);
+    if (!id) return;
+    escrito.current = { id, movil: m, email: e };
+    decirFirma({ tipo: "contacto", ...escrito.current });
+  }
 
   async function guardar() {
     if (!id || cargado !== id) return;
@@ -53,16 +76,28 @@ export function useContacto(id: string | null) {
     if (Object.keys(cambios).length > 0) await guardarContacto(id, cambios);
   }
 
-  return { listo: !!id && cargado === id, movil, setMovil, email, setEmail, guardar };
+  return { listo: !!id && cargado === id, movil, setMovil: (v: string) => escribir(v, email), email, setEmail: (v: string) => escribir(movil, v), guardar };
 }
 
-export default function ContactoCliente({ contacto, grande = false }: { contacto: ReturnType<typeof useContacto>; grande?: boolean }) {
+export default function ContactoCliente({ contacto, enCliente = false }: { contacto: ReturnType<typeof useContacto>; enCliente?: boolean }) {
   if (!contacto.listo) return null;
-  const fila = `flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-3 ${grande ? "py-2.5" : "py-1.5"}`;
-  const campo = `min-w-0 flex-1 bg-transparent font-semibold text-[#0f2a44] outline-none placeholder:font-normal placeholder:text-slate-400 ${grande ? "text-[20px]" : "text-[17px]"}`;
+  if (enCliente) {
+    const dato = "flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-[20px] font-semibold";
+    return (
+      <div className="mb-4">
+        <p className="mb-1.5 text-[18px] font-semibold text-slate-700">¿Son correctos? Si han cambiado, díselo a la oficina.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <p className={dato}><IconoWhatsapp className="h-7 w-7 shrink-0" />{contacto.movil ? <span className="tabular-nums">{contacto.movil}</span> : <span className="font-normal text-slate-400">Sin móvil</span>}</p>
+          <p className={dato}><IconoCorreo className="h-7 w-7 shrink-0" />{contacto.email ? <span className="min-w-0 break-all">{contacto.email}</span> : <span className="font-normal text-slate-400">Sin correo</span>}</p>
+        </div>
+      </div>
+    );
+  }
+  const fila = "flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-3 py-1.5";
+  const campo = "min-w-0 flex-1 bg-transparent text-[17px] font-semibold text-[#0f2a44] outline-none placeholder:font-normal placeholder:text-slate-400";
   return (
     <div className="mb-4">
-      <p className={`mb-1.5 font-semibold text-slate-700 ${grande ? "text-[18px]" : "text-[15px]"}`}>¿Son correctos? Si han cambiado, escríbelos aquí.</p>
+      <p className="mb-1.5 text-[15px] font-semibold text-slate-700">¿Son correctos? Si han cambiado, escríbelos aquí.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className={fila}>
           <IconoWhatsapp className="h-7 w-7 shrink-0" />

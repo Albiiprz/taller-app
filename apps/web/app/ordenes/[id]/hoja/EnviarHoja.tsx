@@ -43,7 +43,7 @@ export default function EnviarHoja({ id }: { id: string }) {
   const [hecho, setHecho] = useState("");
   const [wa, setWa] = useState<Whatsapp | null>(null);
 
-  const pantalla = useComprobar(id, via, (valor) => { setPara(valor); setError(""); });
+  const pantalla = useComprobar(id, via, contacto ? para : null, (valor) => { setPara(valor); setError(""); });
 
   useEffect(() => {
     getEnvios(id).then(setEnvios).catch(() => undefined);
